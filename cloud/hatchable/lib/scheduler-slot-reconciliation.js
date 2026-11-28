@@ -1,5 +1,5 @@
 /* Reconcile current natural hourly slots from independently persisted task
- * outcomes. This neither invokes the scheduler nor fabricates/adopts recovery
+ * outcomes or a bounded sweep on the next existing tick. This neither invokes the scheduler nor fabricates/adopts recovery
  * admissions. Historical slots outside the two-hour window are not rewritten.
  */
 const REPO='michaeljwilliams0123/Ultron.MW';
@@ -67,8 +67,8 @@ const CANDIDATE_SQL=`SELECT s.slot_key,s.classification,
  JOIN brain_tasks c ON c.task_key='council-hourly-'||translate(left(s.slot_key,13),'-T','')
  WHERE s.completion_status='pending' AND s.classification='scheduled'
    AND s.actual_pickup_at >= now()-interval '2 hours'
-   AND $1::bigint IN (h.id,c.id)
- ORDER BY s.slot_key DESC LIMIT 1`;
+   AND ($1::bigint IS NULL OR $1::bigint IN (h.id,c.id))
+ ORDER BY s.slot_key DESC LIMIT CASE WHEN $1::bigint IS NULL THEN 3 ELSE 1 END`;
 
 const TERMINAL_SQL=`UPDATE brain_scheduler_slots
  SET completion_status=$2,updated_at=now(),
@@ -79,23 +79,27 @@ const TERMINAL_SQL=`UPDATE brain_scheduler_slots
     COALESCE((evidence->>'sloBreach')::boolean,true) OR $2<>'done')
  WHERE slot_key=$1 AND completion_status='pending' RETURNING slot_key`;
 
-export async function reconcileRecentNaturalSlots({db,outcomes=[]}={}){
- if(typeof db?.query!=='function'||!Array.isArray(outcomes))throw Error('invalid-reconciliation-input');
+export async function reconcileRecentNaturalSlots({db,outcomes=[],sweep=false}={}){
+ if(typeof db?.query!=='function'||!Array.isArray(outcomes)||typeof sweep!=='boolean')throw Error('invalid-reconciliation-input');
  let checked=0,completed=0,failed=0;
  const seen=new Set();
+ async function reconcileCandidates(taskId){
+  const candidate=await db.query(CANDIDATE_SQL,[taskId]);
+  for(const slot of candidate.rows??[]){
+   checked++;
+   const status=classifyTerminalSlotEvidence(slot);
+   if(status===null)continue;
+   const updated=await db.query(TERMINAL_SQL,[slot.slot_key,status]);
+   if(updated.rows?.length===1){if(status==='done')completed++;else failed++;}
+  }
+ }
  for(const outcome of outcomes){
   if(!['done','failed'].includes(outcome?.status)||
    !['repo.inspect','council.review'].includes(outcome?.objective)||
    !Number.isSafeInteger(outcome.task_id)||seen.has(outcome.task_id))continue;
   seen.add(outcome.task_id);
-  const candidate=await db.query(CANDIDATE_SQL,[outcome.task_id]);
-  const slot=candidate.rows?.[0];
-  if(!slot)continue;
-  checked++;
-  const status=classifyTerminalSlotEvidence(slot);
-  if(status===null)continue;
-  const updated=await db.query(TERMINAL_SQL,[slot.slot_key,status]);
-  if(updated.rows?.length===1){if(status==='done')completed++;else failed++;}
+  await reconcileCandidates(outcome.task_id);
  }
+ if(sweep)await reconcileCandidates(null);
  return Object.freeze({checked,completed,failed});
 }

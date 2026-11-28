@@ -33,7 +33,7 @@ test('C04 a new substantive Council case creates one review task in the same fen
 
 test('C04 hourly admission is idempotent across repeated scheduler calls',async()=>{
  const text=source('api/brain/tick.js');
- const ctx={calls:[],ticks:0,notifications:0};
+ const ctx={calls:[],ticks:0,notifications:0,sweeps:0};
  globalThis.__c04TickContext=ctx;
  const transformed=text
   .replace("import { db,scheduler,events } from 'hatchable';",
@@ -43,7 +43,9 @@ test('C04 hourly admission is idempotent across repeated scheduler calls',async(
   .replace("import {recoverMissedHours} from 'lib/scheduler-recovery.js';",
     'const recoverMissedHours=async()=>({recoveredCount:0,windowHours:6});')
   .replace("import {classifySlot,recordSlot} from 'lib/slot-ledger.js';",
-    'const classifySlot=()=>({pickupLagSeconds:0,sloBreach:false});const recordSlot=async()=>({created:true});');
+    'const classifySlot=()=>({pickupLagSeconds:0,sloBreach:false});const recordSlot=async()=>({created:true});')
+  .replace("import {reconcileRecentNaturalSlots} from 'lib/scheduler-slot-reconciliation.js';",
+    'const reconcileRecentNaturalSlots=async({sweep})=>{if(!sweep)throw Error("missing sweep");globalThis.__c04TickContext.sweeps++;return {checked:0,completed:0,failed:0};};');
  assert.notEqual(transformed,text);
  globalThis.__c04TickPlatform={
   db:{async query(sql,params=[]){
@@ -66,6 +68,8 @@ test('C04 hourly admission is idempotent across repeated scheduler calls',async(
   assert.equal(first.scheduled_count,3);
   assert.equal(second.scheduled_count,0);
   assert.equal(ctx.notifications,1);
+  assert.equal(ctx.sweeps,2);
+  assert.deepEqual(second.slot_reconciliation,{checked:0,completed:0,failed:0});
   const calls=ctx.calls.filter(x=>x.sql.includes("scheduled-hourly"));
   assert.equal(calls.length,2);
   assert.equal(calls[0].params.length,5);

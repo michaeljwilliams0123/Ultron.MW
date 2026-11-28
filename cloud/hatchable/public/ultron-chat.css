@@ -263,3 +263,10 @@ body.ultron-ui.u-council .ultron-authority-links a:hover{background:#e5f1eb}
  body.ultron-ui.u-council.ultron-chat-ready .conversation-head p:not(.overline){font-size:12px}
  body.ultron-ui.u-council.ultron-chat-ready .message .bubble p{font-size:13px!important}
 }
+
+/* Accessible conversational controls; no added assets or network calls. */
+.u-skip-link{position:absolute;inset:8px auto auto 8px;transform:translateY(-200%);z-index:1000;padding:12px 16px;background:#162c29;color:#fff;border-radius:8px}
+.u-skip-link:focus{transform:none}
+body.u-council :is(a,button,input,textarea,select,summary):focus-visible{outline:3px solid #13685c!important;outline-offset:3px!important}
+body.ultron-ui.u-council .conversation-head p:not(.overline),body.ultron-ui.u-council .room-status,body.ultron-ui.u-council .composer-topline,body.ultron-ui.u-council .composer-actions p{color:#506660!important}
+@media(max-width:760px){body.ultron-ui.u-council .u-conversation-tools button,body.ultron-ui.u-council .ultron-chat-toolbar .ultron-chat-chip{min-height:44px!important}}
