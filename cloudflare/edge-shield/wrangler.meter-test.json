@@ -1,0 +1,31 @@
+{
+  "name": "ultron-meter-runtime-test",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": false,
+  "vars": {
+    "ENVIRONMENT": "runtime-test",
+    "HATCHABLE_CORE_ORIGIN": "https://example.invalid",
+    "OWNER_LOGIN": "fixture-owner",
+    "ENFORCE_CSP": "false"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "RATE_LIMITER",
+        "class_name": "RateLimiter"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "RateLimiter"
+      ]
+    }
+  ]
+}

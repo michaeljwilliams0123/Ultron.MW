@@ -9,6 +9,7 @@ export interface Env {
   GITHUB_WEBHOOK_SECRET?: string;
   ORIGIN_LOCK_SECRET?: string;
   ADMIN_TOKEN?: string;
+  METER_READ_TOKEN_SHA256?: string;
   GITHUB_TOKEN?: string;
   STREAM_TOKEN_SECRET?: string;
   EVENTS: Queue<EdgeEvent>;
