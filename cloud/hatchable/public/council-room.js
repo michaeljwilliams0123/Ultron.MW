@@ -279,7 +279,10 @@ async function send(){
   $('composer-body').value='';$('attachment-url').value='';$('char-count').textContent='0 / 6000';
   document.querySelectorAll('#mention-row input').forEach(x=>x.checked=false);
   document.dispatchEvent(new CustomEvent('ultron:council-submitted',{detail:{room,taskId:Number(data.taskId)}}));
-  const expectedRevision=loadRevision+1;await load();if(state.room===room&&loadRevision===expectedRevision)status(data.scheduled?'Message recorded; council runner is awake.':'Message recorded; runner wake will retry from the durable queue.');
+  const expectedRevision=loadRevision+1;
+  await load();
+  // A confirmed message must not conceal a failed or superseded history refresh.
+  if(state.ready&&state.room===room&&loadRevision===expectedRevision)status(data.scheduled?'Message recorded; council runner is awake.':'Message recorded; runner wake will retry from the durable queue.');
  }catch(error){if(state.room===room)status('Message not confirmed: '+String(error.message||error)+(state.pendingPayload?'. Your original message is preserved. Retry sends that same message once; refresh checks recorded history.':'. Your text is preserved. Correct it and try again.'),true)}
  finally{state.sending=false;composerEnabled(state.ready);}
 }
