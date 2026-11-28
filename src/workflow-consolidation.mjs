@@ -60,7 +60,7 @@ export const LEGACY_WORKFLOWS=Object.freeze([
   wf('pr-brain.yml','comment-router','absorbed',['pr-conversation'],{pinnedBy:[
     pin('src/self-observer.mjs','.github/workflows/owner-comment-router.yml','self-observer inventory (repo-internal)'),
   ],note:'The converse job is inlined as the router job pr-conversation (was a reusable call).'}),
-  wf('council-debate.yml','council','lane',['council-debate'],{pinnedBy:[
+  wf('council-debate.yml','council','lane',['council-debate','prove-members'],{pinnedBy:[
     pin(HATCH+'council-oidc.js','/.github/workflows/council-debate.yml@refs/heads/main','Hatchable OIDC council trust pin'),
     pin('.github/workflows/lane-ops-audit.yml',"workflow_id:'council-debate.yml'",'Continuum supervisor (ops-audit) dispatches by filename'),
   ]}),

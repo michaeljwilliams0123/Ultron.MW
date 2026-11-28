@@ -16,6 +16,7 @@ on:
         options:
           - debate
           - identity-proof
+          - member-identity-proof
           - principal-proof
       item_number:
         description: 'debate: issue or PR number'
@@ -426,6 +427,28 @@ jobs:
           steps.debate.outputs.skipped != 'true' &&
           env.OWNER_MODE == '1' &&
           (github.event_name == 'issues' || github.event_name == 'workflow_dispatch')
+        env:
+          COUNCIL_BUILDER_APP_ID: ${{ vars.COUNCIL_BUILDER_APP_ID }}
+          COUNCIL_BUILDER_INSTALLATION_ID: ${{ vars.COUNCIL_BUILDER_INSTALLATION_ID }}
+          COUNCIL_BUILDER_APP_PRIVATE_KEY: ${{ secrets.COUNCIL_BUILDER_APP_PRIVATE_KEY }}
+          COUNCIL_SKEPTIC_APP_ID: ${{ vars.COUNCIL_SKEPTIC_APP_ID }}
+          COUNCIL_SKEPTIC_INSTALLATION_ID: ${{ vars.COUNCIL_SKEPTIC_INSTALLATION_ID }}
+          COUNCIL_SKEPTIC_APP_PRIVATE_KEY: ${{ secrets.COUNCIL_SKEPTIC_APP_PRIVATE_KEY }}
+          COUNCIL_STEWARD_APP_ID: ${{ vars.COUNCIL_STEWARD_APP_ID }}
+          COUNCIL_STEWARD_INSTALLATION_ID: ${{ vars.COUNCIL_STEWARD_INSTALLATION_ID }}
+          COUNCIL_STEWARD_APP_PRIVATE_KEY: ${{ secrets.COUNCIL_STEWARD_APP_PRIVATE_KEY }}
+          COUNCIL_PREDICTOR_APP_ID: ${{ vars.COUNCIL_PREDICTOR_APP_ID }}
+          COUNCIL_PREDICTOR_INSTALLATION_ID: ${{ vars.COUNCIL_PREDICTOR_INSTALLATION_ID }}
+          COUNCIL_PREDICTOR_APP_PRIVATE_KEY: ${{ secrets.COUNCIL_PREDICTOR_APP_PRIVATE_KEY }}
+          COUNCIL_GENERATOR_APP_ID: ${{ vars.COUNCIL_GENERATOR_APP_ID }}
+          COUNCIL_GENERATOR_INSTALLATION_ID: ${{ vars.COUNCIL_GENERATOR_INSTALLATION_ID }}
+          COUNCIL_GENERATOR_APP_PRIVATE_KEY: ${{ secrets.COUNCIL_GENERATOR_APP_PRIVATE_KEY }}
+          COUNCIL_SENTINEL_APP_ID: ${{ vars.COUNCIL_SENTINEL_APP_ID }}
+          COUNCIL_SENTINEL_INSTALLATION_ID: ${{ vars.COUNCIL_SENTINEL_INSTALLATION_ID }}
+          COUNCIL_SENTINEL_APP_PRIVATE_KEY: ${{ secrets.COUNCIL_SENTINEL_APP_PRIVATE_KEY }}
+          COUNCIL_COMPANION_APP_ID: ${{ vars.COUNCIL_COMPANION_APP_ID }}
+          COUNCIL_COMPANION_INSTALLATION_ID: ${{ vars.COUNCIL_COMPANION_INSTALLATION_ID }}
+          COUNCIL_COMPANION_APP_PRIVATE_KEY: ${{ secrets.COUNCIL_COMPANION_APP_PRIVATE_KEY }}
         run: node scripts/council-act.mjs
 
       - name: Upload receipt artifact
@@ -567,3 +590,50 @@ jobs:
             artifacts/council-principal-proof.json
           if-no-files-found: warn
           retention-days: 7
+
+  prove-members:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.council_task == 'member-identity-proof' && inputs.issue_number != '') &&
+      (
+      github.repository == 'michaeljwilliams0123/Ultron.MW' &&
+      github.actor == 'michaeljwilliams0123' &&
+      github.triggering_actor == 'michaeljwilliams0123' &&
+      github.repository_id == 1424939667 &&
+      github.repository_owner_id == 308995719 &&
+      github.ref == 'refs/heads/main'
+      )
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [BUILDER, SKEPTIC, STEWARD, PREDICTOR, GENERATOR, SENTINEL, COMPANION]
+    concurrency:
+      group: council-7app-proof-${{ matrix.role }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Configure Git bare-repository policy
+        run: git config --global safe.bareRepository explicit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Post and verify independent App proof comment for ${{ matrix.role }}
+        env:
+          COUNCIL_ROLE: ${{ matrix.role }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          COUNCIL_MEMBER_APP_ID: ${{ vars[format('COUNCIL_{0}_APP_ID', matrix.role)] }}
+          COUNCIL_MEMBER_INSTALLATION_ID: ${{ vars[format('COUNCIL_{0}_INSTALLATION_ID', matrix.role)] }}
+          COUNCIL_MEMBER_APP_PRIVATE_KEY: ${{ secrets[format('COUNCIL_{0}_APP_PRIVATE_KEY', matrix.role)] }}
+        run: node scripts/council-7app-proof.mjs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: council-7app-proof-${{ matrix.role }}
+          path: council-7app-proof-*.json
+          if-no-files-found: ignore
+          retention-days: 90
