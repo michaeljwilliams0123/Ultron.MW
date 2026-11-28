@@ -3,12 +3,16 @@ import { json } from "./lib";
 import { applyOwnHeaders, authorizeAdmin, signStreamToken } from "./security";
 import { purgeCache } from "./proxy";
 import { bandwidthCommand } from './bandwidth-client';
+import { handleMeterRead } from './meter-read';
 
 export async function handleAdmin(
   request: Request,
   env: Env,
   _ctx: ExecutionContext,
 ): Promise<Response> {
+  if (new URL(request.url).pathname === "/__ultron/admin/bandwidth/read") {
+    return handleMeterRead(request, env);
+  }
   const auth = authorizeAdmin(request, env);
   if (!auth.ok) return applyOwnHeaders(json({ error: auth.reason }, auth.status));
   const route = new URL(request.url).pathname.replace("/__ultron/admin", "") || "/";

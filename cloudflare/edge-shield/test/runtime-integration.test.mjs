@@ -62,3 +62,81 @@ test('native preview entrypoint denies non-public operations',async()=>{
     assert.equal(await discovery.text(),'{"error":"not_found"}');
   }finally{await server.close();}
 });
+
+import {createHash,randomBytes} from 'node:crypto';
+
+test('dedicated meter credential reads existing ledger without admin authority', async()=>{
+  const token=randomBytes(32).toString('hex');
+  const admin=randomBytes(32).toString('hex');
+  const digest=createHash('sha256').update(token).digest('hex');
+  const server=createTestHarness({workers:[{
+    configPath:fileURLToPath(new URL('../wrangler.meter-test.json',import.meta.url)),
+    secrets:{METER_READ_TOKEN_SHA256:digest,ADMIN_TOKEN:admin},
+  }]});
+  try{
+    await server.listen();
+    const meter='/__ultron/admin/bandwidth/read';
+    const auth={Authorization:'Bearer '+token};
+    const owner={Authorization:'Bearer '+admin,'X-Ultron-Owner':'fixture-owner'};
+    const result=await server.fetch(meter,{headers:auth});
+    assert.equal(result.status,200);
+    assert.equal(result.headers.get('cache-control'),'no-store');
+    const initial=await result.json();
+    assert.equal(initial.providerBytes,null);
+    assert.equal(initial.measurement,'estimate-only');
+    assert.equal(initial.targetBytes,400_000_000);
+    assert.equal(initial.reserveBytes,100_000_000);
+    for(const method of ['POST','PUT','PATCH','DELETE','HEAD','OPTIONS']){
+      assert.equal((await server.fetch(meter,{method,headers:auth})).status,405,method);
+    }
+    for(const headers of [{},{Authorization:'Bearer invalid'},{Authorization:'Bearer '+digest},owner]){
+      assert.equal((await server.fetch(meter,{headers})).status,401);
+    }
+    for(const path of ['/__ultron/admin/bandwidth','/__ultron/admin/config','/__ultron/admin/status','/__ultron/admin/purge','/__ultron/admin/release-proof/run','/__ultron/admin/stream/token']){
+      for(const method of ['GET','POST'])assert.equal((await server.fetch(path,{method,headers:{...auth,'X-Ultron-Owner':'fixture-owner'}})).status,401,path+' '+method);
+    }
+    // Exercise different exact-length incorrect credentials and simultaneous reads.
+    const incorrect = Array.from({length:64}, (_,i) => token.slice(0,i)+(token[i]==='0'?'1':'0')+token.slice(i+1));
+    for (let i=0;i<incorrect.length;i+=8) {
+      const denied=await Promise.all(incorrect.slice(i,i+8).map(value=>server.fetch(meter,{headers:{Authorization:'Bearer '+value}})));
+      for(const response of denied){assert.equal(response.status,401);assert.equal(response.headers.get('cache-control'),'no-store');}
+    }
+    for(const value of ['Basic '+token,'Bearer '+token.toUpperCase(),'Bearer '+token.slice(1),'Bearer '+token+'0','Bearer '+token+', Bearer '+token]){
+      assert.equal((await server.fetch(meter,{headers:{Authorization:value}})).status,401);
+    }
+    for(const suffix of ['/','/extra','%2f','-other']){
+      assert.equal((await server.fetch(meter+suffix,{headers:auth})).status,401);
+    }
+    const reads=await Promise.all(Array.from({length:32},()=>server.fetch(meter,{headers:auth})));
+    for(const response of reads){assert.equal(response.status,200);assert.deepEqual(await response.json(),initial);}
+    const day=initial.day;
+    const observed=await server.fetch('/__ultron/admin/bandwidth',{method:'POST',headers:{...owner,'Content-Type':'application/json'},body:JSON.stringify({day,bytes:380_000_000})});
+    assert.equal(observed.status,200);
+    const later=await server.fetch(meter,{headers:auth});
+    assert.equal(later.status,200);
+    const state=await later.json();
+    assert.equal(state.providerBytes,380_000_000);
+    assert.equal(state.estimatedBytes,380_000_000);
+    assert.equal(state.warning,true);
+    assert.equal(state.measurement,'provider-sample-plus-reservations');
+    assert.equal(state.discretionaryRemainingBytes,20_000_000);
+    assert.equal(state.recoveryRemainingBytes,120_000_000);
+    assert.deepEqual(await (await server.fetch(meter,{headers:auth})).json(),state);
+  }finally{await server.close();}
+});
+
+test('meter read fails closed when credential or governor is missing',async()=>{
+  const value=randomBytes(32).toString('hex');
+  const digest=createHash('sha256').update(value).digest('hex');
+  const configPath=config('wrangler.runtime-test.json');
+  for(const secrets of [{},{METER_READ_TOKEN_SHA256:'malformed'},{METER_READ_TOKEN_SHA256:digest}]){
+    const server=createTestHarness({workers:[{configPath,secrets}]});
+    try{
+      await server.listen();
+      const res=await server.fetch('/__ultron/admin/bandwidth/read',{headers:{Authorization:'Bearer '+value}});
+      assert.equal(res.status,503);
+      assert.equal(res.headers.get('cache-control'),'no-store');
+      assert.equal((await res.json()).error,secrets.METER_READ_TOKEN_SHA256===digest?'bandwidth_governor_unavailable':'meter_read_not_configured');
+    }finally{await server.close();}
+  }
+});
