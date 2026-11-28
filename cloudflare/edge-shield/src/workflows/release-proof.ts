@@ -150,8 +150,9 @@ export class ReleaseProofWorkflow extends WorkflowEntrypoint<Env, ReleaseProofPa
     };
     let actualBytes = 0;
     try {
-      const bare = await fetch(url, { headers: { "User-Agent": ua }, redirect: "error" });
+      const bare = await fetch(url, { headers: { "User-Agent": ua }, redirect: "manual" });
       actualBytes += await readBoundedBytes(bare);
+      if (bare.status >= 300 && bare.status < 400) throw Error("origin-lock-probe-redirect");
       if (bare.status === 429) {
         await bandwidthCommand(this.env, { kind: "quota-hold", day: lockReserve.day });
         await reconcileBandwidth(this.env, {
@@ -171,11 +172,12 @@ export class ReleaseProofWorkflow extends WorkflowEntrypoint<Env, ReleaseProofPa
       const locked = this.env.ORIGIN_LOCK_SECRET
         ? await fetch(url, {
             headers: { "User-Agent": ua, "X-Ultron-Origin-Lock": this.env.ORIGIN_LOCK_SECRET },
-            redirect: "error",
+            redirect: "manual",
           })
         : null;
       if (locked) {
         actualBytes += await readBoundedBytes(locked);
+        if (locked.status >= 300 && locked.status < 400) throw Error("origin-lock-probe-redirect");
         if (locked.status === 429) {
           await bandwidthCommand(this.env, { kind: "quota-hold", day: lockReserve.day });
         }
