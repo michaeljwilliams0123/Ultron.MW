@@ -7,8 +7,8 @@
 import {createSign} from 'node:crypto';
 import {executionKey} from './council-execution-ledger.mjs';
 import {runLedgeredAction} from './council-ledger-client.mjs';
-import {COUNCIL_APP_ROLES,authenticateCouncilAppActor,decideCouncilAction,issueCouncilExecutionReceipt}
-  from './council-app-identities.mjs';
+import {COUNCIL_APP_ROLES,OWNER_EQUIVALENT_OPS,authenticateCouncilAppActor,
+  decideCouncilAction,issueCouncilExecutionReceipt} from './council-app-identities.mjs';
 import {councilAppBindingBlueprints} from './council-app-bindings.mjs';
 
 const REPO='michaeljwilliams0123/Ultron.MW';
@@ -44,17 +44,19 @@ const abilities=(internal,external=[])=>Object.freeze({
   internal:Object.freeze(internal),external:Object.freeze(external)
 });
 export const COUNCIL_ABILITIES=Object.freeze({
-  Builder:abilities(['branch.create','pr.comment','computer.browser','computer.desktop'],['mahoraga.task.prepare']),
+  Builder:abilities(['branch.create','branch.update','pr.create','pr.comment','computer.browser','computer.desktop'],['mahoraga.task.prepare']),
   Skeptic:abilities(['review.request-changes','review.comment','issue.comment'],['web.open']),
-  Steward:abilities(['issue.label','review.comment']),
+  Steward:abilities(['issue.label','review.comment','review.request-changes']),
   Predictor:abilities(['issue.comment','pr.comment'],['mahoraga.repo.inspect']),
-  Generator:abilities(['issue.create','branch.create','issue.comment'],['web.open']),
+  Generator:abilities(['issue.create','branch.create','branch.update','pr.create','issue.comment'],['web.open']),
   Sentinel:abilities(['actions.dispatch','issue.comment'],['mahoraga.repo.inspect']),
   Companion:abilities(['issue.comment'])
 });
-export function memberAbilityAdmission(role,operation){
+export function memberAbilityAdmission(role,operation,profile='scoped'){
   if(!Object.hasOwn(COUNCIL_ABILITIES,role)||typeof operation!=='string')
     return Object.freeze({allowed:false,reason:'role-operation-not-declared'});
+  if(profile==='owner-equivalent'&&OWNER_EQUIVALENT_OPS.includes(operation))
+    return Object.freeze({allowed:true,mode:'owner-admin'});
   const ability=COUNCIL_ABILITIES[role];
   if(ability.internal.includes(operation))
     return Object.freeze({allowed:true,mode:'internal'});
@@ -268,12 +270,12 @@ export async function verifyCouncilActionTarget(token,{number,isPr,sourceSha},fe
 /** Execute one action as the member's own App identity, gated by policy. */
 export async function executeMemberAction(actor,token,action,target,{fetchImpl=fetch,deps={}}={}){
   // Broad installation scopes do not widen autonomous member actions.
-  const admission=memberAbilityAdmission(actor?.role,action?.op);
+  const admission=memberAbilityAdmission(actor?.role,action?.op,actor?.profile);
   if(!admission.allowed)
     return{op:action?.op,status:'denied',reason:admission.reason};
   const decision=decideCouncilAction(actor,{operation:action.op,baseSha:actor.sourceSha,
-    maxPaidCents:0,attempt:1,branch:action.branch,workflow:action.workflow,ref:action.ref,
-    prAuthor:target.prAuthor||'unknown',
+    maxPaidCents:0,attempt:1,branch:action.branch,path:action.path,
+    workflow:action.workflow,ref:action.ref,prAuthor:target.prAuthor||'unknown',
     externalIntentFingerprint:undefined,caseSha:undefined});
   if(!decision.allowed)return{op:action.op,status:'denied',reason:decision.reason};
   const call=api(token,fetchImpl),n=target.number,text=action.text||action.why;
@@ -291,8 +293,27 @@ export async function executeMemberAction(actor,token,action,target,{fetchImpl=f
       })};break;
     case 'review.request-changes':
       effect={path:'/pulls/'+n+'/reviews',data:await call('POST','/pulls/'+n+'/reviews',{event:'REQUEST_CHANGES',body:signed+text+marker})};break;
-    case 'review.approve':
-      effect={path:'/pulls/'+n+'/reviews',data:await call('POST','/pulls/'+n+'/reviews',{event:'APPROVE',body:signed+text+marker})};break;
+    case 'review.approve':{
+      // The caller's claimed PR author is not authoritative. Fetch the exact
+      // target with the same installation token before any approval write.
+      if(!Number.isSafeInteger(n)||n<1)return{op:action.op,status:'denied',reason:'review-target-unverified'};
+      let pull;
+      try{pull=await call('GET','/pulls/'+n);}catch{return{op:action.op,status:'denied',reason:'review-target-unverified'};}
+      const canonicalRepo=r=>r?.id===1424939667&&r?.full_name===REPO;
+      if(pull?.number!==n||pull.state!=='open'||pull.draft!==false||
+         pull.head?.sha!==actor.sourceSha||pull.base?.ref!=='main'||
+         !canonicalRepo(pull.head?.repo)||!canonicalRepo(pull.base?.repo)||
+         typeof pull.user?.login!=='string'||!pull.user.login.trim()||
+         !Number.isSafeInteger(pull.user.id)||pull.user.id<1||
+         !['User','Bot'].includes(pull.user.type))
+        return{op:action.op,status:'denied',reason:'review-target-unverified'};
+      const verified=decideCouncilAction(actor,{operation:action.op,baseSha:actor.sourceSha,
+        maxPaidCents:0,attempt:1,prAuthor:pull.user.login});
+      if(!verified.allowed)return{op:action.op,status:'denied',reason:verified.reason};
+      if(target.prAuthor&&target.prAuthor!==pull.user.login)
+        return{op:action.op,status:'denied',reason:'review-author-changed'};
+      effect={path:'/pulls/'+n+'/reviews',data:await call('POST','/pulls/'+n+'/reviews',{
+        event:'APPROVE',commit_id:actor.sourceSha,body:signed+text+marker})};break;}
     case 'issue.label':
       await call('POST','/issues/'+n+'/labels',{labels:action.labels||[]});break;
     case 'issue.assign':
@@ -301,13 +322,60 @@ export async function executeMemberAction(actor,token,action,target,{fetchImpl=f
       await call('PATCH','/issues/'+n,{state:'closed'});break;
     case 'issue.create':
       await call('POST','/issues',{title:action.title||'Council follow-up',body:signed+text});break;
+    case 'pr.create':{
+      const title=String(action.title||'Council proposal').trim().slice(0,120);
+      if(!title)throw Error('council-pr-title-invalid');
+      const created=await call('POST','/pulls',{title,head:action.branch,base:'main',
+        body:signed+text+marker,draft:true});
+      effect={path:'/issues',data:{...created,id:created.number}};break;}
     case 'pr.merge':
-      await call('PUT','/pulls/'+n+'/merge',{merge_method:'squash'});break;
+      // Merge requires the separate protected, exact-head owner release path.
+      // This generic executor has no durable exact-effect receipt for merges.
+      return{op:action.op,status:'denied',reason:'merge-exact-head-receipt-unavailable'};
     case 'branch.create':{
       const ref=await call('GET','/git/ref/heads/main');
       await call('POST','/git/refs',{ref:'refs/heads/'+action.branch,sha:ref.object.sha});break;}
+    case 'branch.update':case 'protected-main.update':case 'workflow.update':{
+      const content=String(action.content??''),branch=action.branch;
+      if(!content||Buffer.byteLength(content)>65536)throw Error('council-file-content-invalid');
+      const ref=await call('GET','/git/ref/heads/'+branch);
+      const parent=await call('GET','/git/commits/'+ref.object.sha);
+      const blob=await call('POST','/git/blobs',{content,encoding:'utf-8'});
+      const tree=await call('POST','/git/trees',{base_tree:parent.tree.sha,
+        tree:[{path:action.path,mode:'100644',type:'blob',sha:blob.sha}]});
+      const commit=await call('POST','/git/commits',{
+        message:String(action.message||actor.role+' Council update').slice(0,120)+marker,
+        tree:tree.sha,parents:[ref.object.sha]});
+      await call('PATCH','/git/refs/heads/'+branch,{sha:commit.sha,force:false});break;}
     case 'branch.delete':
       await call('DELETE','/git/refs/heads/'+action.branch);break;
+    case 'secret.put':{
+      const name=String(action.name||''),encrypted=String(action.encryptedValue||'');
+      const keyId=String(action.keyId||'');
+      if(!/^[A-Z][A-Z0-9_]{0,99}$/i.test(name)||
+         !/^[A-Za-z0-9+/=]{32,10000}$/.test(encrypted)||!/^\d+$/.test(keyId))
+        throw Error('council-secret-ciphertext-invalid');
+      // Metadata cannot attest the actual stored ciphertext/value. Do not write
+      // through an executor that cannot verify the exact secret effect.
+      return{op:action.op,status:'denied',reason:'secret-effect-verification-unavailable'};}
+    case 'secret.delete':{
+      const name=String(action.name||'');
+      if(!/^[A-Z][A-Z0-9_]{0,99}$/i.test(name))throw Error('council-secret-name-invalid');
+      return{op:action.op,status:'denied',reason:'secret-effect-verification-unavailable'};}
+    case 'deployment.create':{
+      const environment=String(action.environment||'').slice(0,100);
+      if(!/^[A-Za-z0-9_.-]+$/.test(environment))throw Error('council-environment-invalid');
+      if(action.ref!==actor.sourceSha)return{op:action.op,status:'denied',reason:'deployment-source-unverified'};
+      // An immutable SHA alone is not deployment authorization. Use the
+      // existing release pathway; never clear required deployment contexts.
+      return{op:action.op,status:'denied',reason:'deployment-release-proof-unavailable'};}
+    case 'repo.settings.update':{
+      const allowed=['allow_squash_merge','allow_merge_commit','allow_rebase_merge',
+        'allow_auto_merge','delete_branch_on_merge','has_issues','has_projects','has_wiki'];
+      const settings=Object.fromEntries(Object.entries(action.settings||{})
+        .filter(([key,value])=>allowed.includes(key)&&typeof value==='boolean'));
+      if(!Object.keys(settings).length)throw Error('council-repo-settings-invalid');
+      await call('PATCH','',settings);break;}
     case 'actions.dispatch':
       await call('POST','/actions/workflows/'+action.workflow+'/dispatches',{ref:action.ref||'main'});break;
     case 'computer.browser':{
