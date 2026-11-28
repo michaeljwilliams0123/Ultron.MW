@@ -63,6 +63,12 @@ Core coordinates and routes; Builder implements; Skeptic diagnoses and reviews; 
 
 Use existing `node --test` focused suites and required Verify. For privileged operations the existing authorization, exact target, cost, durable intent, independently observed effect and reconciliation rules apply. A skill is not a permission change; preserve owner-authorized admin design and report its actual readiness separately.
 
+## Evidence-first operational acceptance
+
+Read the [AskMatt operational verification contract](../../../docs/agents/askmatt-operational-verification.md) (`docs/agents/askmatt-operational-verification.md`) whenever an issue involves debugging, review, TDD, implementation, handoff or production acceptance. Follow its six checkable workflows and preserve distinct PROPOSED, REPRODUCED, TESTED, MERGED, DEPLOYED, VERIFIED and BLOCKED states.
+
+A source excerpt is not full-file review; a passing test is not a production receipt; a GitHub merge does not imply deployment. Use exact-head evidence, a RED-before-GREEN reproduction, source/spec review and independent provider readback. If only GitHub is available, report SOURCE_VERIFIED / LIVE_ACCEPTANCE_UNVERIFIED. See `test/askmatt-operational-verification.test.mjs` for the contract regression gate.
+
 ## Fail-Closed Rules
 - Never treat shared Coordinator attribution as seven independent installations.
 - Never infer acceptance from a green local fixture, unverified configuration, proposal or successful HTTP status alone.
