@@ -12,7 +12,7 @@ const spec={
   'contract-validation.yml':{triggers:['pull_request','push','workflow_dispatch'],jobs:['validate']},
   'secret-isolation.yml':{triggers:['workflow_dispatch'],jobs:['source-secret-audit']},
   'cloud-pr.yml':{triggers:['workflow_call','issues'],jobs:['create-pr']},
-  'council-debate.yml':{triggers:['issues','pull_request','workflow_call','workflow_dispatch'],jobs:['council-debate','prove','verify-principal']},
+  'council-debate.yml':{triggers:['issues','pull_request','workflow_call','workflow_dispatch'],jobs:['council-debate','prove','prove-members','verify-principal']},
   'council-deep-reasoning.yml':{triggers:['workflow_dispatch'],jobs:['council-deep-reasoning']},
   'council-required-status.yml':{triggers:['pull_request_target','issue_comment','workflow_run','workflow_dispatch'],jobs:['trusted-council-status']},
   'lane-governed-task.yml':{triggers:['issues','workflow_dispatch'],jobs:['work']},
