@@ -11,9 +11,9 @@ import {resolveCouncilAppIdentity} from '../src/council-app-bindings.mjs';
 export const REPO='michaeljwilliams0123/Ultron.MW';
 const ROLES=['Builder','Skeptic','Steward','Predictor','Generator','Sentinel','Companion'];
 
-export function expectedIdentity(role,{appId,appSlug}={}){
+export function expectedIdentity(role,{appId,appSlug,expectedAppId}={}){
  if(!ROLES.includes(role))throw Error('identity-proof-role-invalid');
- try{return resolveCouncilAppIdentity({role,appId,appSlug});}
+ try{return resolveCouncilAppIdentity({role,appId,appSlug,expectedAppId});}
  catch(e){
   if(e.message==='council-role-invalid')throw Error('identity-proof-role-invalid');
   throw Error('identity-proof-identity-mismatch');
@@ -21,10 +21,10 @@ export function expectedIdentity(role,{appId,appSlug}={}){
 }
 
 /** Pure judgement over GitHub's readback of the comment. */
-export function judgeIdentityProof({role,posted,readback,marker}){
+export function judgeIdentityProof({role,posted,readback,marker,expectedAppId}){
  let want=null;
  try{want=expectedIdentity(role,{appId:readback?.performed_via_github_app?.id,
-  appSlug:readback?.performed_via_github_app?.slug});}catch{}
+  appSlug:readback?.performed_via_github_app?.slug,expectedAppId});}catch{}
  const checks={
   bodyHasMarker:typeof readback?.body==='string'&&readback.body.includes(marker),
   sameComment:Boolean(posted?.id)&&readback?.id===posted.id,
@@ -54,7 +54,7 @@ function canonicalCommentUrl(value,id){
   /^(?:issues|pull)\/[1-9][0-9]*$/.test(url.pathname.slice(prefix.length));
 }
 
-export async function proveIdentity({role,token,issueNumber,runUrl,sha,fetchImpl=fetch}){
+export async function proveIdentity({role,token,issueNumber,runUrl,sha,expectedAppId,fetchImpl=fetch}){
  if(!token||!Number.isSafeInteger(issueNumber)||issueNumber<1)throw Error('identity-proof-input-invalid');
  const marker='council-identity-proof:'+role.toLowerCase()+':'+createHash('sha256').update(String(runUrl)+sha).digest('hex').slice(0,16);
  const call=async(method,path,body)=>{
@@ -68,7 +68,7 @@ export async function proveIdentity({role,token,issueNumber,runUrl,sha,fetchImpl
   '**'+role+'** identity proof (`'+marker+'`). This comment demonstrates which GitHub identity authored it; it is not a review.\n\n'+
   'Run: '+runUrl+'\nSource: `'+sha+'`\n\n<!-- '+marker+' -->'});
  const readback=await call('GET','/issues/comments/'+posted.id);
- return judgeIdentityProof({role,posted,readback,marker});
+ return judgeIdentityProof({role,posted,readback,marker,expectedAppId});
 }
 
 if(import.meta.url===new URL(process.argv[1],'file:').href||process.argv[1]?.endsWith('council-identity-proof.mjs')){
