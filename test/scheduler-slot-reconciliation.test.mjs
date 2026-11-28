@@ -144,3 +144,11 @@ test('BUG-184 PGlite blocked task needs a terminal event before failing a natura
  assert.equal((await reconcileRecentNaturalSlots({db,outcomes})).failed,1);
  assert.equal((await db.query('SELECT completion_status FROM brain_scheduler_slots WHERE slot_key=$1',[slot])).rows[0].completion_status,'failed');
 });
+
+test('P0-524 PGlite next-tick sweep recovers a lost terminal acknowledgement without replay',async t=>{
+ const {db,slot}=await createSlotDb(t);
+ const result=await reconcileRecentNaturalSlots({db,sweep:true});
+ assert.equal(result.completed,1);
+ assert.equal((await db.query('SELECT completion_status FROM brain_scheduler_slots WHERE slot_key=$1',[slot])).rows[0].completion_status,'done');
+ assert.equal((await reconcileRecentNaturalSlots({db,sweep:true})).completed,0);
+});
