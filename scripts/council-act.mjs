@@ -6,7 +6,7 @@ import {councilCaseSha,summarizeCouncilIdentityEvidence} from '../src/council-ap
 import {summarizeLedger} from '../src/council-execution-ledger.mjs';
 import {createLedgerClient} from '../src/council-ledger-client.mjs';
 import {createHash} from 'node:crypto';
-import {mintInstallationToken,runMemberActions,verifyCouncilActionTarget} from '../src/council-members.mjs';
+import {memberCredentials,mintInstallationToken,runMemberActions,verifyCouncilActionTarget} from '../src/council-members.mjs';
 
 const plan=JSON.parse(readFileSync('council-members.json','utf8'));
 if(!plan.ownerMode||plan.hold){
@@ -52,13 +52,13 @@ if(!plan.ownerMode||plan.hold){
     throw Error('hatchable-council-credential-exchange-failed:'+
       (typeof result?.error==='string'?result.error:'invalid-response'));
   const firstAssessment=plan.memberAssessments[0];
-  const firstRole=firstAssessment.identity.role,firstCredentials=result.credentials?.[firstRole];
+  const firstRole=firstAssessment.identity.role,firstCredentials=result.credentials?.[firstRole]||memberCredentials(firstRole,process.env);
   if(!firstCredentials)throw Error('hatchable-council-credential-missing:'+firstRole);
   const firstToken=await mintInstallationToken(firstCredentials);
   await verifyCouncilActionTarget(firstToken,{number:plan.itemNumber,isPr:plan.isPr,sourceSha:actSha});
   const report=[];
   for(const assessment of plan.memberAssessments){
-    const role=assessment.identity.role,credentials=result.credentials?.[role];
+    const role=assessment.identity.role,credentials=result.credentials?.[role]||memberCredentials(role,process.env);
     if(!credentials)throw Error('hatchable-council-credential-missing:'+role);
     try{
       const token=role===firstRole?firstToken:await mintInstallationToken(credentials);
