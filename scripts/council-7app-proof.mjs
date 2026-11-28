@@ -13,9 +13,18 @@ export function normalizeCouncilRole(value){
   return raw.charAt(0).toUpperCase()+raw.slice(1);
 }
 
+export function resolveScopedMemberCredentials(role,env=process.env){
+  const direct=memberCredentials(role,env);
+  if(direct)return direct;
+  const appId=env.COUNCIL_MEMBER_APP_ID;
+  const installationId=env.COUNCIL_MEMBER_INSTALLATION_ID;
+  const privateKey=(env.COUNCIL_MEMBER_APP_PRIVATE_KEY||'').replace(/\\n/g,'\n');
+  return appId&&installationId&&privateKey?{appId,installationId,privateKey}:null;
+}
+
 export async function proveMemberApp({role,issueNumber,runUrl,sha,env=process.env,fetchImpl=fetch}){
   const normalized=normalizeCouncilRole(role);
-  const credentials=memberCredentials(normalized,env);
+  const credentials=resolveScopedMemberCredentials(normalized,env);
   if(!credentials)throw Error('council-member-credentials-missing:'+normalized);
   const token=await mintInstallationToken(credentials,fetchImpl);
   const result=await proveIdentity({role:normalized,token,issueNumber,runUrl,sha,expectedAppId:Number(credentials.appId),fetchImpl});

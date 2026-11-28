@@ -97,11 +97,16 @@ test('internal: resolveCouncilAppIdentity and resolveReceiptAppIdentity bind eac
   }
 });
 
-test('internal: council-debate.yml wires all 21 COUNCIL_<ROLE>_* bindings, is owner-gated and SHA-pinned',()=>{
+test('internal: council-debate.yml wires all 21 COUNCIL_<ROLE>_* bindings in council-act and isolates per-role credentials in prove-members',()=>{
   const yml=readFileSync('.github/workflows/council-debate.yml','utf8');
   assert.match(yml,/member-identity-proof/);
   assert.match(yml,/prove-members:/);
   assert.match(yml,/node scripts\/council-7app-proof\.mjs/);
+  assert.match(yml,/vars\[format\('COUNCIL_\{0\}_APP_ID', matrix\.role\)\]/);
+  assert.match(yml,/vars\[format\('COUNCIL_\{0\}_INSTALLATION_ID', matrix\.role\)\]/);
+  assert.match(yml,/secrets\[format\('COUNCIL_\{0\}_APP_PRIVATE_KEY', matrix\.role\)\]/);
+  const proveMembersSection=yml.slice(yml.indexOf('  prove-members:'));
+  assert.doesNotMatch(proveMembersSection,/secrets\.COUNCIL_BUILDER_APP_PRIVATE_KEY/);
   for(const role of COUNCIL_APP_ROLES){
     const upper=role.toUpperCase();
     assert.match(yml,new RegExp('vars\\.COUNCIL_'+upper+'_APP_ID'));
