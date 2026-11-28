@@ -16,12 +16,13 @@
 <link rel="stylesheet" href="/ultron-chat.css">
 </head>
 <body class="u-council">
+<a class="u-skip-link" href="#council-main">Skip to conversation</a>
 <div class="app-shell">
 <header class="topbar">
  <a class="brand" href="/"><span class="brand-mark">U</span><span><b>Ultron.MW</b><small>owner cloud</small></span></a>
  <nav aria-label="Ultron workspace">
   <a href="/workspace.html">Workspace</a>
-  <a href="/">Cloud controls</a>
+  <a href="/index.html?controls=1">Cloud controls</a>
   <a href="/council-room.html" aria-current="page">Council room</a>
   <a href="/passkey-owner.html">Owner passkeys</a>
   <a href="/repair-operations.html">Repair operations</a>
@@ -30,7 +31,7 @@
  <div class="system-pill" id="system-pill" data-state="connecting" role="status" aria-label="Room status: connecting"><span></span> Connecting…</div>
 </header>
 
-<main class="room-layout">
+<main class="room-layout" id="council-main" tabindex="-1">
 
 
 <section class="conversation" aria-labelledby="room-title">
