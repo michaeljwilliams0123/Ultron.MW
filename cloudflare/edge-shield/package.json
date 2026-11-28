@@ -8,11 +8,13 @@
     "deploy:lite": "wrangler deploy -c wrangler.lite.toml",
     "typecheck": "tsc --noEmit",
     "tail": "wrangler tail",
-    "test:runtime": "node --test test/runtime-integration.test.mjs"
+    "test:runtime": "node --test test/runtime-integration.test.mjs test/release-redirect-runtime.test.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261119.1",
+    "esbuild": "0.28.2",
     "typescript": "^5.7.0",
+    "workerd": "1.20261119.1",
     "wrangler": "^4.0.0"
   }
 }
