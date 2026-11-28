@@ -46,8 +46,8 @@
       "kind": "skill",
       "id": "matt-engineering",
       "path": "hubs/skills/matt-engineering/SKILL.md",
-      "revision": 1,
-      "sha256": "2bf9dc738013d0018c8d4cafe51f76255fa62f96e6727529ff6165ead2d81c0b",
+      "revision": 2,
+      "sha256": "2dc22e55750d4c0136f6350bcf621b422f102947ddd1f0e18137999a3b11d872",
       "tests": [
         "test/git-hubs.test.mjs"
       ]
