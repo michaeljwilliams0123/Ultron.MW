@@ -264,3 +264,11 @@ test('collaborative: all 7 independent [bot] identities collaborate on one share
   assert.ok(summary&&typeof summary==='object');
   assert.ok(receipts.every(r=>r.appId!==5633654));
 });
+
+test('internal: council-act.mjs falls back to env memberCredentials only when Hatchable exchange fails and all roles are provisioned',()=>{
+  const src=readFileSync('scripts/council-act.mjs','utf8');
+  assert.match(src,/hatchableOk/);
+  assert.match(src,/allEnvReady/);
+  assert.match(src,/github-actions-env-fallback/);
+  assert.match(src,/if\(!hatchableOk&&!allEnvReady\)/);
+});
