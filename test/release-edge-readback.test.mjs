@@ -15,7 +15,7 @@ test('canonical edge readback is authenticated with nonce and rejects replay',as
  let calls=0,capturedHeaders=null;
  const p=await readCanonicalReleaseProof({origin,secret,now,nonce:'nonce-unique-00000001',fetchImpl:async(url,options)=>{
   calls++;assert.equal(url,origin+'/api/brain/release-proof-edge');
-  assert.equal(options.method,'GET');assert.equal(options.redirect,'error');
+  assert.equal(options.method,'GET');assert.equal(options.redirect,'manual');
   capturedHeaders=options.headers;
   assert.equal(await authorizeEdgeReleaseReadback({headers:options.headers,secret,now,method:options.method}),true);
   return new Response(JSON.stringify(projectEdgeReleaseProof(proof,{now})),{status:200});
