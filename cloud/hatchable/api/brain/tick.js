@@ -2,6 +2,7 @@ import { db,scheduler,events } from 'hatchable';
 import {notifyOwner} from 'lib/owner-live-events.js';
 import {recoverMissedHours} from 'lib/scheduler-recovery.js';
 import {classifySlot,recordSlot} from 'lib/slot-ledger.js';
+import {reconcileRecentNaturalSlots} from 'lib/scheduler-slot-reconciliation.js';
 export const access='scheduler';
 export const methods=['POST'];
 export default async function(req,res){
@@ -36,6 +37,11 @@ export default async function(req,res){
  // Recover only the six preceding hourly slots for low-risk read/advisory
  // tasks. The receipts mark retrospective recovery, not a forged cron fire.
  const recovery=await recoverMissedHours({db,now,lookbackHours:6});
+ // Recover lost terminal telemetry on an existing tick, even if no task is
+ // queued. The same receipt checks and two-hour bound prevent historical rewrite.
+ let slot_reconciliation={checked:0,completed:0,failed:0};
+ try{slot_reconciliation=await reconcileRecentNaturalSlots({db,sweep:true});}
+ catch{slot_reconciliation={status:'unavailable',checked:0,completed:0,failed:0};}
  // A scheduled tick has a short fire budget. Queue only: browser renders and
  // bounded multi-task processing belong to /api/brain/run, never this tick.
  // Continue once through the existing scheduler endpoint, without recursion.
@@ -71,5 +77,5 @@ export default async function(req,res){
  return res.json({trigger:'hourly',processed:0,scheduled_count:admitted.rows.length,pending,mahoraga_pending,
    continuation_scheduled,hf_pending,hf_reconciliation_scheduled,
    recovered_count:recovery.recoveredCount,recovery_window_hours:recovery.windowHours,
-   invocation_trigger:invocationTrigger,mode:'dispatch-only',slot_evidence:slotEvidence});
+   invocation_trigger:invocationTrigger,mode:'dispatch-only',slot_evidence:slotEvidence,slot_reconciliation});
 }
