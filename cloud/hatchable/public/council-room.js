@@ -10,7 +10,7 @@ let loadRevision=0,threadMode='rename',searchTimer;
 const drafts=new Map();
 function checkedMentions(){return [...document.querySelectorAll('#mention-row input:checked')].map(x=>x.value);}
 function rememberDraft(){drafts.set(state.room,{body:$('composer-body').value,attachment:$('attachment-url').value,
- mentions:checkedMentions(),includeMahoraga:$('include-mahoraga').checked,key:state.pendingKey,payload:state.pendingPayload});}
+ mentions:checkedMentions(),includeMahoraga:$('include-mahoraga').checked,reasoningMode:$('deep-reasoning')?.checked??false,key:state.pendingKey,payload:state.pendingPayload});}
 
 async function selectRoom(id,push=true){
  if(!roomPattern.test(id)||id===state.room)return;
@@ -18,6 +18,7 @@ async function selectRoom(id,push=true){
  state.roomInfo={id,title:'Loading conversation',archived:false};$('room-title').textContent='Loading conversation';
  document.querySelectorAll('#mention-row input').forEach(x=>x.checked=!!drafts.get(id)?.mentions?.includes(x.value));
  $('include-mahoraga').checked=drafts.get(id)?.includeMahoraga??true;
+ if($('deep-reasoning'))$('deep-reasoning').checked=drafts.get(id)?.reasoningMode??false;
  $('composer-body').value=drafts.get(id)?.body||'';
  $('attachment-url').value=drafts.get(id)?.attachment||'';
  $('char-count').textContent=$('composer-body').value.length+' / 6000';
@@ -78,7 +79,7 @@ function pill(state){
 function composerEnabled(on){
  state.ready=on;
  const locked=!!state.pendingPayload;
- for(const id of ['composer-body','include-mahoraga','attachment-url'])if($(id))$(id).disabled=!on||locked;
+ for(const id of ['composer-body','include-mahoraga','attachment-url','deep-reasoning'])if($(id))$(id).disabled=!on||locked;
  document.querySelectorAll('#mention-row input').forEach(x=>x.disabled=!on||locked);
  $('send').disabled=!on||state.sending;
  $('send').textContent=state.sending?'Sending…':locked?'Retry original message':'Send to Ultron ↗';
@@ -278,7 +279,10 @@ async function send(){
   $('composer-body').value='';$('attachment-url').value='';$('char-count').textContent='0 / 6000';
   document.querySelectorAll('#mention-row input').forEach(x=>x.checked=false);
   document.dispatchEvent(new CustomEvent('ultron:council-submitted',{detail:{room,taskId:Number(data.taskId)}}));
-  await load();status(data.scheduled?'Message recorded; council runner is awake.':'Message recorded; runner wake will retry from the durable queue.');
+  const expectedRevision=loadRevision+1;
+  await load();
+  // A confirmed message must not conceal a failed or superseded history refresh.
+  if(state.ready&&state.room===room&&loadRevision===expectedRevision)status(data.scheduled?'Message recorded; council runner is awake.':'Message recorded; runner wake will retry from the durable queue.');
  }catch(error){if(state.room===room)status('Message not confirmed: '+String(error.message||error)+(state.pendingPayload?'. Your original message is preserved. Retry sends that same message once; refresh checks recorded history.':'. Your text is preserved. Correct it and try again.'),true)}
  finally{state.sending=false;composerEnabled(state.ready);}
 }
