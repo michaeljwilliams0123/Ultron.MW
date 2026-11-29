@@ -25,7 +25,7 @@ function trustedSquashLineage(pr,mainSha){
  return Object.freeze({headSha:pr.head.sha,prNumber:pr.number});
 }
 
-function trustedGateDecision(check,commitSha,prNumber){
+function trustedGateDecision(check,commitSha,prNumber,{observeOwnerRoutine=false}={}){
  if(!check||!Number.isSafeInteger(check.id)||check.id<1||
   !Number.isSafeInteger(prNumber)||prNumber<1||
   check.name!==GATE.name||check.head_sha!==commitSha||
@@ -50,6 +50,16 @@ function trustedGateDecision(check,commitSha,prNumber){
  if(check.output.title===STRICT_TITLE&&decision==='accepted'&&
   approvals==='7/7'&&held==='none'&&modelHolds==='none'&&
   paths==='none')return Object.freeze({mode:'7/7',ownerExceptionUsed:false});
+ // A trusted owner-routine merge is useful evidence, but never satisfies
+ // the strict release or standing authorization contract.
+ if(observeOwnerRoutine&&
+  check.output.title==='7/7 Council roles on exact head (owner-routine non-security)'&&
+  decision==='accepted-owner-routine'&&approvals==='7/7'&&held==='none'&&paths==='none'){
+  const roles=modelHolds.split(', ');
+  if(roles.length>0&&roles.length<=3&&new Set(roles).size===roles.length&&
+   roles.every(role=>['Builder','Skeptic','Sentinel'].includes(role)))
+   return Object.freeze({mode:'owner-routine',modelReviewUnavailable:Object.freeze(roles)});
+ }
  if(OWNER_TITLE.test(check.output.title)&&decision==='owner-overridden'&&
   paths!=='none')return Object.freeze({mode:'owner-exception',ownerExceptionUsed:true});
  return null;
@@ -123,6 +133,7 @@ export async function buildReleaseProof({commitSha,ci,councilCheck=null,
  const councilPr=sourcePr===null?prNumber:source?.prNumber;
  const council=sourcePr!==null?await readTrustedMergedCouncilDecision({commitSha,sourcePr,councilCheck,integrationBaseSha}):
   councilHead?trustedGateDecision(councilCheck,councilHead,councilPr):null;
+ const ownerRoutine=!council&&source?trustedGateDecision(councilCheck,source.headSha,source.prNumber,{observeOwnerRoutine:true}):null;
  const councilValid=council!==null;
  const deploymentValid=deployment?.target?.startsWith('hatchable-v')&&
   deployment?.sourceSha===commitSha&&DIGEST.test(deployment?.artifactDigest||'')&&
@@ -139,6 +150,10 @@ export async function buildReleaseProof({commitSha,ci,councilCheck=null,
    sourceHeadSha:councilValid?councilHead:null,
    prNumber:councilValid?councilPr:null,
    ownerExceptionUsed:council?.ownerExceptionUsed??false,verified:councilValid,
+   ...(ownerRoutine?.mode==='owner-routine'?{ownerRoutineMerge:Object.freeze({
+    verified:true,checkRunId:councilCheck.id,publisherAppId:GATE.id,
+    sourceHeadSha:source.headSha,prNumber:source.prNumber,deterministicApprovals:7,
+    modelReviewUnavailable:ownerRoutine.modelReviewUnavailable,autonomousReleaseEligible:false})}:{}),
    ...(council?.policyVersion===3?{policyVersion:3,riskTier:council.riskTier,requiredCount:council.requiredCount}:{})}),
   deployment:Object.freeze({target:deployment?.target??null,
    artifactDigest:deployment?.artifactDigest??null,receiptId:deployment?.receiptId??null,
