@@ -53,6 +53,21 @@ function fail(code, stage) {
   throw e;
 }
 
+// Sheets value cells are scalar JSON values (or an absent/empty cell).
+// Keep numbers and booleans distinct from strings in deduplication.
+function validCell(v) {
+  return v == null || typeof v === "string" || typeof v === "boolean" ||
+    (typeof v === "number" && Number.isFinite(v));
+}
+
+function validRow(row) {
+  if (!Array.isArray(row)) return false;
+  for (const cell of row) {
+    if (!validCell(cell)) return false;
+  }
+  return true;
+}
+
 export function normalizeRange(response, expected) {
   const r = response?.result;
   if (
@@ -67,7 +82,7 @@ export function normalizeRange(response, expected) {
     fail("RELAY_READ_INCOMPLETE", expected);
   }
   if (r.values === null) return [];
-  if (!Array.isArray(r.values) || r.values.some(row => !Array.isArray(row))) {
+  if (!Array.isArray(r.values) || r.values.some(row => !validRow(row))) {
     fail("RELAY_READ_INCOMPLETE", expected);
   }
   return r.values;
@@ -78,7 +93,7 @@ function nonblank(row) {
 }
 
 function canonicalRow(row) {
-  const a = row.map(v => (v == null ? "" : String(v)));
+  const a = row.map(v => (v == null ? "" : v));
   while (a.length && a.at(-1) === "") a.pop();
   return JSON.stringify(a);
 }
@@ -86,7 +101,7 @@ function canonicalRow(row) {
 export function indexRows(rows, tab) {
   const m = new Map();
   for (const row of rows) {
-    if (!nonblank(row) || typeof row[0] !== "string" || !row[0].trim() || row[0] !== row[0].trim()) {
+    if (!validRow(row) || !nonblank(row) || typeof row[0] !== "string" || !row[0].trim() || row[0] !== row[0].trim()) {
       fail("RELAY_READ_INCOMPLETE", `${tab} row ID`);
     }
     const id = row[0];

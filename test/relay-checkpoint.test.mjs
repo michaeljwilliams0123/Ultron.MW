@@ -137,3 +137,16 @@ test("runner records discovery-only and continues other reads", async () => {
   eq(called, 2);
   eq(r.errors.length, 3);
 });
+
+test("equal duplicate rows including omitted blank tail coalesce; conflicting typed values do not", async () => {
+  const exact = indexRows([["r", "x"], ["r", "x", "", null]], "Receipts");
+  eq(exact.size, 1);
+  await rejects(() => indexRows([["r", 1], ["r", "1"]], "Receipts"), "RELAY_DEDUP_CONFLICT");
+  await rejects(() => indexRows([["r", false], ["r", "false"]], "Receipts"), "RELAY_DEDUP_CONFLICT");
+});
+test("malformed non-scalar cells cannot become legitimate duplicate or correlation evidence", async () => {
+  for (const value of [{}, [], NaN, Infinity]) {
+    await rejects(() => normalizeRange({ result: { range: "T!A1:B2", values: [["r", value]] } }, "T!A1:B2"), "RELAY_READ_INCOMPLETE");
+    await rejects(() => indexRows([["r", value]], "Receipts"), "RELAY_READ_INCOMPLETE");
+  }
+});
