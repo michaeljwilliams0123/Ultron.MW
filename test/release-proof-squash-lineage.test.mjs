@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {buildReleaseProof} from '../src/evidence/release-proof.mjs';
+import {buildReleaseProof,readTrustedMergedCouncilDecision} from '../src/evidence/release-proof.mjs';
+import {buildGateCheckRun} from '../src/council-trusted-gate.mjs';
 import {collectMergedCouncilReadback} from '../cloud/hatchable/lib/release-github-readback.js';
 
 const MAIN='a'.repeat(40),HEAD='b'.repeat(40),REPO_ID=1424939667,PR=468;
@@ -175,4 +176,47 @@ test('owner GET route requires an immutable grant-bound deployment readback',()=
  assert.match(api,/access='admin'/);
  assert.equal(readFileSync(new URL('../src/evidence/release-proof.mjs',import.meta.url),'utf8'),
   readFileSync(new URL('../cloud/hatchable/lib/release-proof.js',import.meta.url),'utf8'));
+});
+
+test('owner-routine merge evidence is diagnostic only, never strict release eligibility',async()=>{
+ const result={schema:'ultron.council-trusted-gate.v2',status:'accepted-owner-routine',
+  sourceSha:HEAD,baseSha:'e'.repeat(40),prNumber:PR,approvedCount:7,
+  holdRoles:[],modelHoldRoles:['Builder','Skeptic','Sentinel'],
+  securitySensitive:false,securityPaths:[],overrideUsed:false};
+ const routine={...check,...buildGateCheckRun(result,{sha:HEAD,prNumber:PR})};
+ const args={commitSha:MAIN,sourcePr,councilCheck:routine,ci,deployment};
+ assert.equal(routine.conclusion,'success');
+ const proof=await buildReleaseProof(args);
+ assert.equal(proof.verified,false);
+ assert.equal(proof.council.verified,false);
+ assert.equal(proof.deployment.verified,true);
+ assert.deepEqual(proof.council.ownerRoutineMerge,{verified:true,checkRunId:routine.id,
+  publisherAppId:5765239,sourceHeadSha:HEAD,prNumber:PR,
+  deterministicApprovals:7,modelReviewUnavailable:['Builder','Skeptic','Sentinel'],
+  autonomousReleaseEligible:false});
+ assert.equal(await readTrustedMergedCouncilDecision(args),null);
+ const bad=[
+  {...routine,app:{id:15368,slug:'github-actions'}},
+  {...routine,conclusion:'failure'},
+  {...routine,head_sha:MAIN},
+  {...routine,output:{...routine.output,title:'7/7 Council roles and model reviews on exact head'}},
+  ...[
+   ['**PR:** #468','**PR:** #467'],
+   ['**Role approvals:** 7/7','**Role approvals:** 6/7'],
+   ['**Held roles:** none','**Held roles:** Skeptic'],
+   ['**Security-sensitive paths:** none','**Security-sensitive paths:** src/security/a.js'],
+   ['**Model hold/unavailable:** Builder, Skeptic, Sentinel','**Model hold/unavailable:** none'],
+   ['**Model hold/unavailable:** Builder, Skeptic, Sentinel','**Model hold/unavailable:** Builder, Builder'],
+   ['**Model hold/unavailable:** Builder, Skeptic, Sentinel','**Model hold/unavailable:** Unknown'],
+   ['**Decision:** accepted-owner-routine','**Decision:** accepted-owner-routine\n**Decision:** accepted-owner-routine']
+  ].map(([a,b])=>({...routine,output:{...routine.output,summary:routine.output.summary.replace(a,b)}}))
+ ];
+ for(const councilCheck of bad){
+  const p=await buildReleaseProof({...args,councilCheck});
+  assert.equal(p.council.ownerRoutineMerge,undefined);
+  assert.equal(p.verified,false);
+  assert.equal(await readTrustedMergedCouncilDecision({...args,councilCheck}),null);
+ }
+ const stale=await buildReleaseProof({...args,sourcePr:{...sourcePr,merge_commit_sha:HEAD}});
+ assert.equal(stale.council.ownerRoutineMerge,undefined);
 });
