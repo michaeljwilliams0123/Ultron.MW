@@ -39,9 +39,14 @@ function takeWholeLines(lines,maxChars,fromEnd=false){
  return (fromEnd?kept.reverse():kept).join('\n');
 }
 function prioritizeTestLines(lines){
- const highSignal=lines.filter(line=>
-  /\b(?:test|it)\s*\(|\bassert\.[a-zA-Z]+\s*\(|\b(?:recovery|replay|stale|boundary|boundaries|historical|unauthoriz(?:ed|ation))\b/i.test(line));
- return [...new Set([...highSignal,...lines])];
+ const highSignal=[];
+ const ordinary=[];
+ for(const line of lines){
+  if(/\b(?:test|it)\s*\(|\bassert\.[a-zA-Z]+\s*\(|\b(?:recovery|replay|stale|boundary|boundaries|historical|unauthoriz(?:ed|ation))\b/i.test(line))
+   highSignal.push(line);
+  else ordinary.push(line);
+ }
+ return [...highSignal,...ordinary];
 }
 export function buildCouncilPrContext({sourceSha,prNumber,files,complete=true,maxFiles=20,maxTextChars=4300}={}){
  if(!SHA.test(sourceSha||''))throw Error('source-sha-invalid');
