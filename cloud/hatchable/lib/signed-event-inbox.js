@@ -103,3 +103,53 @@ export async function admitSignedEvent({db,scheduler,event}={}){
  return {ok:true,created:true,taskId:row.task_id,taskKey:event.taskKey,
   immediateScheduled,fallback:'hourly'};
 }
+
+// Composio V3 signs a different protocol from Ultron's existing bridge.
+// Only server-configured exact trigger bindings can map to existing read/advisory work.
+// Provider payload contents are discarded, never interpreted as commands.
+export async function verifyComposioWake({raw,delivery,timestamp,signature,secret,bindingsJson,
+ now=Date.now(),subtle=globalThis.crypto?.subtle}={}){
+ const enc=new TextEncoder();
+ if(!subtle||typeof secret!=='string'||enc.encode(secret).length<32)reject('composio-config-unavailable');
+ if(typeof raw!=='string'&&!(raw instanceof Uint8Array))reject('composio-event-invalid');
+ const bytes=typeof raw==='string'?enc.encode(raw):raw;
+ if(bytes.length<2||bytes.length>64000||typeof delivery!=='string'||!IDENTIFIER.test(delivery))
+  reject('composio-event-invalid');
+ if(typeof timestamp!=='string'||!/^[0-9]{10,11}$/.test(timestamp)||
+  !Number.isFinite(now)||Math.abs(now-Number(timestamp)*1000)>FIVE_MINUTES)reject('composio-timestamp-invalid');
+ const sig=typeof signature==='string'?signature.match(/^(?:v1,)?([A-Za-z0-9+/]{43}=)$/):null;
+ if(!sig)reject('composio-signature-invalid');
+ let verified=false;
+ try{
+  const prefix=enc.encode(delivery+'.'+timestamp+'.');
+  const message=new Uint8Array(prefix.length+bytes.length);
+  message.set(prefix);message.set(bytes,prefix.length);
+  const key=await subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['verify']);
+  verified=await subtle.verify('HMAC',key,Uint8Array.from(atob(sig[1]),c=>c.charCodeAt(0)),message);
+ }catch{reject('composio-signature-invalid');}
+ if(!verified)reject('composio-signature-invalid');
+ let data;
+ try{data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+ catch{reject('composio-event-invalid');}
+ if(!data||typeof data!=='object'||Array.isArray(data)||data.type!=='composio.trigger.message'||
+  typeof data.id!=='string'||!IDENTIFIER.test(data.id)||!data.metadata||
+  typeof data.metadata!=='object'||Array.isArray(data.metadata))reject('composio-event-invalid');
+ let bindings;
+ try{bindings=JSON.parse(bindingsJson);}catch{reject('composio-bindings-invalid');}
+ const valid=v=>typeof v==='string'&&/^[a-zA-Z0-9_.:-]{1,160}$/.test(v);
+ const objective=slug=>slug==='GITHUB_COMMIT_EVENT'?'repo.inspect':
+  slug==='GMAIL_NEW_GMAIL_MESSAGE'||/^GOOGLEDRIVE_[A-Z0-9_]{1,80}$/.test(slug)?'council.review':null;
+ if(!Array.isArray(bindings)||!bindings.length||bindings.length>8||
+  bindings.some(b=>!b||!['triggerId','slug','accountId','authConfigId','userId'].every(k=>valid(b[k]))||!objective(b.slug))||
+  new Set(bindings.map(b=>b.triggerId)).size!==bindings.length)reject('composio-bindings-invalid');
+ const m=data.metadata;
+ const binding=bindings.find(b=>b.triggerId===m.trigger_id&&b.slug===m.trigger_slug&&
+  b.accountId===m.connected_account_id&&b.authConfigId===m.auth_config_id&&b.userId===m.user_id);
+ if(!binding)reject('composio-binding-mismatch');
+ const digest=await subtle.digest('SHA-256',bytes);
+ const identity=await subtle.digest('SHA-256',enc.encode('composio-v3:'+data.id));
+ const event=Object.freeze({verified:true,source:'composio-v3',deliveryId:data.id,
+  objective:objective(binding.slug),payloadSha256:toHex(digest),taskKey:'webhook-'+toHex(identity).slice(0,40)});
+ TRUSTED.add(event);
+ return event;
+}
