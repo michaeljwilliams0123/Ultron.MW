@@ -123,6 +123,13 @@ export function evaluateAdaptiveShadow({pr,files,filesComplete,report,receipt,ci
  if(risk.tier===3)return result('held','enhanced-validation-required');
  // The existing role signatures are shared-controller attestations, not seven
  // independent accounts. A provider outage is retained separately, never a vote.
- if(details.unavailableModels.length>1)return result('held','multiple-model-outages');
+ // A complete 7/7 deterministic decision may survive a total provider outage:
+ // the outage remains explicit and contributes no approval. Partial quorum still
+ // requires at least two affirmative specialized model results, so degradation
+ // never turns an abstention or dissent into a vote.
+ if(details.unavailableModels.length>1&&
+   !(details.approvedCount===7&&details.nonApprovals.length===0))
+  return result('held','multiple-model-outages');
  return result('eligible','shadow-quorum-satisfied');
 }
+
