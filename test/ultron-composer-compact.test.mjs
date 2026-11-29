@@ -18,7 +18,7 @@ function fakeNode(name){
   append(node){this.lastChild=node;},
   insertAdjacentElement(_position,node){this.nextElementSibling=node;},
   focus(){this.focused=true;listeners.get('focus')?.({target:this});},
-  blur(){this.focused=false;listeners.get('blur')?.({target:this});},
+  blur(relatedTarget=null){this.focused=false;listeners.get('blur')?.({target:this,relatedTarget});},
   click(){listeners.get('click')?.({target:this});},
   keydown(key){const e={key,preventDefault(){this.prevented=true;}};listeners.get('keydown')?.(e);return e}
  };
@@ -27,6 +27,8 @@ function boot({draft=''}={}){
  const composer=fakeNode('composer');
  const body=fakeNode('composer-body');body.value=draft;
  const actions=fakeNode('composer-actions');
+ const context=fakeNode('composer-context');
+ composer.contains=node=>node===context||node===actions||node===body;
  const top=fakeNode('composer-topline');
  composer.querySelector=selector=>selector==='.composer-topline'?top:null;
  const document={
@@ -36,7 +38,7 @@ function boot({draft=''}={}){
   createElement:tag=>fakeNode(tag)
  };
  vm.runInNewContext(source(),{document});
- return {composer,body,actions,top,hide:actions.lastChild,opener:composer.nextElementSibling};
+ return {composer,body,actions,context,top,hide:actions.lastChild,opener:composer.nextElementSibling};
 }
 
 test('idle composer uses compact mode but keeps draft editing and sending possible',()=>{
@@ -95,4 +97,13 @@ test('new behavior is scoped to Council chat and cannot mutate provider state',(
  const html=readFileSync(new URL('council-room.html',root),'utf8');
  assert.match(html,/src="\/ultron-composer\.js"\s+defer/);
  assert.match(html,/src="\/ultron-chat\.js"\s+defer/);
+});
+
+test('empty draft stays expanded when moving focus to composer context controls',()=>{
+ const ui=boot();
+ ui.body.focus();
+ ui.body.blur(ui.context);
+ assert.equal(ui.composer.classList.contains('ultron-composer-compact'),false);
+ ui.body.blur();
+ assert.equal(ui.composer.classList.contains('ultron-composer-compact'),true);
 });

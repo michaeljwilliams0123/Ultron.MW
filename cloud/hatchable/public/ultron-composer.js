@@ -28,7 +28,9 @@
 
  if(!body.value.trim())composer.classList.add('ultron-composer-compact');
  body.addEventListener('focus',()=>composer.classList.remove('ultron-composer-compact'));
- body.addEventListener('blur',()=>{
+ body.addEventListener('blur',event=>{
+  // Moving into the context controls must not hide them before they receive focus.
+  if(event.relatedTarget&&composer.contains(event.relatedTarget))return;
   if(!body.value.trim()&&!composer.hidden)composer.classList.add('ultron-composer-compact');
  });
  body.addEventListener('keydown',event=>{

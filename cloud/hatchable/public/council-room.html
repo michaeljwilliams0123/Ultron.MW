@@ -41,7 +41,7 @@
    <h2 id="room-title">Main conversation</h2>
    <p>A focused place to think, plan, and review evidence with your Council. Companion replies first; decisions stay yours.</p>
   </div>
-  <div class="u-conversation-tools"><button class="ghost-button" id="refresh" type="button">Refresh</button><button id="thread-rename" type="button">Rename</button><button id="thread-pin" type="button">Pin</button><button id="thread-archive" type="button">Archive</button></div>
+  <details class="u-thread-menu"><summary>Conversation</summary><div class="u-conversation-tools"><button class="ghost-button" id="refresh" type="button">Refresh</button><button id="thread-rename" type="button">Rename</button><button id="thread-pin" type="button">Pin</button><button id="thread-archive" type="button">Archive</button></div></details>
  </header>
  <form id="thread-editor" class="u-thread-editor" hidden><label for="thread-title">Conversation name</label><input id="thread-title" maxlength="120" required autocomplete="off"><button type="submit">Save</button><button id="thread-cancel" type="button">Cancel</button></form>
  <div id="room-status" class="room-status" role="status" aria-live="polite">Opening the room…</div>
@@ -108,10 +108,10 @@
 </section>
  <section class="composer" aria-label="Message the council">
   <div class="composer-topline">
-   <span>Message the council</span>
+   <span>Message Ultron</span>
    <span id="char-count">0 / 6000</span>
   </div>
-  <textarea id="composer-body" aria-label="Message the council" maxlength="6000" rows="2" placeholder="Ask the council to inspect, plan, compare, explain, or prepare the next action…"></textarea>
+  <textarea id="composer-body" aria-label="Message the council" maxlength="6000" rows="2" placeholder="Ask anything about your workspace…"></textarea>
   <details class="u-composer-context"><summary>Members &amp; context</summary>
   <div class="mention-row" id="mention-row" aria-label="Choose council members"></div>
   <div class="composer-options">
@@ -122,7 +122,7 @@
   </details>
   <div class="composer-actions">
    <p>No passwords, OTPs, private keys, or tokens. Sensitive steps become <b>Needs owner</b>.</p>
-   <button id="send" type="button">Send to council <span>↗</span></button>
+   <button id="send" type="button" aria-label="Send message">Send <span aria-hidden="true">↑</span></button>
   </div>
  </section>
 </section>
