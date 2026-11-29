@@ -309,4 +309,3 @@ export function selectCouncilTargetNumber(eventName,payload={}){
  const number=Number(raw);
  return Number.isSafeInteger(number)&&number>0?number:null;
 }
-
