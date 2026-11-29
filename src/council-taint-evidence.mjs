@@ -47,6 +47,32 @@ export function scanCouncilChangedFiles({sourceSha,prNumber,sources,maxFiles=6,c
    reports.every(x=>x.status!=='source-unavailable'&&x.status!=='parse-error'),
   reports:Object.freeze(reports)});
 }
+export const COUNCIL_TAINT_BATCH_SIZE=12;
+export const COUNCIL_TAINT_MAX_FILES=48;
+// Expand bounded coverage, never reinterpret unknown findings as clearance.
+// A separate, fixed overall budget limits cost; omitted candidates remain incomplete.
+export function scanCouncilChangedFilesBatched({sourceSha,prNumber,sources,candidateTotal=sources?.length}={}){
+ if(!SHA.test(sourceSha||'')||!Number.isSafeInteger(prNumber)||prNumber<1||
+   !Array.isArray(sources)||sources.length>100||!Number.isSafeInteger(candidateTotal)||
+   candidateTotal<sources.length||candidateTotal>3000)throw Error('taint-input-invalid');
+ const reports=[];
+ const names=new Set();
+ let duplicate=false;
+ const bounded=sources.slice(0,COUNCIL_TAINT_MAX_FILES);
+ for(let offset=0;offset<bounded.length;offset+=COUNCIL_TAINT_BATCH_SIZE){
+  const batch=bounded.slice(offset,offset+COUNCIL_TAINT_BATCH_SIZE);
+  const result=scanCouncilChangedFiles({sourceSha,prNumber,sources:batch,maxFiles:COUNCIL_TAINT_BATCH_SIZE});
+  for(const report of result.reports){
+   if(names.has(report.file)){duplicate=true;continue;}
+   names.add(report.file);reports.push(report);
+  }
+ }
+ return Object.freeze({schema:LANG,sourceSha,prNumber,candidateFiles:candidateTotal,
+  scannedFiles:reports.filter(x=>x.status!=='source-unavailable').length,
+  complete:!duplicate&&candidateTotal===reports.length&&reports.every(x=>x.status!=='source-unavailable'&&x.status!=='parse-error'),
+  reports:Object.freeze(reports)});
+}
+
 export function formatCouncilTaintEvidence(e){
  if(e?.schema!==LANG||!SHA.test(e.sourceSha||'')||!Array.isArray(e.reports))
   return 'AST taint evidence unavailable (not a security clearance).';
