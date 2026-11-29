@@ -9,8 +9,8 @@
  *   never owner (Skeptic H1).
  * - Security sensitivity comes from the GitHub-reported changed-file list,
  *   not PR text, so a PR cannot talk its way out of a hold (H2).
- * - A security-sensitive change needs a signed owner exception even with 7/7
- *   and green CI. Green CI never lifts a security hold (H1).
+ * - Sensitive changes need explicit GitHub owner authorization or a legacy
+ *   signed exception. Green CI alone never lifts a security hold.
  * - The owner verification key is pinned in config on main, not in repo
  *   variables (H3).
  * - The result is published as a check run by a dedicated GitHub App, not a
@@ -58,6 +58,22 @@ export function ownerIntent(pr,reviews=[]){
  return approved?{owner:true,via:'owner-approved-exact-head'}:{owner:false,via:null};
 }
 
+
+/** Explicit native owner merge authorization; no cryptographic signature.
+ * The owner account is the trust boundary. Not autonomous release authority. */
+export function validateNativeOwnerAuthorization(comment,{sourceSha,baseSha,prNumber,now}={}){
+ if(!comment||!isOwnerAccount(comment.user)||comment.user.type!=='User'||
+  !Number.isSafeInteger(comment.id)||comment.id<1||!SHA.test(sourceSha||'')||
+  !SHA.test(baseSha||'')||!Number.isSafeInteger(prNumber)||prNumber<1||
+  typeof comment.body!=='string'||typeof comment.created_at!=='string'||
+  comment.created_at!==comment.updated_at)return null;
+ const match=new RegExp('^/council authorize ([1-9][0-9]{0,8}) ([a-f0-9]{40}) ([a-f0-9]{40}) -- ([ -~]{20,240})$').exec(comment.body);
+ if(!match||match[0]!==comment.body||Number(match[1])!==prNumber||match[2]!==sourceSha||match[3]!==baseSha||!match[4].trim())return null;
+ const issued=Date.parse(comment.created_at),when=Date.parse(now||'');
+ if(!Number.isFinite(issued)||!Number.isFinite(when)||issued>when+60000||when-issued>86400000)return null;
+ return Object.freeze({commentId:comment.id,sourceSha,baseSha,prNumber});
+}
+
 /** Classify risk from the trusted GitHub changed-file list only. */
 export function classifyTrustedRisk({files,filesComplete}={}){
  if(filesComplete!==true||!Array.isArray(files)||files.length<1||files.length>=MAX_FILES)
@@ -100,7 +116,7 @@ export function exactHeadReadState(expected,observed){
 }
 
 export function evaluateTrustedCouncilGate({report,receipt,pr,files,filesComplete,
- overrideComment=null,ownerPublicJwk=null,reviews=[],now=new Date().toISOString()}={}){
+ overrideComment=null,ownerPublicJwk=null,reviews=[],ci=null,now=new Date().toISOString()}={}){
  if(!pr||pr.state!=='open'||!Number.isSafeInteger(pr.number)||pr.number<1||
    !SHA.test(pr.head?.sha||'')||!SHA.test(pr.base?.sha||'')||
    pr.base?.ref!=='main'||!canonical(pr.head?.repo)||!canonical(pr.base?.repo))
@@ -111,11 +127,20 @@ export function evaluateTrustedCouncilGate({report,receipt,pr,files,filesComplet
   securitySensitive:risk.security,securityPaths:risk.securityPaths};
  const base=evaluateCouncilAcceptance({report,receipt,sourceSha,baseSha,prNumber,
   overrideComment,ownerPublicJwk,now});
+ const native=validateNativeOwnerAuthorization(overrideComment,{sourceSha,baseSha,prNumber,now});
+ const ciReady=ci?.pr?.number===prNumber&&ci.pr.head?.sha===sourceSha&&ci.pr.base?.sha===baseSha&&
+  ci.comparison?.behind_by===0&&councilExactHeadCiReady(ci.checkRuns,sourceSha);
+ if(native&&risk.complete&&ciReady&&(base.status==='accepted'||
+  (base.status==='held'&&base.reason==='council-not-unanimous'))){
+  return Object.freeze({...base,...common,schema:'ultron.council-trusted-gate.v2',
+   status:'owner-authorized-native',reason:'explicit-github-owner-merge-authorization',
+   overrideUsed:true,ownerNativeCommentId:native.commentId,ownerNativeAuthorizationVerified:true});
+ }
  if(base.status==='accepted'&&risk.security){
   const override=validateOwnerOverride(overrideComment,{sourceSha,baseSha,prNumber,
    ownerPublicJwk,now});
   if(!override)return held(risk.complete?
-    'security-sensitive-change-requires-signed-owner-exception':risk.reason,
+    'security-sensitive-change-requires-owner-authorization':risk.reason,
    {...common,approvedCount:base.approvedCount});
   return Object.freeze({...base,...common,schema:'ultron.council-trusted-gate.v2',
    status:'owner-overridden',reason:'signed-owner-exception-for-security-change',
@@ -181,6 +206,8 @@ export function gatePasses(result,sha,prNumber){
    (result.status==='accepted-owner-routine'&&result.approvedCount===7&&
     result.securitySensitive===false&&Array.isArray(result.holdRoles)&&
     result.holdRoles.length===0)||
+   (result.status==='owner-authorized-native'&&result.overrideUsed===true&&
+    result.ownerNativeAuthorizationVerified===true&&Number.isSafeInteger(result.ownerNativeCommentId)&&result.ownerNativeCommentId>0)||
    (result.status==='owner-overridden'&&
     result.overrideUsed===true&&
     result.overrideSignatureVerified===true));
@@ -220,6 +247,8 @@ export function buildGateCheckRun(result,{sha,prNumber,detailsUrl}={}){
    '7/7 Council roles and model reviews on exact head':
    result.status==='accepted-owner-routine'?
    '7/7 Council roles on exact head (owner-routine non-security)':
+   result.status==='owner-authorized-native'?
+   'GitHub owner authorization #'+result.ownerNativeCommentId+' (merge only)':
    'Signed owner exception #'+result.overrideCommentId):
   'Council HOLD: '+String(result?.reason||'no-trusted-result');
  const lines=[

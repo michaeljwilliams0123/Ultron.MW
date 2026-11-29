@@ -86,11 +86,11 @@ test('security sensitivity comes from changed paths, not PR text (H2)',()=>{
    {files:null,filesComplete:true},{files:[{}],filesComplete:true}])
   assert.equal(classifyTrustedRisk(bad).security,true);
 });
-test('7/7 and green CI never lift a security hold; only a signed owner exception does (H1)',()=>{
+test('7/7 and green CI alone never lift a security hold; a legacy signed owner exception still works',()=>{
  const files=[{filename:'.github/workflows/council-debate.yml'}];
  const r=run({files});
  assert.equal(r.status,'held');
- assert.equal(r.reason,'security-sensitive-change-requires-signed-owner-exception');
+ assert.equal(r.reason,'security-sensitive-change-requires-owner-authorization');
  assert.equal(r.approvedCount,7);
  assert.equal(gatePasses(r,HEAD,PR),false);
  const o=run({files,overrideComment:override()});
