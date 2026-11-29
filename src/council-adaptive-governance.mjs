@@ -128,7 +128,11 @@ export function evaluateAdaptiveShadow({pr,files,filesComplete,report,receipt,ci
  // requires at least two affirmative specialized model results, so degradation
  // never turns an abstention or dissent into a vote.
  if(details.unavailableModels.length>1&&
-   !(details.approvedCount===7&&details.nonApprovals.length===0))
+   !(details.unavailableModels.length===MODELS.length&&details.approvedCount===7&&details.nonApprovals.length===0&&
+     MODELS.every(role=>{
+      const m=receipt.modelReview.results[role];
+      return m.source==='deterministic-fallback'&&m.fallbackReason==='free-tier-exhausted-or-failed';
+     })))
   return result('held','multiple-model-outages');
  return result('eligible','shadow-quorum-satisfied');
 }

@@ -113,3 +113,14 @@ test('real Skeptic advisory about missing PR test prose is non-material only wit
   const altered=structuredClone(f);mutate(altered);assert.equal(evaluateAdaptiveShadow(altered).decision,'held');
  }
 });
+
+test('total outage exception excludes two missing models and missing credentials',()=>{
+ for(const [missing,reason] of [[['Builder','Skeptic'],'free-tier-exhausted-or-failed'],
+  [['Builder','Skeptic','Sentinel'],'no-credentials']]){
+  const f=facts('src/format-number.mjs',7);
+  for(const role of missing)f.receipt.modelReview.results[role]={source:'deterministic-fallback',
+   modelInvoked:false,fallbackReason:reason,verdict:'hold',disagreements:[]};
+  f.legacy.modelHoldRoles=missing;
+  assert.equal(evaluateAdaptiveShadow(f).decision,'held');
+ }
+});
