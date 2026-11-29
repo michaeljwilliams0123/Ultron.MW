@@ -92,7 +92,7 @@ const has=(text,words)=>words.some(w=>text.includes(w));
 // 7/7 release gate separately requires real model consent and exact-head CI.
 function hasVerifiedReviewEvidence(c){
  const e=c.reviewEvidence;
- return c.isPr===true&&c.ownerMode===true&&
+ return c.isPr===true&&(c.ownerMode===true||c.standingRoutine===true)&&
   /^[a-f0-9]{40}$/.test(c.sourceSha||'')&&
   e?.schema==='ultron.council-exact-head-evidence.v1'&&
   e.verified===true&&e.sourceSha===c.sourceSha&&
@@ -180,19 +180,21 @@ const BRAINS={
   Companion:{
     mandate:'Keep the owner’s latest intent and priorities central.',
     assess(c){
-      const reasons=[c.ownerMode?'Owner-initiated: execution outranks gatekeeping.':'Not owner-initiated; confirm intent before acting.'];
-      return{verdict:c.ownerMode&&!c.flags.security?'proceed':'hold',
-        headline:c.ownerMode?'Matches owner intent.':'Awaiting owner confirmation.',reasons,
+      const standing=c.standingRoutine===true&&c.exactHeadEvidence===true&&c.flags.autonomy===false&&c.governor.conclusion==='proceed';
+      const permitted=(c.ownerMode||standing)&&!c.flags.security;
+      const reasons=[c.ownerMode?'Owner-initiated: execution outranks gatekeeping.':standing?'Verified routine change within the active standing Council policy.':'Intent or standing-policy evidence not established.'];
+      return{verdict:permitted?'proceed':'hold',
+        headline:permitted?'Within authorized scope.':'Awaiting verified authority.',reasons,
         actions:[act('issue.comment','Restate the owner intent and next step in one line.')]};
     }
   }
 };
 
-export function assessAsMember(role,{title='',body='',isPr=false,itemNumber=0,sourceSha='',flags={},ownerMode=false,governorPosition,reviewEvidence}={}){
+export function assessAsMember(role,{title='',body='',isPr=false,itemNumber=0,sourceSha='',flags={},ownerMode=false,standingRoutine=false,governorPosition,reviewEvidence}={}){
   if(!Object.hasOwn(BRAINS,role))throw Error('council-role-invalid');
   const brain=BRAINS[role];
-  const ctx={title,body,isPr,itemNumber,sourceSha,flags,ownerMode,
-   exactHeadEvidence:hasVerifiedReviewEvidence({isPr,ownerMode,sourceSha,itemNumber,reviewEvidence}),
+  const ctx={title,body,isPr,itemNumber,sourceSha,flags,ownerMode,standingRoutine,
+   exactHeadEvidence:hasVerifiedReviewEvidence({isPr,ownerMode,standingRoutine,sourceSha,itemNumber,reviewEvidence}),
     text:(title+'\n'+body).toLowerCase(),profile:changeProfile(title+'\n'+body),
     governor:{conclusion:governorPosition?.conclusion==='proceed'?'proceed':'hold',
       confidence:governorPosition?.confidence??0,unknowns:governorPosition?.unknowns??[]}};

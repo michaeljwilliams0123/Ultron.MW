@@ -38,6 +38,10 @@ trusted Council release status** in GitHub Actions, choose **Run workflow**
 on `main`, and enter the open PR number. A manual recheck uses the same
 7/7 evaluation and dedicated App publisher; it is not an approval or bypass.
 
+## Routine autonomous Council decisions
+
+The active standing policy allows bounded administrative, low and standard-risk PRs to be evaluated independently of who opened the PR. Companion can approve a verified in-scope routine change without an owner review; Skeptic can classify missing test prose as advisory only under existing verified-evidence conditions. This does not imply owner identity. Complete exact-head file and CI evidence, role attestations, model review and the protected Gate App decision remain required. Security-sensitive changes and authority expansion do not qualify for this routine route. No agent may approve its own change to the governance trust root merely because it can edit the policy.
+
 ## GitHub owner authorization (no P-256 signing required)
 
 After activation on trusted main, the owner may personally post an unedited comment valid for 24 hours:
