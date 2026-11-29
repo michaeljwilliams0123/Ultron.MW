@@ -17,6 +17,8 @@
     "verify:fast": "node scripts/verify-fast.mjs",
     "repair:canary": "node scripts/autonomous-repair-canary.mjs",
     "verify:secondary-admin": "node scripts/verify-secondary-admin.mjs",
-    "test:secondary-admin": "node scripts/verify-secondary-admin.test.mjs"
+    "test:secondary-admin": "node scripts/verify-secondary-admin.test.mjs",
+    "verify:admin-operator": "node scripts/verify-admin-operator.mjs",
+    "test:admin-operator": "node scripts/verify-admin-operator.test.mjs"
   }
 }
