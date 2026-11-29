@@ -22,7 +22,7 @@ const overrideComment=read(process.env.COUNCIL_OVERRIDE_FILE);
 const ownerPublicJwk=read('config/council-owner-signing-key.json')?.publicJwk??null;
 const legacy=evaluateTrustedCouncilGate({report,receipt,pr,
  files:filesData?.files,filesComplete:filesData?.complete===true,
- overrideComment,ownerPublicJwk});
+ overrideComment,ownerPublicJwk,ci:read(process.env.COUNCIL_REVIEW_EVIDENCE_FILE)});
 // Shadow evidence is diagnostic only. The existing result remains the only
 // input to gatePasses and the dedicated App publisher.
 let adaptiveShadow;
@@ -53,7 +53,8 @@ const summary=[
  '**Model-backed hold/unavailable:** '+(result.modelHoldRoles?.join(', ')||'none'),
  '**Security-sensitive paths:** '+((result.securityPaths||[]).join(', ')||'none'),
  '**Owner key pinned on main:** '+(ownerPublicJwk?'yes':'no (override unavailable)'),
- '**Override:** '+(result.overrideUsed?'SIGNED OWNER EXCEPTION #'+result.overrideCommentId:'none'),
+ '**Override:** '+(result.status==='owner-authorized-native'?'GITHUB OWNER MERGE AUTHORIZATION #'+result.ownerNativeCommentId:
+  result.overrideUsed?'SIGNED OWNER EXCEPTION #'+result.overrideCommentId:'none'),
  '**Remediation route:** '+(remediation?.route||'unavailable'),
  '**Adaptive v3 shadow:** '+adaptiveShadow.decision+' ('+adaptiveShadow.reason+'); tier '+String(adaptiveShadow.riskTier??'unknown')+'; quorum '+String(adaptiveShadow.requiredCount??'unknown')+'/7; no merge authority',
  'Seven logical role votes are not seven independent authenticated GitHub accounts.',

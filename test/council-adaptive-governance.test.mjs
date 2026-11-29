@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {classifyAdaptiveRisk,evaluateAdaptiveShadow} from '../src/council-adaptive-governance.mjs';
+import {applyAdaptivePolicy,gatePasses} from '../src/council-trusted-gate.mjs';
 const H='a'.repeat(40),B='b'.repeat(40),P=123;
 const roles=['Builder','Skeptic','Steward','Predictor','Generator','Sentinel','Companion'];
 const repo={id:1424939667,full_name:'michaeljwilliams0123/Ultron.MW'};
@@ -44,6 +46,45 @@ test('explicit provider outage is separate from affirmative model evidence; miss
  }
 });
 
+test('complete 7/7 exact-head evidence tolerates a total provider outage without manufacturing votes',()=>{
+ const f=facts('src/format-number.mjs',7);
+ for(const role of ['Builder','Skeptic','Sentinel']){
+  f.receipt.modelReview.results[role]={source:'deterministic-fallback',modelInvoked:false,
+   fallbackReason:'free-tier-exhausted-or-failed',verdict:'hold',disagreements:[]};
+ }
+ f.legacy.modelHoldRoles=['Builder','Skeptic','Sentinel'];
+ const result=evaluateAdaptiveShadow(f);
+ assert.equal(result.decision,'eligible');
+ assert.equal(result.approvedCount,7);
+ assert.deepEqual(result.nonApprovals,[]);
+ assert.deepEqual(result.unavailableModels,['Builder','Skeptic','Sentinel']);
+ assert.equal(result.authorizesMerge,false);
+
+ const partial=facts('src/format-number.mjs',6);
+ for(const role of ['Builder','Skeptic','Sentinel']){
+  partial.receipt.modelReview.results[role]={source:'deterministic-fallback',modelInvoked:false,
+   fallbackReason:'free-tier-exhausted-or-failed',verdict:'hold',disagreements:[]};
+ }
+ partial.legacy.modelHoldRoles=['Builder','Skeptic','Sentinel'];
+ assert.equal(evaluateAdaptiveShadow(partial).decision,'held');
+});
+
+test('trusted-main policy activates the bounded adaptive decision on the exact head',()=>{
+ const f=facts('src/format-number.mjs',7);
+ for(const role of ['Builder','Skeptic','Sentinel']){
+  f.receipt.modelReview.results[role]={source:'deterministic-fallback',modelInvoked:false,
+   fallbackReason:'free-tier-exhausted-or-failed',verdict:'hold',disagreements:[]};
+ }
+ f.legacy={...f.legacy,securitySensitive:false,securityPaths:[],overrideUsed:false,
+  modelHoldRoles:['Builder','Skeptic','Sentinel'],schema:'ultron.council-trusted-gate.v2'};
+ const shadow=evaluateAdaptiveShadow(f);
+ const policy=JSON.parse(readFileSync(new URL('../config/council-adaptive-policy.json',import.meta.url),'utf8'));
+ const result=applyAdaptivePolicy(f.legacy,shadow,policy);
+ assert.equal(policy.mode,'active');
+ assert.equal(result.status,'accepted-adaptive');
+ assert.equal(gatePasses(result,H,P),true);
+});
+
 test('real Skeptic advisory about missing PR test prose is non-material only with changed tests and independently verified CI',async()=>{
  const {assessAsMember}=await import('../src/council-members.mjs');
  const {buildCouncilExactHeadEvidence}=await import('../src/council-exact-head-evidence.mjs');
@@ -70,5 +111,16 @@ test('real Skeptic advisory about missing PR test prose is non-material only wit
   x=>{x.receipt.publication.members[1].unknowns=['unresolved'];}
  ]){
   const altered=structuredClone(f);mutate(altered);assert.equal(evaluateAdaptiveShadow(altered).decision,'held');
+ }
+});
+
+test('total outage exception excludes two missing models and missing credentials',()=>{
+ for(const [missing,reason] of [[['Builder','Skeptic'],'free-tier-exhausted-or-failed'],
+  [['Builder','Skeptic','Sentinel'],'no-credentials']]){
+  const f=facts('src/format-number.mjs',7);
+  for(const role of missing)f.receipt.modelReview.results[role]={source:'deterministic-fallback',
+   modelInvoked:false,fallbackReason:reason,verdict:'hold',disagreements:[]};
+  f.legacy.modelHoldRoles=missing;
+  assert.equal(evaluateAdaptiveShadow(f).decision,'held');
  }
 });

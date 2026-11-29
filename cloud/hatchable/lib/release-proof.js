@@ -83,14 +83,16 @@ export async function readAdaptiveCouncilShadow(check,{sourceSha,baseSha,prNumbe
   const list=(a,allowed)=>Array.isArray(a)&&a.length<=allowed.length&&new Set(a).size===a.length&&a.every(x=>allowed.includes(x));
   if(!list(s.nonApprovals,roles)||!list(s.unavailableModels,modelRoles))return null;
   if(s.decision==='eligible'&&(s.riskTier>2||s.approvedCount<s.requiredCount||
-   s.approvedCount+s.nonApprovals.length!==7||s.unavailableModels.length>1||s.reason!=='shadow-quorum-satisfied'))return null;
+   s.approvedCount+s.nonApprovals.length!==7||
+   (s.unavailableModels.length>1&&!(s.unavailableModels.length===3&&s.approvedCount===7&&s.nonApprovals.length===0))||
+   s.reason!=='shadow-quorum-satisfied'))return null;
   return Object.freeze({...s,nonApprovals:Object.freeze([...s.nonApprovals]),unavailableModels:Object.freeze([...s.unavailableModels])});
  }catch{return null;}
 }
 
 // A shadow result is not authorization. An active decision has a separate
 // dedicated-App success envelope bound to the shadow digest and squash base.
-export async function readAdaptiveCouncilDecision(check,{sourceSha,baseSha,prNumber}={}){
+async function parseAdaptiveCouncilDecision(check,{sourceSha,baseSha,prNumber}={}){
  if(check?.conclusion!=='success'||check.output?.title!=='Adaptive Council v3 decision on exact head')return null;
  const shadow=await readAdaptiveCouncilShadow(check,{sourceSha,baseSha,prNumber});
  if(shadow?.decision!=='eligible'||shadow.riskTier>2)return null;
@@ -102,7 +104,19 @@ export async function readAdaptiveCouncilDecision(check,{sourceSha,baseSha,prNum
  const expected=JSON.stringify({schema:'ultron.council-adaptive-decision.v1',policyVersion:3,mode:'active',
   authorizesMerge:true,sourceSha,baseSha,prNumber,shadowDigest:field('Adaptive shadow SHA-256')});
  if(field('Adaptive active')!==expected||field('Adaptive active SHA-256')!==await hash(expected))return null;
- return Object.freeze({mode:shadow.approvedCount+'/7',ownerExceptionUsed:false,policyVersion:3,riskTier:shadow.riskTier,requiredCount:shadow.requiredCount});
+ return {shadow,decision:Object.freeze({mode:shadow.approvedCount+'/7',ownerExceptionUsed:false,policyVersion:3,riskTier:shadow.riskTier,requiredCount:shadow.requiredCount})};
+}
+// Preserve strict release semantics: a total provider outage is not model evidence.
+export async function readAdaptiveCouncilDecision(check,target){
+ const parsed=await parseAdaptiveCouncilDecision(check,target);
+ return parsed&&parsed.shadow.unavailableModels.length<=1?parsed.decision:null;
+}
+// Dedicated merge diagnostic. Never returned by the strict release reader.
+export async function readAdaptiveCouncilOutageMerge(check,target){
+ const parsed=await parseAdaptiveCouncilDecision(check,target);
+ if(parsed?.shadow.unavailableModels.length!==3)return null;
+ return Object.freeze({...parsed.decision,modelReviewUnavailable:parsed.shadow.unavailableModels,
+  autonomousReleaseEligible:false});
 }
 export async function readTrustedMergedCouncilDecision({commitSha,sourcePr,councilCheck,integrationBaseSha}={}){
  if(!SHA.test(commitSha||''))return null;
@@ -123,6 +137,8 @@ export async function buildReleaseProof({commitSha,ci,councilCheck=null,
  const councilPr=sourcePr===null?prNumber:source?.prNumber;
  const council=sourcePr!==null?await readTrustedMergedCouncilDecision({commitSha,sourcePr,councilCheck,integrationBaseSha}):
   councilHead?trustedGateDecision(councilCheck,councilHead,councilPr):null;
+ const adaptiveOutage=!council&&source?await readAdaptiveCouncilOutageMerge(councilCheck,{
+  sourceSha:source.headSha,baseSha:integrationBaseSha,prNumber:source.prNumber}):null;
  const councilValid=council!==null;
  const deploymentValid=deployment?.target?.startsWith('hatchable-v')&&
   deployment?.sourceSha===commitSha&&DIGEST.test(deployment?.artifactDigest||'')&&
@@ -139,6 +155,10 @@ export async function buildReleaseProof({commitSha,ci,councilCheck=null,
    sourceHeadSha:councilValid?councilHead:null,
    prNumber:councilValid?councilPr:null,
    ownerExceptionUsed:council?.ownerExceptionUsed??false,verified:councilValid,
+   ...(adaptiveOutage?{adaptiveOutageMerge:Object.freeze({authenticatedMerge:true,
+    checkRunId:councilCheck.id,publisherAppId:GATE.id,sourceHeadSha:source.headSha,prNumber:source.prNumber,
+    deterministicApprovals:7,modelReviewUnavailable:adaptiveOutage.modelReviewUnavailable,
+    autonomousReleaseEligible:false})}:{}),
    ...(council?.policyVersion===3?{policyVersion:3,riskTier:council.riskTier,requiredCount:council.requiredCount}:{})}),
   deployment:Object.freeze({target:deployment?.target??null,
    artifactDigest:deployment?.artifactDigest??null,receiptId:deployment?.receiptId??null,
