@@ -22,8 +22,7 @@ gate code (`src/council-release-gate.mjs`, `src/council-trusted-gate.mjs`,
 signing, permission, ruleset, admin, OIDC or passkey, the package manifests,
 or the verify scripts. An incomplete file list counts as sensitive.
 
-- For these changes, only a **signed owner exception** can turn a 7/7 into a
-  pass. Green CI never lifts a security hold (H1).
+- For these changes, explicit GitHub owner authorization or a legacy signed exception can permit a protected merge. Exact-head CI and complete file inventory remain required.
 - The classification comes from the file list, never from PR title or body
   keywords, so PR text cannot remove a hold (H2). Text keywords can still
   *add* holds inside `scripts/council-debate.mjs`.
@@ -39,7 +38,21 @@ trusted Council release status** in GitHub Actions, choose **Run workflow**
 on `main`, and enter the open PR number. A manual recheck uses the same
 7/7 evaluation and dedicated App publisher; it is not an approval or bypass.
 
-## Owner exception (signed)
+## Routine autonomous Council decisions
+
+The active standing policy allows bounded administrative, low and standard-risk PRs to be evaluated independently of who opened the PR. Companion can approve a verified in-scope routine change without an owner review; Skeptic can classify missing test prose as advisory only under existing verified-evidence conditions. This does not imply owner identity. Complete exact-head file and CI evidence, role attestations, model review and the protected Gate App decision remain required. Security-sensitive changes and authority expansion do not qualify for this routine route. No agent may approve its own change to the governance trust root merely because it can edit the policy.
+
+## GitHub owner authorization (no P-256 signing required)
+
+After activation on trusted main, the owner may personally post an unedited comment valid for 24 hours:
+
+```text
+/council authorize PR_NUMBER HEAD_SHA BASE_SHA -- REASON
+```
+
+The Gate App validates the numeric owner identity, exact PR/head/base, complete file inventory, Council evidence and required CI. The result is merge-only, not a Council vote or autonomous release grant. Never have an agent post this using an owner connector. This method relies on GitHub account authentication and removes the separate P-256 defense against a compromised owner token. Required checks, protected branch rules, deployment authorization and leases remain in force. Legacy signed exceptions remain optional for compatibility.
+
+## Legacy owner exception (optional signed path)
 
 The owner posts an unedited comment, no older than 24 hours:
 

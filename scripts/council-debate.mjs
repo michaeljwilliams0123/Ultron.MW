@@ -8,6 +8,7 @@ import {buildCouncilPublication,fingerprintCouncilEvidence} from '../src/council
 import { deliberatePlan } from '../src/grokbot-governor.mjs';
 import { ownerAutonomyEnabled, autonomyLimits } from '../src/owner-autonomy.mjs';
 import {assessCouncil} from '../src/council-members.mjs';
+import {routineStandingEligible} from '../src/council-adaptive-governance.mjs';
 import {deriveCouncilFlags} from '../src/council-case-flags.mjs';
 import {buildCouncilExactHeadEvidence} from '../src/council-exact-head-evidence.mjs';
 import {scoreCouncilEvidenceCoverage} from '../src/council-evidence-coverage.mjs';
@@ -53,6 +54,12 @@ try{
 
 const flags = deriveCouncilFlags({title,body,isPr,
   originalSecuritySignal:process.env.ORIGINAL_SECURITY_SIGNAL});
+let standingRoutine=false;
+try{
+ const policy=JSON.parse(readFileSync('config/council-adaptive-policy.json','utf8'));
+ const filesData=JSON.parse(readFileSync(process.env.COUNCIL_FILES_FILE,'utf8'));
+ standingRoutine=routineStandingEligible({policy,reviewEvidence,fileEvidence,filesData,sourceSha,prNumber:itemNumber,flags});
+}catch{standingRoutine=false;}
 const evidenceFingerprint=fingerprintCouncilEvidence({
  sourceSha,reviewEvidence,fileEvidence
 });
@@ -131,7 +138,7 @@ try{
  }
 }catch{taintEvidence=null;}
 const memberAssessments=assessCouncil({
-  title,body,isPr,itemNumber,sourceSha,flags,ownerMode,
+  title,body,isPr,itemNumber,sourceSha,flags,ownerMode,standingRoutine,
   reviewEvidence:reviewEvidence?.sourceSha===sourceSha?reviewEvidence:null,
   governorPositions:receipt.positions
 });

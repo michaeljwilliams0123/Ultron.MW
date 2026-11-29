@@ -33,7 +33,8 @@ jobs:
        (github.event_name == 'issue_comment' &&
         github.event.issue.pull_request != null &&
         github.event.comment.user.id == 308995719 &&
-        (startsWith(github.event.comment.body, '/council override ') ||
+        (startsWith(github.event.comment.body, '/council authorize ') ||
+         startsWith(github.event.comment.body, '/council override ') ||
          startsWith(github.event.comment.body, '/council recheck'))) ||
        (github.event_name == 'workflow_run' &&
         github.event.action == 'completed' &&
@@ -111,7 +112,7 @@ jobs:
             const complete=files.length===pr.changed_files&&files.length<3000;
             const override=[...comments].reverse().find(c=>
               gate.isOwnerAccount(c.user)&&typeof c.body==='string'&&
-              c.body.startsWith('/council override '))||null;
+              (c.body.startsWith('/council authorize ')||c.body.startsWith('/council override ')))||null;
             const intent=gate.ownerIntent(pr,reviews);
             const risk=gate.classifyTrustedRisk({files,filesComplete:complete});
             const dir=path.join(process.env.RUNNER_TEMP,'trusted-council');
