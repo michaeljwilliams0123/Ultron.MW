@@ -143,3 +143,19 @@ test('long test patches retain late falsifying recovery evidence within the boun
  assert.ok(out.length<=ctx.maxTextChars);
 });
 
+test('test evidence prioritization is stable and preserves duplicate changed lines',()=>{
+ const patch=['@@ -1,6 +1,6 @@',
+  '+ const repeatedSetup = true;',
+  '+ const repeatedSetup = true;',
+  "+ test('late boundary remains visible',()=>{",
+  '+  assert.equal(result,expected);',
+  '+ });'].join('\n');
+ const ctx=buildCouncilPrContext({sourceSha:sha,prNumber:612,
+  files:[file('test/stable-priority.test.mjs',patch)]});
+ const out=formatCouncilPrContext(ctx);
+ assert.ok(out.indexOf("test('late boundary remains visible'")<
+  out.indexOf('const repeatedSetup = true'));
+ assert.equal(out.match(/const repeatedSetup = true/g)?.length,2);
+ assert.match(out,/assert\.equal\(result,expected\)/);
+});
+
