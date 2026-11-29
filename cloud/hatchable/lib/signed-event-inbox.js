@@ -53,50 +53,19 @@ export async function verifySignedEvent({
 export async function admitSignedEvent({db,scheduler,event}={}){
  if(!TRUSTED.has(event)||!db?.query||!scheduler?.now)
   reject('unverified-event');
- // A replay is idempotent even when the queue is currently full.
- const previous=await db.query(
-  "SELECT payload_sha256 FROM brain_signed_inbox WHERE source=$1 AND delivery_id=$2",
-  [event.source,event.deliveryId]);
- if(previous?.rows?.length){
-  if(previous.rows.length!==1||previous.rows[0].payload_sha256!==event.payloadSha256)
-   reject('delivery-id-conflict');
+ // The database serializes signed admissions, checks replay before capacity,
+ // and commits the inbox, task and receipt together. No count/insert split.
+ const result=await db.query(
+  'SELECT * FROM brain_admit_signed_event($1,$2,$3,$4,$5)',
+  [event.source,event.deliveryId,event.taskKey,event.payloadSha256,event.objective]);
+ if(result?.rows?.length!==1)reject('invalid-admission-result');
+ const row=result.rows[0];
+ if(row.admission_status==='delivery-id-conflict')reject('delivery-id-conflict');
+ if(row.admission_status==='duplicate-delivery')
   return {ok:true,created:false,reason:'duplicate-delivery'};
- }
- // Non-atomic capacity preflight: conservative for normal loads but needs a
- // serialized global budget before strict concurrent-queue-cap certification.
- const capacity=await db.query(
-  "SELECT count(*)::int AS n FROM brain_tasks WHERE status='queued'");
- if(!Number.isSafeInteger(Number(capacity?.rows?.[0]?.n))||
-   Number(capacity.rows[0].n)<0)reject('invalid-queue-state');
- if(Number(capacity.rows[0].n)>=100)return {ok:false,error:'queue-full'};
- const statement=`WITH accepted AS (
-  INSERT INTO brain_signed_inbox(source,delivery_id,task_key,payload_sha256)
-  VALUES($1,$2,$3,$4)
-  ON CONFLICT(source,delivery_id) DO NOTHING RETURNING id,task_key
- ), admitted AS (
-  INSERT INTO brain_tasks(task_key,objective)
-  SELECT accepted.task_key,$5::text FROM (TABLE accepted) AS accepted
-  RETURNING id,task_key
- ), receipt AS (
-  INSERT INTO brain_events(task_id,event_type,details)
-  SELECT id,'signed-webhook-admitted',
-   jsonb_build_object('source',$1::text,'deliveryId',$2::text)
-  FROM (TABLE admitted) AS admitted RETURNING id
- )
- SELECT admitted.id AS task_id,admitted.task_key,accepted.id AS inbox_id
- FROM (TABLE admitted) AS admitted JOIN accepted ON accepted.task_key=admitted.task_key`;
- const params=[event.source,event.deliveryId,event.taskKey,event.payloadSha256,event.objective];
- const admitted=await db.query(statement,params);
- const row=admitted?.rows?.[0];
- if(!row){
-  const previous=await db.query(
-   "SELECT payload_sha256 FROM brain_signed_inbox WHERE source=$1 AND delivery_id=$2",
-   [event.source,event.deliveryId]);
-  const hashes=previous?.rows||[];
-  if(hashes.length!==1||hashes[0].payload_sha256!==event.payloadSha256)
-   reject('delivery-id-conflict');
-  return {ok:true,created:false,reason:'duplicate-delivery'};
- }
+ if(row.admission_status==='queue-full')return {ok:false,error:'queue-full'};
+ if(row.admission_status!=='created'||row.task_id==null||row.task_key!==event.taskKey)
+  reject('invalid-admission-result');
  let immediateScheduled=false;
  try{await scheduler.now('/api/brain/run',{via:'signed-event'});immediateScheduled=true;}
  catch{immediateScheduled=false;}

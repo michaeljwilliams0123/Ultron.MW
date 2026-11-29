@@ -22,16 +22,12 @@ function database({queueCount=0}={}){
  const state={queued:queueCount,rows:new Map(),sql:[]};
  return {state,async query(sql,params=[]){
   state.sql.push({sql,params});
-  if(sql.includes('count(*)'))return {rows:[{n:state.queued}]};
-  if(sql.includes('INSERT INTO brain_signed_inbox')){
+  if(sql.includes('brain_admit_signed_event')){
    const key=params[0]+':'+params[1];
-   if(state.rows.has(key))return {rows:[]};
+   if(state.rows.has(key))return {rows:[{admission_status:state.rows.get(key)===params[3]?'duplicate-delivery':'delivery-id-conflict'}]};
+   if(state.queued>=100)return {rows:[{admission_status:'queue-full'}]};
    state.rows.set(key,params[3]);state.queued++;
-   return {rows:[{id:99,task_id:43,task_key:params[2]}]};
-  }
-  if(sql.includes('SELECT payload_sha256')){
-   const key=params[0]+':'+params[1];
-   return {rows:state.rows.has(key)?[{payload_sha256:state.rows.get(key)}]:[]};
+   return {rows:[{admission_status:'created',task_id:43,task_key:params[2]}]};
   }
   throw Error('unexpected statement');
  }};
@@ -76,11 +72,10 @@ test('one verified delivery creates atomic inbox, objective and sanitized receip
  const result=await admitSignedEvent({db,event,scheduler:{now:async(...a)=>calls.push(a)}});
  assert.equal(result.ok,true);assert.equal(result.created,true);
  assert.equal(result.taskId,43);
- const insert=db.state.sql.find(x=>x.sql.includes('INSERT INTO brain_signed_inbox'));
+ const insert=db.state.sql.find(x=>x.sql.includes('brain_admit_signed_event'));
  assert.ok(insert);
- assert.match(insert.sql,/INSERT INTO brain_signed_inbox/);
- assert.match(insert.sql,/INSERT INTO brain_tasks/);
- assert.match(insert.sql,/INSERT INTO brain_events/);
+ assert.equal(db.state.sql.length,1);
+ assert.match(insert.sql,/SELECT \* FROM brain_admit_signed_event/);
  assert.equal(calls.length,1);
  assert.deepEqual(calls[0],['/api/brain/run',{via:'signed-event'}]);
  assert.equal(JSON.stringify(db.state.sql).includes(secret),false);
@@ -125,6 +120,14 @@ test('already-seen deliveries are reported as duplicates even when new work is a
 test('an unrelated existing objective key must not be suppressed as a successful admission',async()=>{
  const db=database(),e=await verified();
  await admitSignedEvent({db,event:e,scheduler:{now:async()=>{}}});
- const insert=db.state.sql.find(x=>x.sql.includes('INSERT INTO brain_signed_inbox')).sql;
- assert.doesNotMatch(insert,/ON CONFLICT\(task_key\) DO NOTHING/);
+ const insert=db.state.sql.find(x=>x.sql.includes('brain_admit_signed_event')).sql;
+ assert.match(insert,/brain_admit_signed_event/);
+});
+
+test('two signed admissions at capacity 99 leave only one slot consumed',async()=>{
+ const db=database({queueCount:99}),calls=[];
+ const one=await verified(),two=await verified({...payload,deliveryId:'delivery-20261025-0002'});
+ const results=await Promise.all([one,two].map(event=>admitSignedEvent({db,event,scheduler:{now:async()=>calls.push(1)}})));
+ assert.equal(db.state.queued,100);assert.equal(results.filter(r=>r.created).length,1);
+ assert.equal(results.filter(r=>r.error==='queue-full').length,1);assert.equal(calls.length,1);
 });

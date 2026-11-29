@@ -45,9 +45,10 @@ test('unconfigured or ambiguous bindings and unsupported event types fail closed
 test('provider event is accepted by existing durable inbox and duplicates never wake twice',async()=>{
  const seen=new Map(),calls=[];
  const db={async query(sql,params=[]){
-  if(sql.includes('SELECT payload_sha256'))return {rows:seen.has(params[1])?[{payload_sha256:seen.get(params[1])}]:[]};
-  if(sql.includes('count(*)'))return {rows:[{n:0}]};
-  if(sql.includes('INSERT INTO brain_signed_inbox')){seen.set(params[1],params[3]);return {rows:[{task_id:7}]};}
+  if(sql.includes('brain_admit_signed_event')){
+   if(seen.has(params[1]))return {rows:[{admission_status:seen.get(params[1])===params[3]?'duplicate-delivery':'delivery-id-conflict'}]};
+   seen.set(params[1],params[3]);return {rows:[{admission_status:'created',task_id:7,task_key:params[2]}]};
+  }
   throw Error('unexpected SQL');
  }};
  const scheduler={now:async(...args)=>calls.push(args)};
