@@ -201,7 +201,8 @@ function shadowLines(result,sha,prNumber){
  const modelRoles=['Builder','Skeptic','Sentinel'];
  const list=(a,allowed)=>Array.isArray(a)&&a.length<=allowed.length&&new Set(a).size===a.length&&a.every(x=>allowed.includes(x));
  if(!list(s.nonApprovals,roles)||!list(s.unavailableModels,modelRoles)||
-  (s.decision==='eligible'&&(s.approvedCount+s.nonApprovals.length!==7||s.unavailableModels.length>1)))return [];
+   (s.decision==='eligible'&&(s.approvedCount+s.nonApprovals.length!==7||
+    (s.unavailableModels.length>1&&!(s.approvedCount===7&&s.nonApprovals.length===0)))))return [];
  const payload=JSON.stringify({schema:s.schema,policyVersion:3,mode:'shadow',authorizesMerge:false,sourceSha:sha,
   baseSha:s.baseSha,prNumber,riskTier:s.riskTier,riskName:s.riskName,requiredCount:s.requiredCount,
   approvedCount:s.approvedCount,nonApprovals:s.nonApprovals,unavailableModels:s.unavailableModels,
@@ -308,3 +309,4 @@ export function selectCouncilTargetNumber(eventName,payload={}){
  const number=Number(raw);
  return Number.isSafeInteger(number)&&number>0?number:null;
 }
+
