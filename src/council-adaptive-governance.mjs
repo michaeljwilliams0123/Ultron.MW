@@ -132,4 +132,3 @@ export function evaluateAdaptiveShadow({pr,files,filesComplete,report,receipt,ci
   return result('held','multiple-model-outages');
  return result('eligible','shadow-quorum-satisfied');
 }
-
