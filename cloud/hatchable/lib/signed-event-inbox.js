@@ -132,7 +132,7 @@ export async function verifyComposioWake({raw,delivery,timestamp,signature,secre
  try{data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
  catch{reject('composio-event-invalid');}
  if(!data||typeof data!=='object'||Array.isArray(data)||data.type!=='composio.trigger.message'||
-  typeof data.id!=='string'||!IDENTIFIER.test(data.id)||!data.metadata||
+  typeof data.id!=='string'||!IDENTIFIER.test(data.id)||data.id!==delivery||!data.metadata||
   typeof data.metadata!=='object'||Array.isArray(data.metadata))reject('composio-event-invalid');
  let bindings;
  try{bindings=JSON.parse(bindingsJson);}catch{reject('composio-bindings-invalid');}

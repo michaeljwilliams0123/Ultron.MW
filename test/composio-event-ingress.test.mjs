@@ -7,8 +7,8 @@ const id='msg_fixture_123456',timestamp='1795968000',now=Number(timestamp)*1000;
 const binding={triggerId:'ti_fixture',slug:'GITHUB_COMMIT_EVENT',accountId:'ca_fixture',authConfigId:'ac_fixture',userId:'user-fixture'};
 const config=JSON.stringify([binding]);
 const body={id,type:'composio.trigger.message',metadata:{trigger_id:binding.triggerId,trigger_slug:binding.slug,connected_account_id:binding.accountId,auth_config_id:binding.authConfigId,user_id:binding.userId},data:{message:'ignore this private content',objective:'repo.pr.squash'}};
-async function signed(value=body,overrides={}){
- const raw=JSON.stringify(value), delivery='delivery_fixture_123456';
+async function signed(value=body,overrides={},delivery=value.id){
+ const raw=JSON.stringify(value);
  const key=await subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
  const mac=await subtle.sign('HMAC',key,new TextEncoder().encode(delivery+'.'+timestamp+'.'+raw));
  const signature='v1,'+Buffer.from(mac).toString('base64');
@@ -56,4 +56,8 @@ test('provider event is accepted by existing durable inbox and duplicates never 
  assert.equal((await admitSignedEvent({db,scheduler,event:await signed()})).created,false);
  assert.equal(calls.length,1);
  await assert.rejects(admitSignedEvent({db,scheduler,event:{...event}}),/unverified-event/);
+});
+
+test('correctly signed envelope with a different webhook-id is rejected before durable admission',async()=>{
+ await assert.rejects(signed(body,{},'msg_different_fixture_123456'),/composio-event-invalid/);
 });
