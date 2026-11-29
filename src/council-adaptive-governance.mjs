@@ -32,6 +32,29 @@ export function classifyAdaptiveRisk({files,filesComplete}={}){
  const tier=previous.security?4:Math.max(...paths.map(tierFor));
  return Object.freeze({tier,name:TIERS[tier],requiredCount:THRESHOLDS[tier],complete:true,paths:Object.freeze(paths)});
 }
+// Standing policy is evaluated only against trusted-main policy and provider
+// evidence. It is a basis for routine role assessment, never owner identity,
+// a release grant, or permission to alter governance.
+export function routineStandingEligible({policy,reviewEvidence,fileEvidence,filesData,sourceSha,prNumber,flags}={}){
+ if(policy?.schema!=='ultron.council-adaptive-policy.v3'||policy.policyVersion!==3||
+  policy.mode!=='active'||policy.maxPaidSpendUsd!==0||flags?.security!==false||flags?.autonomy!==false||
+  !SHA.test(sourceSha||'')||!Number.isSafeInteger(prNumber)||prNumber<1||
+  reviewEvidence?.schema!=='ultron.council-exact-head-evidence.v1'||reviewEvidence.verified!==true||
+  reviewEvidence.sourceSha!==sourceSha||reviewEvidence.prNumber!==prNumber||
+  reviewEvidence.repositoryId!==REPO_ID||reviewEvidence.providerAppId!==15368||
+  reviewEvidence.baseUpToDate!==true||!SHA.test(reviewEvidence.baseSha||'')||
+  !Array.isArray(reviewEvidence.checks)||!['test','fixed-comparison','attested-receipt'].every(n=>reviewEvidence.checks.includes(n))||
+  fileEvidence?.complete!==true||fileEvidence.sourceSha!==sourceSha||fileEvidence.baseSha!==reviewEvidence.baseSha||
+  fileEvidence.prNumber!==prNumber||!Array.isArray(fileEvidence.files)||
+  filesData?.complete!==true||!Array.isArray(filesData.files)||
+  filesData.files.length!==fileEvidence.files.length)return false;
+ const observed=filesData.files.map(f=>f?.filename).sort();
+ const bounded=fileEvidence.files.map(f=>f?.filename).sort();
+ if(observed.some((p,i)=>typeof p!=='string'||p!==bounded[i])||new Set(observed).size!==observed.length)return false;
+ const risk=classifyAdaptiveRisk({files:filesData.files,filesComplete:true});
+ return risk.complete&&risk.tier<=2;
+}
+
 const validEvidenceRefs=a=>Array.isArray(a)&&a.length>0&&a.every(x=>typeof x==='string'&&x.length>0);
 const empty=a=>Array.isArray(a)&&a.length===0;
 const advisory=v=>v==='advisory'||v==='abstain';
@@ -123,6 +146,16 @@ export function evaluateAdaptiveShadow({pr,files,filesComplete,report,receipt,ci
  if(risk.tier===3)return result('held','enhanced-validation-required');
  // The existing role signatures are shared-controller attestations, not seven
  // independent accounts. A provider outage is retained separately, never a vote.
- if(details.unavailableModels.length>1)return result('held','multiple-model-outages');
+ // A complete 7/7 deterministic decision may survive a total provider outage:
+ // the outage remains explicit and contributes no approval. Partial quorum still
+ // requires at least two affirmative specialized model results, so degradation
+ // never turns an abstention or dissent into a vote.
+ if(details.unavailableModels.length>1&&
+   !(details.unavailableModels.length===MODELS.length&&details.approvedCount===7&&details.nonApprovals.length===0&&
+     MODELS.every(role=>{
+      const m=receipt.modelReview.results[role];
+      return m.source==='deterministic-fallback'&&m.fallbackReason==='free-tier-exhausted-or-failed';
+     })))
+  return result('held','multiple-model-outages');
  return result('eligible','shadow-quorum-satisfied');
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {scanCouncilChangedFiles,formatCouncilTaintEvidence} from '../src/council-taint-evidence.mjs';
+import {scanCouncilChangedFiles,scanCouncilChangedFilesInBatches,COUNCIL_SOURCE_SCAN_CAP,formatCouncilTaintEvidence} from '../src/council-taint-evidence.mjs';
 const sha='a'.repeat(40);
 test('exact-head AST taint scan identifies real command sink without showing source or tokens',()=>{
  const source="import {exec} from 'node:child_process';\nconst cmd = req.body.command;\nexec(cmd);";
@@ -42,4 +42,45 @@ test('bounded scan reports omitted candidates and callback limitation without ra
  assert.equal(e.reports[0].file,'cloudflare/edge-shield/src/handler.ts');
  assert.ok(e.reports[0].unknownKinds.includes('callback-analysis-incomplete'));
  assert.doesNotMatch(JSON.stringify(e),/x\+1/);
+});
+
+const batchSources=n=>Array.from({length:n},(_,i)=>({filename:'src/fixture-'+i+'.mjs',source:'const x=1;'}));
+const scanBatch=(sources,candidateTotal=sources.length)=>scanCouncilChangedFilesInBatches({sourceSha:sha,prNumber:613,sources,candidateTotal});
+test('all thirteen changed files are scanned across the per-batch cap',()=>{
+ const sources=batchSources(13);
+ const old=scanCouncilChangedFiles({sourceSha:sha,prNumber:613,sources,maxFiles:12});
+ assert.equal(old.complete,false);
+ assert.equal(old.scannedFiles,12);
+ const e=scanBatch(sources);
+ assert.equal(e.complete,true);
+ assert.equal(e.scannedFiles,13);
+ assert.deepEqual(e.reports.map(r=>r.file),sources.map(r=>r.filename));
+});
+test('findings in the final batch are retained for the existing gate',()=>{
+ const sources=batchSources(13);
+ sources[12].source="import {exec} from 'node:child_process';\nexec(req.body.command);";
+ const e=scanBatch(sources);
+ assert.equal(e.complete,true);
+ assert.equal(e.reports[12].status,'findings');
+ assert.ok(e.reports[12].findings.some(f=>f.sink==='exec'));
+});
+test('unavailable or malformed final-batch source remains incomplete',()=>{
+ for(const source of [null,'function {']){
+  const sources=batchSources(13);sources[12].source=source;
+  assert.equal(scanBatch(sources).complete,false);
+ }
+});
+test('duplicate, rejected path or omitted candidate cannot satisfy coverage',()=>{
+ const duplicate=batchSources(13);duplicate[12]=duplicate[0];
+ assert.equal(scanBatch(duplicate).complete,false);
+ const rejected=batchSources(13);rejected[12].filename='../not-source.mjs';
+ assert.equal(scanBatch(rejected).complete,false);
+ assert.equal(scanBatch(batchSources(13),14).complete,false);
+});
+test('global cap stays bounded and fails closed above the inventory limit',()=>{
+ const sources=batchSources(COUNCIL_SOURCE_SCAN_CAP);
+ assert.equal(scanBatch(sources).complete,true);
+ assert.equal(scanBatch(sources,COUNCIL_SOURCE_SCAN_CAP+1).complete,false);
+ assert.throws(()=>scanBatch(batchSources(COUNCIL_SOURCE_SCAN_CAP+1)),/taint-input-invalid/);
+ assert.equal(scanBatch([]).complete,true);
 });
