@@ -125,3 +125,21 @@ test('oversized source line is replaced by an explicit omission rather than slic
  assert.match(out,/source line omitted: over 160 chars/);
  assert.doesNotMatch(out,/QQQQQQ/);
 });
+
+test('long test patches retain late falsifying recovery evidence within the bounded excerpt',()=>{
+ const lines=['@@ -1,80 +1,80 @@',
+  ...Array.from({length:40},(_,i)=>'+ const setup'+i+' = '+i+';'),
+  "+ test('recovery-classified slots are excluded from clean candidates',()=>{",
+  "+  const slot={classification:'recovery',pickup_lag_seconds:10};",
+  '+  assert.equal(countClean([slot]),0);',
+  '+ });'];
+ const ctx=buildCouncilPrContext({sourceSha:sha,prNumber:610,
+  files:[file('test/scheduler-audit.test.mjs',lines.join('\n'))]});
+ const out=formatCouncilPrContext(ctx);
+ assert.equal(ctx.complete,false);
+ assert.match(out,/recovery-classified slots are excluded/);
+ assert.match(out,/assert\.equal\(countClean/);
+ assert.match(out,/excerpt cut by file budget; not source EOF/);
+ assert.ok(out.length<=ctx.maxTextChars);
+});
+
