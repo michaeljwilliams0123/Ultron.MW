@@ -48,8 +48,17 @@ SELECT (SELECT to_char(hour_utc,'YYYY-MM-DD"T"HH24:00"Z"') FROM last_due) AS win
    AND repo_source='github-api')::int AS on_time_60s_first_attempt_candidates
 FROM slots`;
 
+// The optional internal test clock is UTC-only, never locale-dependent.
+// Reject calendar rollover as well as permissive Date.parse inputs.
+function validAuditInstant(value){
+ if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value))return false;
+ const ms=Date.parse(value);
+ if(!Number.isFinite(ms))return false;
+ const canonical=value.length===20?value.slice(0,-1)+'.000Z':value;
+ return new Date(ms).toISOString()===canonical;
+}
 export async function readSchedulerAudit({db,windowHours,asOf=null}={}){
- if(typeof db?.query!=='function'||!WINDOWS.has(windowHours)||(asOf!==null&&(typeof asOf!=='string'||!Number.isFinite(Date.parse(asOf)))))
+ if(typeof db?.query!=='function'||!WINDOWS.has(windowHours)||(asOf!==null&&!validAuditInstant(asOf)))
   throw Error('invalid-scheduler-audit-input');
  const result=await db.query(AUDIT_SQL,[windowHours,asOf]);
  if(result.rows?.length!==1)throw Error('scheduler-audit-unavailable');

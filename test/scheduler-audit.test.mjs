@@ -75,3 +75,22 @@ test('closed pickup windows exclude the current grace period and separately meas
   assert.equal(expired.missingSlots,21);
  }finally{await pg.close()}
 });
+
+// Only an explicit, valid UTC instant can override the clock in this read-only audit.
+test('rejects ambiguous or impossible UTC audit timestamps before any SQL',async()=>{
+ const db={query:async()=>{throw Error('unexpected SQL')}};
+ for(const asOf of ['',true,1,{},'2026-11-29','2026-11-29T01:17:20','2026-11-29T01:17:20+01:00','2026-02-30T01:17:20Z','2026-11-29T24:00:00Z','not-a-date']){
+  await assert.rejects(readSchedulerAudit({db,windowHours:24,asOf}),/invalid-scheduler-audit-input/);
+ }
+});
+test('accepts explicit UTC seconds and millisecond instants',async()=>{
+ for(const asOf of ['2026-11-29T01:17:20Z','2026-11-29T01:17:20.123Z']){
+  const db={query:async(sql,params)=>{
+   assert.deepEqual(params,[24,asOf]);
+   return {rows:[fixture]};
+  }};
+  const audit=await readSchedulerAudit({db,windowHours:24,asOf});
+  assert.equal(audit.windowEndSlot,'2026-11-29T00:00Z');
+  assert.equal(audit.onTime60sFirstAttemptCandidates,1);
+ }
+});
