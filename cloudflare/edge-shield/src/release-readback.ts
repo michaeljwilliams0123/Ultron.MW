@@ -13,9 +13,10 @@ export async function readCanonicalReleaseProof({origin,secret,now=Date.now(),no
  const enc=new TextEncoder(),key=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
  const raw=await crypto.subtle.sign('HMAC',key,enc.encode('ultron.edge.release-proof.read.v1\nGET\n'+PATH+'\n'+REPO+'\n'+ts+'\n'+nonce));
  const mac=Array.from(new Uint8Array(raw),x=>x.toString(16).padStart(2,'0')).join('');
- const r=await fetchImpl(ORIGIN+PATH,{method:'GET',redirect:'error',cache:'no-store',
+ const r=await fetchImpl(ORIGIN+PATH,{method:'GET',redirect:'manual',cache:'no-store',
   headers:{'x-ultron-release-proof-ts':ts,'x-ultron-release-proof-nonce':nonce,'x-ultron-release-proof-mac':mac,Accept:'application/json'}});
  if(r.status===429||r.status===401||r.status===403)throw new OriginReadbackHeld(r.status);
+ // Manual redirect responses are not successful and must never be followed.
  if(!r.ok)throw Error('canonical-proof-unavailable');
  const p=await r.json() as Proof;
  const observedMs=Date.parse(p?.observedAt||'');
