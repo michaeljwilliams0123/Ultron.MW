@@ -38,6 +38,11 @@ function takeWholeLines(lines,maxChars,fromEnd=false){
  }
  return (fromEnd?kept.reverse():kept).join('\n');
 }
+function prioritizeTestLines(lines){
+ const highSignal=lines.filter(line=>
+  /\b(?:test|it)\s*\(|\bassert\.[a-zA-Z]+\s*\(|\b(?:recovery|replay|stale|boundary|boundaries|historical|unauthoriz(?:ed|ation))\b/i.test(line));
+ return [...new Set([...highSignal,...lines])];
+}
 export function buildCouncilPrContext({sourceSha,prNumber,files,complete=true,maxFiles=20,maxTextChars=4300}={}){
  if(!SHA.test(sourceSha||''))throw Error('source-sha-invalid');
  if(!Number.isSafeInteger(prNumber)||prNumber<1)throw Error('pr-number-invalid');
@@ -81,7 +86,8 @@ export function buildCouncilPrContext({sourceSha,prNumber,files,complete=true,ma
     }
     return '| '+line;
    });
-   const firstLines=annotated.slice(0,lineBudget);
+   const ordered=tag==='test'?prioritizeTestLines(annotated):annotated;
+   const firstLines=ordered.slice(0,lineBudget);
    const firstWindow=firstLines.join('\n');
    const omitted=annotated.length>lineBudget||firstWindow.length>charBudget;
    if(critical&&omitted){
@@ -150,3 +156,4 @@ export function formatCouncilPrContext(context){
  }
  return out;
 }
+
