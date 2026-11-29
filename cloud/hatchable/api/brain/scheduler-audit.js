@@ -7,5 +7,5 @@ export default async function(_req,res){
  const last7d=await readSchedulerAudit({db,windowHours:168});
  return res.json({schema:'ultron.scheduler-audit.v1',last24h,last7d,
   acceptance:'not-established',
-  note:'First-attempt candidates are not independent model, receipt, or release acceptance. Historical reconciliation never counts as clean acceptance.'});
+  note:'Closed hourly pickup windows only (900-second grace); the 60-second target is separate. First-attempt candidates are not independent model, receipt, or release acceptance. Historical reconciliation never counts as clean acceptance.'});
 }
