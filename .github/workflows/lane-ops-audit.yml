@@ -35,6 +35,7 @@ on:
           - continuum-supervisor
           - council-hold-remediation
           - reap-stale-queued-runs
+          - sequenced-pr-refresh
       run_id:
         description: 'council-self-repair: completed workflow run ID to diagnose (blank = sweep)'
         required: false
@@ -558,3 +559,89 @@ jobs:
               .addHeading('Stale Jobless Queued Run Audit')
               .addCodeBlock(JSON.stringify({ candidateCount: candidates.length, candidates }, null, 2), 'json')
               .write();
+
+  sequenced-pr-refresh:
+    if: >-
+      github.repository == 'michaeljwilliams0123/Ultron.MW' &&
+      ((github.event_name == 'workflow_run' &&
+        github.event.workflow_run.workflow_id == 388875616 &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.id == 1424939667 &&
+        github.event.workflow_run.conclusion == 'success') ||
+       (github.event_name == 'workflow_dispatch' &&
+        github.ref == 'refs/heads/main' &&
+        github.actor_id == '308995719' &&
+        github.triggering_actor == 'michaeljwilliams0123' &&
+        inputs.ops_task == 'sequenced-pr-refresh'))
+    permissions:
+      contents: read
+      pull-requests: read
+    concurrency:
+      group: ultron-council-sequenced-pr-refresh
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Select next stale owner-opted PR
+        id: plan
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        with:
+          script: |
+            const {pathToFileURL}=require('node:url');
+            const path=require('node:path');
+            const {selectNextQueuedPr,planSequenceRefresh}=await import(pathToFileURL(path.join(process.env.GITHUB_WORKSPACE,'src/council-merge-sequence.mjs')).href);
+            const {owner,repo}=context.repo;
+            const main=(await github.rest.repos.getBranch({owner,repo,branch:'main'})).data.commit.sha;
+            const prs=(await github.rest.pulls.list({owner,repo,state:'open',base:'main',per_page:100})).data;
+            const next=selectNextQueuedPr(prs);
+            const detail=next?(await github.rest.pulls.get({owner,repo,pull_number:next.number})).data:null;
+            const plan=planSequenceRefresh(detail,main);
+            core.notice(JSON.stringify(plan));
+            core.setOutput('refresh',String(plan.state==='refresh'));
+            if(plan.state==='refresh'){
+              core.setOutput('number',String(plan.number));
+              core.setOutput('head',plan.expectedHeadSha);
+              core.setOutput('main',plan.mainSha);
+            }
+      - name: Mint existing repository-scoped Coordinator token
+        if: steps.plan.outputs.refresh == 'true' && vars.ULTRON_GITHUB_APP_ID == '5633654'
+        id: coordinator
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.ULTRON_BUILDER_CLIENT_ID }}
+          private-key: ${{ secrets.ULTRON_COORDINATOR_PRIVATE_KEY }}
+          repositories: Ultron.MW
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Refresh exact head without force-push
+        if: steps.plan.outputs.refresh == 'true'
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          APP_SLUG: ${{ steps.coordinator.outputs.app-slug }}
+          PR_NUMBER: ${{ steps.plan.outputs.number }}
+          EXPECTED_HEAD: ${{ steps.plan.outputs.head }}
+          EXPECTED_MAIN: ${{ steps.plan.outputs.main }}
+        with:
+          github-token: ${{ steps.coordinator.outputs.token }}
+          script: |
+            if(process.env.APP_SLUG!=='ultron-coordinator')throw Error('Coordinator identity unavailable or mismatched');
+            const {pathToFileURL}=require('node:url');
+            const path=require('node:path');
+            const {selectNextQueuedPr,planSequenceRefresh}=await import(pathToFileURL(path.join(process.env.GITHUB_WORKSPACE,'src/council-merge-sequence.mjs')).href);
+            const {owner,repo}=context.repo;
+            const main=(await github.rest.repos.getBranch({owner,repo,branch:'main'})).data.commit.sha;
+            const prs=(await github.rest.pulls.list({owner,repo,state:'open',base:'main',per_page:100})).data;
+            const next=selectNextQueuedPr(prs);
+            const number=Number(process.env.PR_NUMBER);
+            if(next?.number!==number||main!==process.env.EXPECTED_MAIN){core.notice('Queue changed; no write');return;}
+            const detail=(await github.rest.pulls.get({owner,repo,pull_number:number})).data;
+            const plan=planSequenceRefresh(detail,main);
+            if(plan.state!=='refresh'||plan.expectedHeadSha!==process.env.EXPECTED_HEAD){core.notice('Head or mergeability changed; no write');return;}
+            const result=await github.rest.pulls.updateBranch({owner,repo,pull_number:number,expected_head_sha:plan.expectedHeadSha});
+            if(result.status!==202)throw Error('unexpected update response '+result.status);
+            core.notice('Accepted asynchronous branch refresh for #'+number+'; not a merge or CI receipt. Native PR synchronize will trigger Verify.');
