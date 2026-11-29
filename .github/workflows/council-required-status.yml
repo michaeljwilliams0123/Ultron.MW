@@ -154,13 +154,13 @@ jobs:
             // Source is fetched at the verified PR head and parsed as data;
             // only bounded taint findings are persisted, never raw code.
             try{
-              const {scanCouncilChangedFiles}=await import(pathToFileURL(
+              const {scanCouncilChangedFilesInBatches,COUNCIL_SOURCE_SCAN_CAP}=await import(pathToFileURL(
                 path.join(process.env.GITHUB_WORKSPACE,'src/council-taint-evidence.mjs')).href);
               const sources=[];
               const allCandidates=files.filter(f=>f.status!=='removed'&&
                 /\.(?:mjs|cjs|js|ts|tsx|jsx)$/.test(f.filename));
               const rank=f=>risk.securityPaths.includes(f.filename)?0:f.filename.startsWith('test/')?2:1;
-              const candidates=[...allCandidates].sort((a,b)=>rank(a)-rank(b)||a.filename.localeCompare(b.filename)).slice(0,12);
+              const candidates=[...allCandidates].sort((a,b)=>rank(a)-rank(b)||a.filename.localeCompare(b.filename)).slice(0,COUNCIL_SOURCE_SCAN_CAP);
               for(const f of candidates){
                 let source=null;
                 try{
@@ -181,8 +181,8 @@ jobs:
                 core.notice('Council run superseded during bounded source read; newer exact-head run owns the decision.');
                 core.setOutput('skip','true');return;
               }
-              const e=scanCouncilChangedFiles({
-                sourceSha:pr.head.sha,prNumber:number,sources,maxFiles:12,candidateTotal:allCandidates.length
+              const e=scanCouncilChangedFilesInBatches({
+                sourceSha:pr.head.sha,prNumber:number,sources,candidateTotal:allCandidates.length
               });
               core.exportVariable('COUNCIL_TAINT_EVIDENCE_FILE',write(
                 'exact-head-ast-taint.json',e));
