@@ -94,3 +94,50 @@ test('accepts explicit UTC seconds and millisecond instants',async()=>{
   assert.equal(audit.onTime60sFirstAttemptCandidates,1);
  }
 });
+
+// Exercise the actual PostgreSQL query across both windows, with mutually
+// contradictory ledger fields to ensure positive evidence cannot mask lateness.
+test('matrix rejects contradictory pickup evidence and includes exact 60s and 900s boundaries',async()=>{
+ const {PGlite}=await import('@electric-sql/pglite');
+ const {readFile}=await import('node:fs/promises');
+ const pg=new PGlite();
+ try{
+  const migration=await readFile(new URL('../cloud/hatchable/migrations/0045_deep_mutation_and_slots.sql',import.meta.url),'utf8');
+  await pg.exec(migration.slice(migration.indexOf('CREATE TABLE IF NOT EXISTS brain_scheduler_slots')));
+  await pg.exec('CREATE TABLE brain_tasks(task_key text PRIMARY KEY,status text,attempts integer,last_result jsonb)');
+  const cases=[
+   [30,'scheduled','done',true,false,1,'github-api'],
+   [60,'scheduled','done',true,false,1,'github-api'],
+   [61,'scheduled','done',true,false,1,'github-api'],
+   [900,'scheduled','done',true,false,1,'github-api'],
+   [901,'scheduled','done',true,false,1,'github-api'],
+   [null,'scheduled','done',true,false,1,'github-api'],
+   [10,'recovery','done',true,false,1,'github-api'],
+   [10,'missing','done',true,false,1,'github-api'],
+   [10,'scheduled','done',true,true,1,'github-api'],
+   [10,'scheduled','pending',true,false,1,'github-api'],
+   [10,'scheduled','failed',true,false,1,'github-api'],
+   [10,'scheduled','done',true,false,2,'github-api'],
+   [10,'scheduled','done',true,false,1,'other'],
+   [10,'scheduled','done',false,false,1,'github-api']
+  ];
+  const base=Date.parse('2026-11-29T00:00:00Z');
+  for(let i=0;i<cases.length;i++){
+   const [lag,classification,status,primary,historical,attempts,source]=cases[i];
+   const time=base-i*3600000,key=new Date(time).toISOString().slice(0,13)+':00Z';
+   const evidence={primaryOnTime:primary,sloBreach:!primary};
+   if(historical)evidence.historicalReconciliation='verified-terminal-receipts';
+   await pg.query('INSERT INTO brain_scheduler_slots(slot_key,declared_minute,actual_pickup_at,pickup_lag_seconds,classification,completion_status,evidence) VALUES($1,17,$2,$3,$4,$5,$6::jsonb)',[key,lag===null?null:new Date(time+1020000+lag*1000).toISOString(),lag,classification,status,JSON.stringify(evidence)]);
+   const hour=key.slice(0,13).replace(/[-T]/g,'');
+   for(const prefix of ['hourly-','council-hourly-'])await pg.query('INSERT INTO brain_tasks VALUES($1,$2,$3,$4::jsonb)',[prefix+hour,'done',attempts,JSON.stringify({source})]);
+  }
+  for(const windowHours of [24,168]){
+   const audit=await readSchedulerAudit({db:pg,windowHours,asOf:'2026-11-29T00:32:01Z'});
+   assert.equal(audit.windowEndSlot,'2026-11-29T00:00Z');
+   assert.equal(audit.recordedSlots,14);
+   assert.equal(audit.missingSlots,windowHours-14);
+   assert.equal(audit.onTimeFirstAttemptCandidates,4);
+   assert.equal(audit.onTime60sFirstAttemptCandidates,2);
+  }
+ }finally{await pg.close()}
+});

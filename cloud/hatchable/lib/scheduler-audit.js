@@ -34,6 +34,7 @@ SELECT (SELECT to_char(hour_utc,'YYYY-MM-DD"T"HH24:00"Z"') FROM last_due) AS win
  count(*) FILTER(WHERE evidence->>'historicalReconciliation'='verified-terminal-receipts')::int AS historical_reconciled,
  count(*) FILTER(WHERE evidence->>'sloBreach'='true')::int AS pickup_slo_breaches,
  count(*) FILTER(WHERE completion_status='done' AND classification='scheduled'
+   AND pickup_lag_seconds BETWEEN 0 AND 900
    AND evidence->>'primaryOnTime'='true'
    AND NOT (jsonb_exists(COALESCE(evidence,'{}'::jsonb),'historicalReconciliation'))
    AND repo_status='done' AND council_status='done'
