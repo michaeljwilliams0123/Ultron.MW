@@ -232,8 +232,9 @@ async function main(){
  else if(cmd==='canary-high'){
   const model=process.argv[3];if(!model)throw Error('model-selection-required: run models first');
   const credential=await updateSession();
-  assertOwnerConfirmedPlanOnly(credential,await readJson(PLAN_ONLY_POLICY_FILE));
-  const result=await invokeChatgptPlan({credential,model,reasoningEffort:'high',includeReceipt:true,input:'Synthetic public integer addition fixture. Give one counterexample to a faulty addition function.',instructions:'Answer briefly. This is an advisory test, not release authority.'});
+  const planOnlyConfirmation=await readJson(PLAN_ONLY_POLICY_FILE);
+  assertOwnerConfirmedPlanOnly(credential,planOnlyConfirmation);
+  const result=await invokeChatgptPlan({credential,model,reasoningEffort:'high',includeReceipt:true,planOnlyConfirmation,input:'Synthetic public integer addition fixture. Give one counterexample to a faulty addition function.',instructions:'Answer briefly. This is an advisory test, not release authority.'});
   console.log(JSON.stringify({provider:'openai-chatgpt',mode:'oss-local-siwc',...result.receipt}));
   if(!result.receipt.highVerified)process.exitCode=2;
  }else if(cmd==='canary'){
