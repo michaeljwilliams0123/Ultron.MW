@@ -2,6 +2,7 @@
 'use strict';
 const el=id=>document.getElementById(id);
 const status=text=>{el('gh-status-text').textContent=text;};
+const receiptStatus=text=>{const node=el('gh-receipt-status');if(node)node.textContent=text;};
 const SHA=/^[a-f0-9]{40}$/,SIG=/^[A-Za-z0-9_-]{86}$/;
 const MARGIN_MS=150000;
 const OWNER='michaeljwilliams0123';
@@ -32,12 +33,25 @@ function ciMatches(data,sha){
  return SHA.test(sha||'')&&data?.ci?.state==='observed'&&
   data.ci.conclusion==='success'&&data.ci.sourceSha===sha;
 }
+async function loadReceipt(){
+ const res=await call('/api/brain/github-branch-canary');
+ if(!res.ok){receiptStatus('Persisted GitHub branch receipt unavailable.');return null;}
+ const r=res.data?.receipt;
+ if(!r){receiptStatus('No persisted GitHub branch receipt recorded yet.');return null;}
+ const parts=['Persisted receipt ('+r.state+'): '+r.branch,'key '+r.idempotencyKey];
+ if(r.grantId)parts.push('grant '+r.grantId);
+ if(r.commitSha)parts.push('commit '+String(r.commitSha).slice(0,12));
+ if(r.updatedAt)parts.push('at '+r.updatedAt);
+ receiptStatus(parts.join(' · '));
+ return r;
+}
 async function check(){
  const [auto,keys,connect]=await Promise.all([
   requireOk('/api/brain/autonomy'),
   requireOk('/api/brain/owner-passkeys'),
   requireOk('/api/brain/connectivity')
  ]);
+ await loadReceipt().catch(()=>{});
  const p=auto.profile;
  sourceSha=connect?.github?.mainSha??null;
  el('gh-source').value=SHA.test(sourceSha||'')?sourceSha:'';
@@ -139,6 +153,7 @@ async function submit(){
   });
   if(res.ok&&res.data.status==='success'){
    completed=true;
+   await loadReceipt().catch(()=>{});
    status('GitHub branch write reported: '+String(res.data.branch)+
     '. Independently verify provider readback and PostgreSQL receipt before production acceptance.');
   }else{
@@ -157,6 +172,7 @@ async function reconcile(){
   {mode:'reconcile',prepared,grantId});
  if(res.ok){
   const s=res.data.status||'unavailable';
+  await loadReceipt().catch(()=>{});
   status('Reconciled existing GitHub attempt: '+s+
    '. Verify the branch and durable PostgreSQL receipt before marking production accepted.');
   if(['reconciled_success','recovered_success','failed_before_write','abandoned'].includes(s)){
@@ -173,4 +189,5 @@ function wire(id,fn){
 for(const id of ['gh-prepare','gh-copy','gh-paste','gh-submit','gh-reconcile'])disabled(id,true);
 wire('gh-check',check);wire('gh-prepare',prepare);wire('gh-copy',copy);
 wire('gh-paste',paste);wire('gh-submit',submit);wire('gh-reconcile',reconcile);
+loadReceipt().catch(()=>{});
 })();
