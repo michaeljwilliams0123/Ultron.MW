@@ -25,7 +25,7 @@ function trustedSquashLineage(pr,mainSha){
  return Object.freeze({headSha:pr.head.sha,prNumber:pr.number});
 }
 
-function trustedGateDecision(check,commitSha,prNumber){
+function trustedGateDecision(check,commitSha,prNumber,{observeOwnerRoutine=false}={}){
  if(!check||!Number.isSafeInteger(check.id)||check.id<1||
   !Number.isSafeInteger(prNumber)||prNumber<1||
   check.name!==GATE.name||check.head_sha!==commitSha||
@@ -50,34 +50,21 @@ function trustedGateDecision(check,commitSha,prNumber){
  if(check.output.title===STRICT_TITLE&&decision==='accepted'&&
   approvals==='7/7'&&held==='none'&&modelHolds==='none'&&
   paths==='none')return Object.freeze({mode:'7/7',ownerExceptionUsed:false});
+ // A trusted owner-routine merge is useful evidence, but never satisfies
+ // the strict release or standing authorization contract.
+ if(observeOwnerRoutine&&
+  check.output.title==='7/7 Council roles on exact head (owner-routine non-security)'&&
+  decision==='accepted-owner-routine'&&approvals==='7/7'&&held==='none'&&paths==='none'){
+  const roles=modelHolds.split(', ');
+  if(roles.length>0&&roles.length<=3&&new Set(roles).size===roles.length&&
+   roles.every(role=>['Builder','Skeptic','Sentinel'].includes(role)))
+   return Object.freeze({mode:'owner-routine',modelReviewUnavailable:Object.freeze(roles)});
+ }
  if(OWNER_TITLE.test(check.output.title)&&decision==='owner-overridden'&&
   paths!=='none')return Object.freeze({mode:'owner-exception',ownerExceptionUsed:true});
  return null;
 }
 
-function hasMergeAuthorizedGateCheck(check,commitSha){
- return Boolean(check&&Number.isSafeInteger(check.id)&&check.id>0&&
-  check.name===GATE.name&&check.head_sha===commitSha&&
-  check.status==='completed'&&check.conclusion==='success'&&
-  check.app?.id===GATE.id&&check.app?.slug===GATE.slug);
-}
-
-export function classifyReleaseLifecycle({ciValid=false,councilValid=false,
- council=null,mergeGateValid=false,deploymentValid=false,
- autonomousClaimVerified=false}={}){
- const authorizedSourceMerge=Boolean(ciValid&&(councilValid||mergeGateValid));
- const verifiedDeployedSourceParity=Boolean(deploymentValid);
- const ownerAuthorizedProductionRelease=Boolean(ciValid&&councilValid&&deploymentValid);
- const autonomousProductionAcceptance=Boolean(
-  ownerAuthorizedProductionRelease&&council?.ownerExceptionUsed!==true&&
-  autonomousClaimVerified===true);
- return Object.freeze({
-  authorizedSourceMerge,
-  verifiedDeployedSourceParity,
-  ownerAuthorizedProductionRelease,
-  autonomousProductionAcceptance,
- });
-}
 
 /** Parse additive v3 diagnostics from the dedicated publisher, not authorization.
  * Hash detects corruption; GitHub App provenance authenticates the readback.
@@ -106,14 +93,16 @@ export async function readAdaptiveCouncilShadow(check,{sourceSha,baseSha,prNumbe
   const list=(a,allowed)=>Array.isArray(a)&&a.length<=allowed.length&&new Set(a).size===a.length&&a.every(x=>allowed.includes(x));
   if(!list(s.nonApprovals,roles)||!list(s.unavailableModels,modelRoles))return null;
   if(s.decision==='eligible'&&(s.riskTier>2||s.approvedCount<s.requiredCount||
-   s.approvedCount+s.nonApprovals.length!==7||s.unavailableModels.length>1||s.reason!=='shadow-quorum-satisfied'))return null;
+   s.approvedCount+s.nonApprovals.length!==7||
+   (s.unavailableModels.length>1&&!(s.unavailableModels.length===3&&s.approvedCount===7&&s.nonApprovals.length===0))||
+   s.reason!=='shadow-quorum-satisfied'))return null;
   return Object.freeze({...s,nonApprovals:Object.freeze([...s.nonApprovals]),unavailableModels:Object.freeze([...s.unavailableModels])});
  }catch{return null;}
 }
 
 // A shadow result is not authorization. An active decision has a separate
 // dedicated-App success envelope bound to the shadow digest and squash base.
-export async function readAdaptiveCouncilDecision(check,{sourceSha,baseSha,prNumber}={}){
+async function parseAdaptiveCouncilDecision(check,{sourceSha,baseSha,prNumber}={}){
  if(check?.conclusion!=='success'||check.output?.title!=='Adaptive Council v3 decision on exact head')return null;
  const shadow=await readAdaptiveCouncilShadow(check,{sourceSha,baseSha,prNumber});
  if(shadow?.decision!=='eligible'||shadow.riskTier>2)return null;
@@ -125,7 +114,19 @@ export async function readAdaptiveCouncilDecision(check,{sourceSha,baseSha,prNum
  const expected=JSON.stringify({schema:'ultron.council-adaptive-decision.v1',policyVersion:3,mode:'active',
   authorizesMerge:true,sourceSha,baseSha,prNumber,shadowDigest:field('Adaptive shadow SHA-256')});
  if(field('Adaptive active')!==expected||field('Adaptive active SHA-256')!==await hash(expected))return null;
- return Object.freeze({mode:shadow.approvedCount+'/7',ownerExceptionUsed:false,policyVersion:3,riskTier:shadow.riskTier,requiredCount:shadow.requiredCount});
+ return {shadow,decision:Object.freeze({mode:shadow.approvedCount+'/7',ownerExceptionUsed:false,policyVersion:3,riskTier:shadow.riskTier,requiredCount:shadow.requiredCount})};
+}
+// Preserve strict release semantics: a total provider outage is not model evidence.
+export async function readAdaptiveCouncilDecision(check,target){
+ const parsed=await parseAdaptiveCouncilDecision(check,target);
+ return parsed&&parsed.shadow.unavailableModels.length<=1?parsed.decision:null;
+}
+// Dedicated merge diagnostic. Never returned by the strict release reader.
+export async function readAdaptiveCouncilOutageMerge(check,target){
+ const parsed=await parseAdaptiveCouncilDecision(check,target);
+ if(parsed?.shadow.unavailableModels.length!==3)return null;
+ return Object.freeze({...parsed.decision,modelReviewUnavailable:parsed.shadow.unavailableModels,
+  autonomousReleaseEligible:false});
 }
 export async function readTrustedMergedCouncilDecision({commitSha,sourcePr,councilCheck,integrationBaseSha}={}){
  if(!SHA.test(commitSha||''))return null;
@@ -135,9 +136,19 @@ export async function readTrustedMergedCouncilDecision({commitSha,sourcePr,counc
   return readAdaptiveCouncilDecision(councilCheck,{sourceSha:source.headSha,baseSha:integrationBaseSha,prNumber:source.prNumber});
  return trustedGateDecision(councilCheck,source.headSha,source.prNumber);
 }
+// Merge-only diagnostics authenticate the decision, not merely a green App status.
+function nativeMergeOnly(check,source){
+ if(!source||check?.name!==GATE.name||check.head_sha!==source.headSha||check.status!=="completed"||check.conclusion!=="success"||check.app?.id!==GATE.id||check.app?.slug!==GATE.slug||!Number.isSafeInteger(check.id)||check.id<1||typeof check.output?.title!=="string"||typeof check.output?.summary!=="string")return false;
+ if(!/^GitHub owner authorization #[1-9][0-9]* \(merge only\)$/.test(check.output.title))return false;
+ const lines=check.output.summary.split("\n");const field=name=>{const prefix="**"+name+":** ";const entries=lines.filter(l=>l.startsWith(prefix));return entries.length===1?entries[0].slice(prefix.length):null;};
+ return field("PR")==="#"+source.prNumber&&field("Head")===source.headSha&&field("Decision")==="owner-authorized-native"&&/^[0-7]\/7$/.test(field("Role approvals")||"")&&field("Held roles")!==null&&field("Model hold/unavailable")!==null&&field("Security-sensitive paths")!==null;
+}
+export function classifyReleaseLifecycle({authorizedSourceMerge=false,verifiedDeployedSourceParity=false,authorityKind=null}={}){
+ return Object.freeze({authorizedSourceMerge:authorizedSourceMerge===true,verifiedDeployedSourceParity:verifiedDeployedSourceParity===true,ownerAuthorizedProductionRelease:authorizedSourceMerge===true&&verifiedDeployedSourceParity===true&&authorityKind==="owner-grant-v1",autonomousProductionAcceptance:false});
+}
+
 export async function buildReleaseProof({commitSha,ci,councilCheck=null,
- prNumber=null,sourcePr=null,integrationBaseSha=null,deployment={},
- autonomousClaimVerified=false}={}){
+ prNumber=null,sourcePr=null,integrationBaseSha=null,deployment={}}={}){
  if(!SHA.test(commitSha||''))throw Error('release-proof-invalid-sha');
  const ciValid=ci?.verified===true&&ci?.status==='verified'&&
   ci?.headSha===commitSha&&ci?.workflowId===388875616&&
@@ -147,19 +158,17 @@ export async function buildReleaseProof({commitSha,ci,councilCheck=null,
  const councilPr=sourcePr===null?prNumber:source?.prNumber;
  const council=sourcePr!==null?await readTrustedMergedCouncilDecision({commitSha,sourcePr,councilCheck,integrationBaseSha}):
   councilHead?trustedGateDecision(councilCheck,councilHead,councilPr):null;
+ const ownerRoutine=!council&&source?trustedGateDecision(councilCheck,source.headSha,source.prNumber,{observeOwnerRoutine:true}):null;
+ const adaptiveOutage=!council&&source?await readAdaptiveCouncilOutageMerge(councilCheck,{
+  sourceSha:source.headSha,baseSha:integrationBaseSha,prNumber:source.prNumber}):null;
  const councilValid=council!==null;
- const mergeGateValid=Boolean(councilHead&&hasMergeAuthorizedGateCheck(councilCheck,councilHead));
  const deploymentValid=deployment?.target?.startsWith('hatchable-v')&&
   deployment?.sourceSha===commitSha&&DIGEST.test(deployment?.artifactDigest||'')&&
   typeof deployment?.receiptId==='string'&&deployment.receiptId.length>0&&
   deployment?.independentReadback===true;
  const verified=!!(ciValid&&councilValid&&deploymentValid);
- const lifecycle=classifyReleaseLifecycle({
-  ciValid,councilValid,council,mergeGateValid,deploymentValid,autonomousClaimVerified,
- });
  const envelope={schema:'ultron.release-proof.v1',repo:REPO,commitSha,
   status:verified?'verified':'unverified-drift',verified,
-  lifecycle,
   ci:Object.freeze({workflowPath:'.github/workflows/verify.yml',workflowId:388875616,
    runId:ci?.runId??null,verified:ciValid}),
   council:Object.freeze({quorum:council?.mode??'unverified',
@@ -168,9 +177,20 @@ export async function buildReleaseProof({commitSha,ci,councilCheck=null,
    sourceHeadSha:councilValid?councilHead:null,
    prNumber:councilValid?councilPr:null,
    ownerExceptionUsed:council?.ownerExceptionUsed??false,verified:councilValid,
+   ...(ownerRoutine?.mode==='owner-routine'?{ownerRoutineMerge:Object.freeze({
+    verified:true,checkRunId:councilCheck.id,publisherAppId:GATE.id,
+    sourceHeadSha:source.headSha,prNumber:source.prNumber,deterministicApprovals:7,
+    modelReviewUnavailable:ownerRoutine.modelReviewUnavailable,autonomousReleaseEligible:false})}:{}),
+   ...(adaptiveOutage?{adaptiveOutageMerge:Object.freeze({authenticatedMerge:true,
+    checkRunId:councilCheck.id,publisherAppId:GATE.id,sourceHeadSha:source.headSha,prNumber:source.prNumber,
+    deterministicApprovals:7,modelReviewUnavailable:adaptiveOutage.modelReviewUnavailable,
+    autonomousReleaseEligible:false})}:{}),
    ...(council?.policyVersion===3?{policyVersion:3,riskTier:council.riskTier,requiredCount:council.requiredCount}:{})}),
   deployment:Object.freeze({target:deployment?.target??null,
    artifactDigest:deployment?.artifactDigest??null,receiptId:deployment?.receiptId??null,
    sourceSha:deployment?.sourceSha??null,verified:!!deploymentValid})};
- return Object.freeze({...envelope,evidenceSha256:await hash(JSON.stringify(envelope))});
+ const evidenceSha256=await hash(JSON.stringify(envelope));
+ const lifecycle=classifyReleaseLifecycle({authorizedSourceMerge:Boolean(ciValid&&source&&(councilValid||ownerRoutine||adaptiveOutage||nativeMergeOnly(councilCheck,source))),verifiedDeployedSourceParity:!!deploymentValid,authorityKind:deployment?.authorityKind});
+ const lifecycleSha256=await hash(JSON.stringify({commitSha,evidenceSha256,lifecycle}));
+ return Object.freeze({...envelope,evidenceSha256,lifecycle,lifecycleSha256});
 }

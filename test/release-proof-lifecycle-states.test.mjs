@@ -1,72 +1,28 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildReleaseProof, classifyReleaseLifecycle} from '../cloud/hatchable/lib/release-proof.js';
-
-const mainSha = 'e'.repeat(40);
-const headSha = 'a'.repeat(40);
-const digest = 'sha256:' + 'b'.repeat(64);
-const ci = {verified: true, status: 'verified', headSha: mainSha, workflowId: 388875616, runId: 46479810096};
-const sourcePr = {
- number: 623,
- state: 'closed',
- draft: false,
- merged_at: '2026-11-30T18:01:50Z',
- merge_commit_sha: mainSha,
- head: {sha: headSha, repo: {id: 1424939667, full_name: 'michaeljwilliams0123/Ultron.MW'}},
- base: {ref: 'main', repo: {id: 1424939667, full_name: 'michaeljwilliams0123/Ultron.MW'}},
-};
-const mergeOnlyCheck = {
- id: 142036868033,
- name: 'ultron/council-7of7',
- head_sha: headSha,
- status: 'completed',
- conclusion: 'success',
- app: {id: 5765239, slug: 'ultron-council-gate'},
- output: {title: 'Merge-only owner authorization', summary: '**PR:** #623\n**Head:** ' + headSha},
-};
-const strictCheck = {
- id: 142036868034,
- name: 'ultron/council-7of7',
- head_sha: headSha,
- status: 'completed',
- conclusion: 'success',
- app: {id: 5765239, slug: 'ultron-council-gate'},
- output: {
-  title: '7/7 Council roles and model reviews on exact head',
-  summary: '**PR:** #623\n**Head:** ' + headSha + '\n**Decision:** accepted\n**Role approvals:** 7/7\n**Held roles:** none\n**Model hold/unavailable:** none\n**Security-sensitive paths:** none',
- },
-};
-const deployment = {target: 'hatchable-v179', sourceSha: mainSha, artifactDigest: digest, receiptId: 'rcpt-179', independentReadback: true};
-
-test('merge-only authorization and deployed parity remain distinct from owner and autonomous release', async () => {
- const proof = await buildReleaseProof({commitSha: mainSha, ci, councilCheck: mergeOnlyCheck, sourcePr, deployment});
- assert.equal(proof.status, 'unverified-drift');
- assert.equal(proof.verified, false);
- assert.equal(proof.lifecycle.authorizedSourceMerge, true);
- assert.equal(proof.lifecycle.verifiedDeployedSourceParity, true);
- assert.equal(proof.lifecycle.ownerAuthorizedProductionRelease, false);
- assert.equal(proof.lifecycle.autonomousProductionAcceptance, false);
+import {createHash} from 'node:crypto';
+import {buildReleaseProof} from '../src/evidence/release-proof.mjs';
+const commitSha='e'.repeat(40),head='a'.repeat(40),digest='sha256:'+'b'.repeat(64);
+const repo={id:1424939667,full_name:'michaeljwilliams0123/Ultron.MW'};
+const ci={verified:true,status:'verified',headSha:commitSha,workflowId:388875616,runId:42};
+const sourcePr={number:623,state:'closed',draft:false,merged_at:'2026-11-30T18:01:50Z',merge_commit_sha:commitSha,head:{sha:head,repo},base:{ref:'main',repo}};
+const summary=['**Decision:** owner-authorized-native','**PR:** #623','**Head:** '+head,'**Role approvals:** 0/7','**Held roles:** Builder, Skeptic, Steward, Predictor, Generator, Sentinel, Companion','**Model hold/unavailable:** none','**Security-sensitive paths:** cloud/hatchable/public/passkey-owner.html'].join('\n');
+const councilCheck={id:142062597564,name:'ultron/council-7of7',head_sha:head,status:'completed',conclusion:'success',app:{id:5765239,slug:'ultron-council-gate'},output:{title:'GitHub owner authorization #7287150886 (merge only)',summary}};
+const deployment={target:'hatchable-v179',sourceSha:commitSha,artifactDigest:digest,receiptId:'deployment:17',independentReadback:true};
+const args={commitSha,ci,sourcePr,councilCheck};
+test('actual native merge-only check and canonical squash lineage are recognized without release clearance',async()=>{
+ const p=await buildReleaseProof(args);assert.equal(p.lifecycle.authorizedSourceMerge,true);assert.equal(p.lifecycle.verifiedDeployedSourceParity,false);assert.equal(p.lifecycle.ownerAuthorizedProductionRelease,false);assert.equal(p.verified,false);
 });
-
-test('strict 7/7 and deployment satisfy owner release while autonomous acceptance requires claim verification', async () => {
- const ownerOnly = await buildReleaseProof({commitSha: mainSha, ci, councilCheck: strictCheck, sourcePr, deployment});
- assert.equal(ownerOnly.status, 'verified');
- assert.equal(ownerOnly.lifecycle.ownerAuthorizedProductionRelease, true);
- assert.equal(ownerOnly.lifecycle.autonomousProductionAcceptance, false);
-
- const auto = await buildReleaseProof({commitSha: mainSha, ci, councilCheck: strictCheck, sourcePr, deployment, autonomousClaimVerified: true});
- assert.equal(auto.lifecycle.autonomousProductionAcceptance, true);
+test('same App success with malformed decision, wrong PR or stale lineage is not merge evidence',async()=>{
+ for(const x of [{councilCheck:{...councilCheck,output:{...councilCheck.output,summary:summary.replace('#623','#999')}}},{councilCheck:{...councilCheck,output:{...councilCheck.output,title:'Unknown success'}}},{sourcePr:{...sourcePr,merge_commit_sha:'c'.repeat(40)}},{councilCheck:{...councilCheck,conclusion:'failure'}},{sourcePr:null,prNumber:623}])assert.equal((await buildReleaseProof({...args,...x})).lifecycle.authorizedSourceMerge,false);
 });
-
-test('owner exception never satisfies autonomousProductionAcceptance', () => {
- const lifecycle = classifyReleaseLifecycle({
-  ciValid: true,
-  councilValid: true,
-  council: {mode: 'owner-exception', ownerExceptionUsed: true},
-  mergeGateValid: true,
-  deploymentValid: true,
-  autonomousClaimVerified: true,
- });
- assert.equal(lifecycle.ownerAuthorizedProductionRelease, true);
- assert.equal(lifecycle.autonomousProductionAcceptance, false);
+test('independent parity is separate from exact owner-grant receipt and caller boolean is not autonomy proof',async()=>{
+ const p=await buildReleaseProof({...args,deployment,autonomousClaimVerified:true});assert.equal(p.lifecycle.verifiedDeployedSourceParity,true);assert.equal(p.lifecycle.ownerAuthorizedProductionRelease,false);assert.equal(p.lifecycle.autonomousProductionAcceptance,false);
+ const owner=await buildReleaseProof({...args,deployment:{...deployment,authorityKind:'owner-grant-v1'}});assert.equal(owner.lifecycle.ownerAuthorizedProductionRelease,true);assert.equal(owner.verified,false);
+ const stale=await buildReleaseProof({...args,deployment:{...deployment,authorityKind:'owner-grant-v1',sourceSha:'c'.repeat(40)}});assert.equal(stale.lifecycle.ownerAuthorizedProductionRelease,false);
+});
+test('existing proof digest excludes additive lifecycle and lifecycle has separate digest',async()=>{
+ const p=await buildReleaseProof({...args,deployment});const {lifecycle,lifecycleSha256,evidenceSha256,...original}=p;
+ const h=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+ assert.equal(evidenceSha256,h(original));assert.equal(lifecycleSha256,h({commitSha,evidenceSha256,lifecycle}));
 });
