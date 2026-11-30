@@ -20,7 +20,7 @@ import {createInterface} from 'node:readline/promises';
 import {createAuthorizationAttempt,
  completeAuthorization,refreshChatgptSession} from '../src/providers/chatgpt-siwc-auth.mjs';
 import {createOneTimeSiwcCallback} from '../src/providers/chatgpt-siwc-callback.mjs';
-import {listChatgptPlanModels} from '../src/providers/openai-chatgpt-plan.mjs';
+import {listChatgptPlanModels,invokeChatgptPlan} from '../src/providers/openai-chatgpt-plan.mjs';
 import {reasonAsRole} from '../src/council-reasoning.mjs';
 import {assertOwnerConfirmedPlanOnly} from '../src/providers/chatgpt-plan-only-policy.mjs';
 import {resolveSiwcBrowserCommand} from '../src/providers/chatgpt-siwc-browser.mjs';
@@ -229,7 +229,14 @@ async function main(){
   console.log(JSON.stringify({provider:'openai-chatgpt',
    models:available.map(m=>({slug:m.slug,display_name:m.display_name}))}));
  }else if(cmd==='confirm-plan-only')await confirmPlanOnly();
- else if(cmd==='canary'){
+ else if(cmd==='canary-high'){
+  const model=process.argv[3];if(!model)throw Error('model-selection-required: run models first');
+  const credential=await updateSession();
+  assertOwnerConfirmedPlanOnly(credential,await readJson(PLAN_ONLY_POLICY_FILE));
+  const result=await invokeChatgptPlan({credential,model,reasoningEffort:'high',includeReceipt:true,input:'Synthetic public integer addition fixture. Give one counterexample to a faulty addition function.',instructions:'Answer briefly. This is an advisory test, not release authority.'});
+  console.log(JSON.stringify({provider:'openai-chatgpt',mode:'oss-local-siwc',...result.receipt}));
+  if(!result.receipt.highVerified)process.exitCode=2;
+ }else if(cmd==='canary'){
   const model=process.argv[3];
   if(!model)throw Error('model-selection-required: run models first');
   const credential=await updateSession();

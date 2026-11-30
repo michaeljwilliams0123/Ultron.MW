@@ -67,7 +67,7 @@ function parseStreamEvent(raw){
  * input as an array, and no API-only fields such as max_output_tokens.
  */
 export async function invokeChatgptPlan({
- credential,model,input,instructions,fetchImpl=fetch,now=Date.now()
+ credential,model,input,instructions,fetchImpl=fetch,now=Date.now(),reasoningEffort=null,includeReceipt=false
 }={}){
  const token=requireCredential(credential,now);
  if(!MODEL.test(model||'')||
@@ -75,6 +75,7 @@ export async function invokeChatgptPlan({
     typeof instructions!=='string'||!instructions.trim()||
     instructions.length>1800)
    throw Error('chatgpt-plan-prompt-invalid');
+ if(reasoningEffort!==null&&(reasoningEffort!=="high"||includeReceipt!==true))throw Error("chatgpt-plan-effort-invalid");
  const models=await listChatgptPlanModels({credential,fetchImpl,now});
  if(!models.some(m=>m.slug===model))throw Error('chatgpt-plan-model-not-available');
  const response=await fetchImpl(ROOT+'/responses',{
@@ -82,7 +83,7 @@ export async function invokeChatgptPlan({
   headers:{authorization:'Bearer '+token,'content-type':'application/json',
    accept:'text/event-stream'},
   body:JSON.stringify({model,instructions,
-   input:[{role:'user',content:input}],store:false,stream:true}),
+   input:[{role:'user',content:input}],store:false,stream:true,...(reasoningEffort?{reasoning:{effort:reasoningEffort}}:{})}),
   signal:AbortSignal.timeout(40000)
  });
  if(!response?.ok)throw Error('chatgpt-plan-response-unavailable');
@@ -90,7 +91,7 @@ export async function invokeChatgptPlan({
   throw Error('chatgpt-plan-stream-required');
  const reader=response.body.getReader();
  const decoder=new TextDecoder();
- let data='',text='',total=0,completed=false;
+ let data='',text='',total=0,completed=false,terminal=null;
  try{
   for(;;){
    const next=await reader.read();
@@ -118,7 +119,7 @@ export async function invokeChatgptPlan({
     }else if(event.type==='response.completed'){
      if(completed||event.response?.status!=='completed')
       throw Error('chatgpt-plan-invalid-terminal');
-     completed=true;
+     completed=true;terminal=event.response;
     }
    }
   }
@@ -126,5 +127,11 @@ export async function invokeChatgptPlan({
   reader.releaseLock();
  }
  if(!completed||!text.trim())throw Error('chatgpt-plan-not-completed');
- return text.trim();
+ if(!includeReceipt)return text.trim();
+ const responseId=typeof terminal?.id==="string"&&/^resp_[a-zA-Z0-9_-]{1,160}$/.test(terminal.id)?terminal.id:null;
+ const returnedModel=MODEL.test(terminal?.model||"")?terminal.model:null;
+ const reportedEffort=["none","minimal","low","medium","high","xhigh"].includes(terminal?.reasoning?.effort)?terminal.reasoning.effort:null;
+ const count=x=>Number.isSafeInteger(x)&&x>=0?x:null;
+ const receipt=Object.freeze({schema:"ultron.chatgpt-plan-canary.v1",requestedModel:model,requestedEffort:reasoningEffort,returnedModel,reportedEffort,responseId,status:"completed",highVerified:reasoningEffort==="high"&&reportedEffort==="high"&&returnedModel===model&&responseId!==null,inputTokens:count(terminal?.usage?.input_tokens),outputTokens:count(terminal?.usage?.output_tokens),reasoningTokens:count(terminal?.usage?.output_tokens_details?.reasoning_tokens)});
+ return Object.freeze({text:text.trim(),receipt});
 }
