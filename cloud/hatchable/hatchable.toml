@@ -179,3 +179,34 @@ type = "boolean"
 label = "Enable UUAM staging inbox"
 help = "Enable only after 0047 has applied, signed delivery key custody is verified, and readback canaries pass. This allows inbox persistence, not execution."
 default = false
+# Signed Composio ingress. Values are configured only in protected Setup.
+# Empty/unset values keep /api/brain/composio-event fail-closed.
+[[secret]]
+name = "COMPOSIO_WEBHOOK_SECRET"
+required = false
+description = "HMAC secret for verifying genuine Composio event deliveries. Owner-only protected setup; never store in source, logs or receipts."
+
+[[secret]]
+name = "ULTRON_COMPOSIO_TRIGGER_BINDINGS"
+required = false
+description = "Exact JSON array of allowed Composio trigger IDs and event names. Unlisted deliveries are rejected."
+
+[[secret]]
+name = "ULTRON_COMPOSIO_API_KEY"
+required = false
+description = "Existing Composio project API key for read-only connection readiness; protected setup only, never committed or logged."
+
+[[secret]]
+name = "ULTRON_COMPOSIO_GITHUB_PRIMARY_ACCOUNT_ID"
+required = false
+description = "Existing Composio connected-account ID for the mw-primary GitHub principal."
+
+[[secret]]
+name = "ULTRON_COMPOSIO_GITHUB_ADMIN_ACCOUNT_ID"
+required = false
+description = "Existing Composio connected-account ID for the ultron-admin GitHub principal."
+
+[[secret]]
+name = "ULTRON_COMPOSIO_GITHUB_AUTH_CONFIG_ID"
+required = false
+description = "Existing Composio GitHub auth-config ID used only for connection readiness verification."
