@@ -81,9 +81,11 @@ export async function verifyComposioWake({raw,delivery,timestamp,signature,secre
  const enc=new TextEncoder();
  if(!subtle||typeof secret!=='string'||enc.encode(secret).length<32)reject('composio-config-unavailable');
  if(typeof raw!=='string'&&!(raw instanceof Uint8Array))reject('composio-event-invalid');
- const bytes=typeof raw==='string'?enc.encode(raw):raw;
- if(bytes.length<2||bytes.length>64000||typeof delivery!=='string'||!IDENTIFIER.test(delivery))
+ const inputBytes=typeof raw==='string'?enc.encode(raw):raw;
+ if(inputBytes.length<2||inputBytes.length>64000||typeof delivery!=='string'||!IDENTIFIER.test(delivery))
   reject('composio-event-invalid');
+ // Own the bounded bytes before awaiting crypto; authenticate, parse and hash one snapshot.
+ const bytes=new Uint8Array(inputBytes);
  if(typeof timestamp!=='string'||!/^[0-9]{10,11}$/.test(timestamp)||
   !Number.isFinite(now)||Math.abs(now-Number(timestamp)*1000)>FIVE_MINUTES)reject('composio-timestamp-invalid');
  const sig=typeof signature==='string'?signature.match(/^(?:v1,)?([A-Za-z0-9+/]{43}=)$/):null;
