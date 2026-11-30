@@ -3,11 +3,12 @@ import {prepareBranchCanary,validatePreparedBranchCanary,runBranchCanary,
  reconcileBranchCanary,abandonBranchCanary} from 'lib/github-branch-canary.js';
 
 // #412 Option A: owner-only, grant-bound branch canary for the master pipeline.
+// GET returns the latest persisted completed receipt from github_idempotent_executions
+// so #526/#527 UI reloads display the verified #527 receipt without re-mutating.
 // prepare/submit/reconcile mirror the C04 PR-comment canary; abandon is the
-// owner-only terminal exit for a row whose branch a fresh readback shows absent. repair.branch.create
-// stays denied until the owner selects it in the versioned autonomy profile.
+// owner-only terminal exit for a row whose branch a fresh readback shows absent.
 export const access='admin';
-export const methods=['POST'];
+export const methods=['GET','POST'];
 const SCHEMA='ultron.github.branch-canary.v1';
 const OWNER='michaeljwilliams0123';
 const ORIGIN='https://ultron-mw-cloud.hatchable.site';
@@ -55,6 +56,31 @@ export default async function handler(req,res){
   return reply(res,403,{ok:false,error:'owner-identity-required'});
  const origin=req.headers?.origin;
  if(origin&&origin!==ORIGIN)return reply(res,403,{ok:false,error:'origin-denied'});
+ if(req.method==='GET'){
+  try{
+   const result=await db.query(
+    "SELECT idempotency_key,repository,target_branch,persona_role,state,grant_id,receipt,created_at,updated_at FROM github_idempotent_executions WHERE state IN ('completed','reconciled_success','recovered_success') ORDER BY updated_at DESC, created_at DESC LIMIT 1"
+   );
+   const row=result?.rows?.[0]||null;
+   return reply(res,200,{
+    ok:true,
+    receipt:row?{
+     idempotencyKey:row.idempotency_key,
+     repository:row.repository,
+     branch:row.target_branch,
+     personaRole:row.persona_role,
+     state:row.state,
+     grantId:row.grant_id,
+     commitSha:row.receipt?.commitSha??row.receipt?.sha??null,
+     receiptDigest:row.receipt?.receiptDigest??row.receipt?.digest??null,
+     createdAt:row.created_at,
+     updatedAt:row.updated_at
+    }:null
+   });
+  }catch{
+   return reply(res,503,{ok:false,error:'canary-receipt-unavailable'});
+  }
+ }
  if(req.method!=='POST')return reply(res,405,{ok:false,error:'method-not-allowed'});
  const body=req.body,mode=body?.mode;
  if(mode==='prepare'){
