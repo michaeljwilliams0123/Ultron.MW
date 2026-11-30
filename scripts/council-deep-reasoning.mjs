@@ -113,6 +113,7 @@ export async function runCouncilDeepReasoning({
     env,
     fetchImpl,
     deterministic,
+    collaborative: true,
   });
 
   const payload = {
