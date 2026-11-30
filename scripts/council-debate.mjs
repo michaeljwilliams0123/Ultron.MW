@@ -202,8 +202,10 @@ if (ownerMode) {
 }
 actions.push('Promote durable outcomes into docs/council_precedents.md via a reviewed PR (workflow does not push main).');
 
+const inferenceAllowed=!isPr||(reviewEvidence?.verified===true&&reviewEvidence.sourceSha===sourceSha&&reviewEvidence.prNumber===itemNumber&&fileEvidence?.complete===true&&fileEvidence.baseSha===reviewEvidence.baseSha);
 const reasoning = await runReasoningRound({
-  input: buildCouncilReasoningInput({title,body,sourceSha,prNumber:itemNumber,reviewEvidence,prContext,taintEvidence})
+  input: buildCouncilReasoningInput({title,body,sourceSha,prNumber:itemNumber,reviewEvidence,prContext,taintEvidence}),
+  inferenceAllowed
 });
 const assessmentView=buildCouncilAssessmentView({sourceSha,prNumber:itemNumber,isPr,reviewEvidence,fileEvidence,taintEvidence,input:buildCouncilReasoningInput({title,body,sourceSha,prNumber:itemNumber,reviewEvidence,prContext,taintEvidence}),reasoning,securitySensitive:flags.security});
 // A shared-root signature proves record integrity, not independent GitHub

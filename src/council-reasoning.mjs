@@ -137,12 +137,13 @@ function rateLimits(h){
 }
 
 /** One role invocation. Returns a record whose `source` says what really ran. */
-export async function reasonAsRole({role,input,env=process.env,fetchImpl=fetch,order=['google','groq'],deterministic,chatgptPlan=null}){
+export async function reasonAsRole({role,input,env=process.env,fetchImpl=fetch,order=['google','groq'],deterministic,chatgptPlan=null,inferenceAllowed=true}){
  if(!REASONING_ROLES[role])throw Error('reasoning-role-invalid');
  const inputDigest=createHash('sha256').update(String(input)).digest('hex');
  const gate=checkExternalInput(input);
  const base={schema:'ultron.council-reasoning.v1',role,inputDigest,paidInference:false,attempts:[]};
  if(!gate.ok)return fallback(base,'input-blocked:'+gate.reason,deterministic);
+ if(inferenceAllowed!==true)return fallback(base,'ci-not-verified');
  for(const id of order){
   // Owner-consented SIWC on a local/self-hosted client only. This path never
   // reads a GitHub secret, uses an OpenAI API key, or changes release policy.
