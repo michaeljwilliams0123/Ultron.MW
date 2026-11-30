@@ -54,7 +54,7 @@ makeButton('Connect',()=>showAction({kind:'connection',provider:'github',require
 makeButton('Release status',()=>showAction({kind:'release',requiresOwnerAuthorization:false}));
 const authorityButton=makeButton('Browser authority',()=>open(authority.dialog));
 authorityButton.setAttribute('aria-haspopup','dialog');authorityButton.setAttribute('aria-controls',authority.dialog.id);
-if(top)top.insertAdjacentElement('afterend',bar);
+settings.content.append(bar);
 const nav=el('nav','ultron-chat-tabs');nav.setAttribute('aria-label','Workspace sections');
 const navButton=(label,handler)=>{
  const b=el('button','',label);b.type='button';b.addEventListener('click',handler);nav.append(b);return b;

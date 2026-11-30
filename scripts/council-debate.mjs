@@ -17,6 +17,7 @@ import {runReasoningRound,buildCouncilReasoningInput} from '../src/council-reaso
 import {buildCouncilPrContext,formatCouncilPrContext} from '../src/council-pr-context.mjs';
 import {signCouncilRoleVerdict,deriveCouncilRolePublicKeys} from '../src/council-role-attestation.mjs';
 import {formatCouncilTaintEvidence} from '../src/council-taint-evidence.mjs';
+import {buildCouncilAssessmentView,formatCouncilAssessmentView} from '../src/council-assessment-view.mjs';
 import { buildInterSelfDialogue, formatDialogueMarkdown } from '../src/inter-self-dialogue.mjs';
 
 const ownerMode = ownerAutonomyEnabled();
@@ -204,6 +205,7 @@ actions.push('Promote durable outcomes into docs/council_precedents.md via a rev
 const reasoning = await runReasoningRound({
   input: buildCouncilReasoningInput({title,body,sourceSha,prNumber:itemNumber,reviewEvidence,prContext,taintEvidence})
 });
+const assessmentView=buildCouncilAssessmentView({sourceSha,prNumber:itemNumber,isPr,reviewEvidence,fileEvidence,taintEvidence,input:buildCouncilReasoningInput({title,body,sourceSha,prNumber:itemNumber,reviewEvidence,prContext,taintEvidence}),reasoning,securitySensitive:flags.security});
 // A shared-root signature proves record integrity, not independent GitHub
 // reviewer identity. Only the trusted main-only gate receives the root seed.
 let roleAttestations=[],rolePublicKeys={};
@@ -282,11 +284,16 @@ const stage4 = `# Ultron Council Report
 ${publication.marker}
 
 **Target:** #${item} — ${title}<br>
-**Status:** **${status}** · ${proceedCount}/7 members say proceed<br>
+**Deterministic screening (not release status):** **${status}** · ${proceedCount}/7 members say proceed<br>
 **Observed:** ${observedAt}
 
-### Council screening (deterministic, not model-backed approvals)
+${formatCouncilAssessmentView(assessmentView)}
+
+<details><summary>Deterministic screening (diagnostic only)</summary>
+
 ${memberTable}
+
+</details>
 
 **Identities:** \`${configuredCount}/7\` have credential fields configured (not authentication); \`${independentCount}/7\` have independently authenticated authorship proven by this report; \`${receiptProven}/7\` have verified App execution receipts. This report is posted by github-actions, not seven App accounts. App authentication must be established at execution time. ${modelNote}, not independent review.
 
@@ -350,6 +357,7 @@ writeFileSync('council-receipt.json', JSON.stringify({
   publication,
   // Preserve real provider provenance and dissent for trusted release evaluation.
   modelReview:reasoning,
+  assessmentView,
   roleSigning:{signedRoles:roleAttestations.length,independentGithubReview:false},
 }, null, 2));
 
