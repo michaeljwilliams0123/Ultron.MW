@@ -58,25 +58,48 @@ export default async function handler(req,res){
  if(origin&&origin!==ORIGIN)return reply(res,403,{ok:false,error:'origin-denied'});
  if(req.method==='GET'){
   try{
-   const result=await db.query(
-    "SELECT idempotency_key,repository,target_branch,persona_role,state,grant_id,receipt,created_at,updated_at FROM github_idempotent_executions WHERE state IN ('completed','reconciled_success','recovered_success') ORDER BY updated_at DESC, created_at DESC LIMIT 1"
-   );
+   const result=await db.query(`
+    SELECT e.idempotency_key,e.repository,e.target_branch,e.persona_role,e.state,
+     e.grant_id,e.operation_digest,e.receipt,e.created_at,e.updated_at,
+     a.id AS audit_id,a.details->>'executionReceiptDigest' AS audit_digest
+    FROM github_idempotent_executions e
+    LEFT JOIN LATERAL (
+     SELECT id,details FROM brain_events
+     WHERE event_type='github-branch-canary-audited'
+      AND details->>'idempotencyKey'=e.idempotency_key
+      AND details->>'branch'=e.target_branch
+      AND details->>'commitSha'=e.receipt->'details'->>'sha'
+      AND details->>'operationDigest'=e.operation_digest
+      AND details->>'providerReadbackStatus'='matched'
+     ORDER BY id DESC LIMIT 1
+    ) a ON true
+    WHERE e.repository=$1 AND e.target_branch ~ $2
+     AND e.grant_id IS NOT NULL AND e.state='completed'
+    ORDER BY e.updated_at DESC,e.created_at DESC,e.idempotency_key DESC LIMIT 1`,
+    [OWNER+'/Ultron.MW','^ultron/canary-hb-[a-f0-9]{24}$']);
    const row=result?.rows?.[0]||null;
-   return reply(res,200,{
-    ok:true,
-    receipt:row?{
-     idempotencyKey:row.idempotency_key,
-     repository:row.repository,
-     branch:row.target_branch,
-     personaRole:row.persona_role,
-     state:row.state,
-     grantId:row.grant_id,
-     commitSha:row.receipt?.commitSha??row.receipt?.sha??null,
-     receiptDigest:row.receipt?.receiptDigest??row.receipt?.digest??null,
-     createdAt:row.created_at,
-     updatedAt:row.updated_at
-    }:null
-   });
+   if(!row)return reply(res,200,{ok:true,receipt:null});
+   const d=row.receipt?.details;
+   if(row.repository!==OWNER+'/Ultron.MW'||!/^ultron\/canary-hb-[a-f0-9]{24}$/.test(row.target_branch)||
+     row.state!=='completed'||!GRANT.test(row.grant_id||'')||
+     row.receipt?.idempotencyKey!==row.idempotency_key||
+     row.idempotency_key!=='ultron-task-'+row.target_branch.slice('ultron/canary-'.length)||
+     !['success','reconciled_success'].includes(row.receipt?.status)||
+     d?.repository!==row.repository||d?.branch!==row.target_branch||
+     d?.personaRole!==row.persona_role||d?.remoteVerified!==true||
+     !SHA.test(d?.sha||'')||!/^[a-f0-9]{64}$/.test(d?.operationDigest||'')||
+     d.operationDigest!==row.operation_digest)throw Error('invalid-stored-receipt');
+   const audited=/^[a-f0-9]{64}$/.test(row.audit_digest||'')&&
+    /^[1-9][0-9]*$/.test(String(row.audit_id??''));
+   return reply(res,200,{ok:true,receipt:{
+    idempotencyKey:row.idempotency_key,repository:row.repository,
+    branch:row.target_branch,personaRole:row.persona_role,state:row.state,
+    grantId:row.grant_id,commitSha:d.sha,
+    receiptDigest:audited?row.audit_digest:null,
+    auditId:audited?row.audit_id:null,
+    providerReadbackStatus:audited?'matched':'unverified',
+    productionAccepted:false,createdAt:row.created_at,updatedAt:row.updated_at
+   }});
   }catch{
    return reply(res,503,{ok:false,error:'canary-receipt-unavailable'});
   }

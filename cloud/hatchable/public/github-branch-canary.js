@@ -40,7 +40,9 @@ async function loadReceipt(){
  if(!r){receiptStatus('No persisted GitHub branch receipt recorded yet.');return null;}
  const parts=['Persisted receipt ('+r.state+'): '+r.branch,'key '+r.idempotencyKey];
  if(r.grantId)parts.push('grant '+r.grantId);
- if(r.commitSha)parts.push('commit '+String(r.commitSha).slice(0,12));
+ if(r.commitSha)parts.push('commit '+r.commitSha);
+ if(r.providerReadbackStatus==='matched')parts.push('stored provider audit matched');
+ else parts.push('provider audit not verified');
  if(r.updatedAt)parts.push('at '+r.updatedAt);
  receiptStatus(parts.join(' · '));
  return r;
@@ -51,7 +53,7 @@ async function check(){
   requireOk('/api/brain/owner-passkeys'),
   requireOk('/api/brain/connectivity')
  ]);
- await loadReceipt().catch(()=>{});
+ await loadReceipt().catch(()=>receiptStatus('Persisted GitHub branch receipt unavailable.'));
  const p=auto.profile;
  sourceSha=connect?.github?.mainSha??null;
  el('gh-source').value=SHA.test(sourceSha||'')?sourceSha:'';
@@ -153,7 +155,7 @@ async function submit(){
   });
   if(res.ok&&res.data.status==='success'){
    completed=true;
-   await loadReceipt().catch(()=>{});
+   await loadReceipt().catch(()=>receiptStatus('Persisted GitHub branch receipt unavailable.'));
    status('GitHub branch write reported: '+String(res.data.branch)+
     '. Independently verify provider readback and PostgreSQL receipt before production acceptance.');
   }else{
@@ -172,7 +174,7 @@ async function reconcile(){
   {mode:'reconcile',prepared,grantId});
  if(res.ok){
   const s=res.data.status||'unavailable';
-  await loadReceipt().catch(()=>{});
+  await loadReceipt().catch(()=>receiptStatus('Persisted GitHub branch receipt unavailable.'));
   status('Reconciled existing GitHub attempt: '+s+
    '. Verify the branch and durable PostgreSQL receipt before marking production accepted.');
   if(['reconciled_success','recovered_success','failed_before_write','abandoned'].includes(s)){
@@ -189,5 +191,5 @@ function wire(id,fn){
 for(const id of ['gh-prepare','gh-copy','gh-paste','gh-submit','gh-reconcile'])disabled(id,true);
 wire('gh-check',check);wire('gh-prepare',prepare);wire('gh-copy',copy);
 wire('gh-paste',paste);wire('gh-submit',submit);wire('gh-reconcile',reconcile);
-loadReceipt().catch(()=>{});
+loadReceipt().catch(()=>receiptStatus('Persisted GitHub branch receipt unavailable.'));
 })();
