@@ -3,11 +3,12 @@ import {prepareBranchCanary,validatePreparedBranchCanary,runBranchCanary,
  reconcileBranchCanary,abandonBranchCanary} from 'lib/github-branch-canary.js';
 
 // #412 Option A: owner-only, grant-bound branch canary for the master pipeline.
+// GET returns the latest persisted completed receipt from github_idempotent_executions
+// so #526/#527 UI reloads display the verified #527 receipt without re-mutating.
 // prepare/submit/reconcile mirror the C04 PR-comment canary; abandon is the
-// owner-only terminal exit for a row whose branch a fresh readback shows absent. repair.branch.create
-// stays denied until the owner selects it in the versioned autonomy profile.
+// owner-only terminal exit for a row whose branch a fresh readback shows absent.
 export const access='admin';
-export const methods=['POST'];
+export const methods=['GET','POST'];
 const SCHEMA='ultron.github.branch-canary.v1';
 const OWNER='michaeljwilliams0123';
 const ORIGIN='https://ultron-mw-cloud.hatchable.site';
@@ -55,6 +56,54 @@ export default async function handler(req,res){
   return reply(res,403,{ok:false,error:'owner-identity-required'});
  const origin=req.headers?.origin;
  if(origin&&origin!==ORIGIN)return reply(res,403,{ok:false,error:'origin-denied'});
+ if(req.method==='GET'){
+  try{
+   const result=await db.query(`
+    SELECT e.idempotency_key,e.repository,e.target_branch,e.persona_role,e.state,
+     e.grant_id,e.operation_digest,e.receipt,e.created_at,e.updated_at,
+     a.id AS audit_id,a.details->>'executionReceiptDigest' AS audit_digest
+    FROM github_idempotent_executions e
+    LEFT JOIN LATERAL (
+     SELECT id,details FROM brain_events
+     WHERE event_type='github-branch-canary-audited'
+      AND details->>'idempotencyKey'=e.idempotency_key
+      AND details->>'branch'=e.target_branch
+      AND details->>'commitSha'=e.receipt->'details'->>'sha'
+      AND details->>'operationDigest'=e.operation_digest
+      AND details->>'providerReadbackStatus'='matched'
+     ORDER BY id DESC LIMIT 1
+    ) a ON true
+    WHERE e.repository=$1 AND e.target_branch ~ $2
+     AND e.grant_id IS NOT NULL AND e.state='completed'
+    ORDER BY e.updated_at DESC,e.created_at DESC,e.idempotency_key DESC LIMIT 1`,
+    [OWNER+'/Ultron.MW','^ultron/canary-hb-[a-f0-9]{24}$']);
+   const row=result?.rows?.[0]||null;
+   if(!row)return reply(res,200,{ok:true,receipt:null});
+   const d=row.receipt?.details;
+   if(row.repository!==OWNER+'/Ultron.MW'||!/^ultron\/canary-hb-[a-f0-9]{24}$/.test(row.target_branch)||
+     row.state!=='completed'||!GRANT.test(row.grant_id||'')||
+     row.receipt?.idempotencyKey!==row.idempotency_key||
+     row.idempotency_key!=='ultron-task-'+row.target_branch.slice('ultron/canary-'.length)||
+     !['success','reconciled_success'].includes(row.receipt?.status)||
+     d?.repository!==row.repository||d?.branch!==row.target_branch||
+     d?.personaRole!==row.persona_role||d?.remoteVerified!==true||
+     !SHA.test(d?.sha||'')||!/^[a-f0-9]{64}$/.test(d?.operationDigest||'')||
+     d.operationDigest!==row.operation_digest)throw Error('invalid-stored-receipt');
+   const audited=/^[a-f0-9]{64}$/.test(row.audit_digest||'')&&
+    /^[1-9][0-9]*$/.test(String(row.audit_id??''));
+   return reply(res,200,{ok:true,receipt:{
+    idempotencyKey:row.idempotency_key,repository:row.repository,
+    branch:row.target_branch,personaRole:row.persona_role,state:row.state,
+    grantId:row.grant_id,commitSha:d.sha,
+    receiptDigest:audited?row.audit_digest:null,
+    auditId:audited?row.audit_id:null,
+    providerReadbackStatus:audited?'matched':'unverified',
+    productionAccepted:false,createdAt:row.created_at,updatedAt:row.updated_at
+   }});
+  }catch{
+   return reply(res,503,{ok:false,error:'canary-receipt-unavailable'});
+  }
+ }
  if(req.method!=='POST')return reply(res,405,{ok:false,error:'method-not-allowed'});
  const body=req.body,mode=body?.mode;
  if(mode==='prepare'){

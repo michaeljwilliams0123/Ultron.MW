@@ -18,7 +18,7 @@ const GRANT={actor:'worker:builder',objectiveId:'ultron-task-'+PREPARED.taskId,
   ':sha256:'+PREPARED.planSha256,
  administrativeChange:false,policySha:'b'.repeat(64),
  profileVersion:7,stopVersion:5};
-function fixture({allowed=true,passkeys=1,ci=true,submitOutcome='success'}={}){
+function fixture({allowed=true,passkeys=1,ci=true,submitOutcome='success',receipt=null,receiptUnavailable=false}={}){
  const elements=new Map(),requests=[],reads=[];
  function element(id){
   if(!elements.has(id))elements.set(id,{
@@ -40,6 +40,7 @@ function fixture({allowed=true,passkeys=1,ci=true,submitOutcome='success'}={}){
   if(path==='/api/brain/autonomy')return respond(200,{ok:true,profile});
   if(path==='/api/brain/owner-passkeys')return respond(200,{ok:true,...registry});
   if(path==='/api/brain/connectivity')return respond(200,{ok:true,...connectivity});
+  if(path==='/api/brain/github-branch-canary'&&!body){if(receiptUnavailable)throw Error('network');return respond(200,{ok:true,receipt});}
   if(path==='/api/brain/github-branch-canary'&&body?.mode==='prepare')
    return respond(200,{ok:true,status:'prepared',prepared:PREPARED,
     ownerGrantRequest:GRANT,plan:{parameters:{branch:PREPARED.branch}}});
@@ -79,7 +80,7 @@ function fixture({allowed=true,passkeys=1,ci=true,submitOutcome='success'}={}){
 }
 test('one-page UI has distinct GitHub grant-based canary controls',()=>{
  for(const id of ['gh-check','gh-source','gh-prepare','gh-branch','gh-grant',
-  'gh-copy','gh-envelope','gh-paste','gh-submit','gh-reconcile','gh-status-text'])
+  'gh-copy','gh-envelope','gh-paste','gh-submit','gh-reconcile','gh-status-text','gh-receipt-status'])
   assert.match(HTML,new RegExp('id="'+id+'"'));
  assert.match(HTML,/GitHub.*branch/i);
 });
@@ -143,4 +144,18 @@ test('rapid concurrent clicks cannot authorize two branch submissions',async()=>
  await Promise.all([h.click('gh-submit'),h.click('gh-submit')]);
  assert.equal(h.requests.filter(x=>x.body.mode==='submit').length,1);
  assert.equal(h.confirmations(),1);
+});
+
+test('reload displays the exact stored receipt without a write or a grant',async()=>{
+ const receipt={state:'completed',branch:PREPARED.branch,idempotencyKey:'ultron-task-'+PREPARED.taskId,commitSha:SHA,providerReadbackStatus:'matched'};
+ const h=fixture({receipt});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.match(h.element('gh-receipt-status').textContent,new RegExp(SHA));
+ assert.match(h.element('gh-receipt-status').textContent,/stored provider audit matched/);
+ assert.equal(h.requests.length,0);
+ assert.equal(h.confirmations(),0);
+ const unavailable=fixture({receiptUnavailable:true});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.match(unavailable.element('gh-receipt-status').textContent,/unavailable/i);
+ assert.equal(unavailable.requests.length,0);
 });

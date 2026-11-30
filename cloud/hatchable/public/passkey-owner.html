@@ -70,6 +70,7 @@ header{display:flex;justify-content:space-between;gap:20px;align-items:center;fl
 <button id="gh-submit" disabled>Authorize one real GitHub branch write</button>
 <button id="gh-reconcile" disabled>Reconcile existing branch attempt (no repeat write)</button>
 <p class="status" id="gh-status-text" role="status" aria-live="polite">Readiness has not been checked. No GitHub branch execution is authorized.</p>
+<p class="status" id="gh-receipt-status" role="status" aria-live="polite">No persisted GitHub branch receipt loaded yet.</p>
 <p class="muted">A successful provider response is not sufficient for full production acceptance: independent GitHub readback, PostgreSQL receipt, replay rejection, current-main CI and separate Council gates must still be verified.</p>
 </section>
 <p class="muted">Only the private GitLab project 87884831 is in scope. No signing key, OAuth token or passkey secret is transmitted by these browser actions. A browser session or a successful test alone does not imply a production provider effect.</p>
