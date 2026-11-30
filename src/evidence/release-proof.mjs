@@ -136,6 +136,17 @@ export async function readTrustedMergedCouncilDecision({commitSha,sourcePr,counc
   return readAdaptiveCouncilDecision(councilCheck,{sourceSha:source.headSha,baseSha:integrationBaseSha,prNumber:source.prNumber});
  return trustedGateDecision(councilCheck,source.headSha,source.prNumber);
 }
+// Merge-only diagnostics authenticate the decision, not merely a green App status.
+function nativeMergeOnly(check,source){
+ if(!source||check?.name!==GATE.name||check.head_sha!==source.headSha||check.status!=="completed"||check.conclusion!=="success"||check.app?.id!==GATE.id||check.app?.slug!==GATE.slug||!Number.isSafeInteger(check.id)||check.id<1||typeof check.output?.title!=="string"||typeof check.output?.summary!=="string")return false;
+ if(!/^GitHub owner authorization #[1-9][0-9]* \(merge only\)$/.test(check.output.title))return false;
+ const lines=check.output.summary.split("\n");const field=name=>{const prefix="**"+name+":** ";const entries=lines.filter(l=>l.startsWith(prefix));return entries.length===1?entries[0].slice(prefix.length):null;};
+ return field("PR")==="#"+source.prNumber&&field("Head")===source.headSha&&field("Decision")==="owner-authorized-native"&&/^[0-7]\/7$/.test(field("Role approvals")||"")&&field("Held roles")!==null&&field("Model hold/unavailable")!==null&&field("Security-sensitive paths")!==null;
+}
+export function classifyReleaseLifecycle({authorizedSourceMerge=false,verifiedDeployedSourceParity=false,authorityKind=null}={}){
+ return Object.freeze({authorizedSourceMerge:authorizedSourceMerge===true,verifiedDeployedSourceParity:verifiedDeployedSourceParity===true,ownerAuthorizedProductionRelease:authorizedSourceMerge===true&&verifiedDeployedSourceParity===true&&authorityKind==="owner-grant-v1",autonomousProductionAcceptance:false});
+}
+
 export async function buildReleaseProof({commitSha,ci,councilCheck=null,
  prNumber=null,sourcePr=null,integrationBaseSha=null,deployment={}}={}){
  if(!SHA.test(commitSha||''))throw Error('release-proof-invalid-sha');
@@ -178,5 +189,8 @@ export async function buildReleaseProof({commitSha,ci,councilCheck=null,
   deployment:Object.freeze({target:deployment?.target??null,
    artifactDigest:deployment?.artifactDigest??null,receiptId:deployment?.receiptId??null,
    sourceSha:deployment?.sourceSha??null,verified:!!deploymentValid})};
- return Object.freeze({...envelope,evidenceSha256:await hash(JSON.stringify(envelope))});
+ const evidenceSha256=await hash(JSON.stringify(envelope));
+ const lifecycle=classifyReleaseLifecycle({authorizedSourceMerge:Boolean(ciValid&&source&&(councilValid||ownerRoutine||adaptiveOutage||nativeMergeOnly(councilCheck,source))),verifiedDeployedSourceParity:!!deploymentValid,authorityKind:deployment?.authorityKind});
+ const lifecycleSha256=await hash(JSON.stringify({commitSha,evidenceSha256,lifecycle}));
+ return Object.freeze({...envelope,evidenceSha256,lifecycle,lifecycleSha256});
 }
