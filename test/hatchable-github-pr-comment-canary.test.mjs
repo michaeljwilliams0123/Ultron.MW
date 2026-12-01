@@ -554,3 +554,24 @@ test('a terminal audit-insert failure rolls back the denial state transition ato
  assert.equal(terminalEvents.count,0);
  assert.equal(github.calls.filter(call=>call.method==='POST').length,1);
 });
+
+test('post-reservation pause, version drift and grant expiry deny the provider POST',async t=>{
+ const cases=[
+  ['pause',"UPDATE brain_runtime_control SET paused=true,version=version+1 WHERE id=1"],
+  ['stop version drift',"UPDATE brain_runtime_control SET version=version+2 WHERE id=1"],
+  ['profile version drift',"UPDATE brain_owner_autonomy_profile SET version=version+1 WHERE id=1"],
+  ['expired grant',"UPDATE brain_authority_grants SET expires_at=now()-interval '1 second' WHERE operation='pr.comment'"],
+  ['revoked credential',"UPDATE brain_owner_passkeys SET revoked_at=now() WHERE revoked_at IS NULL"]
+ ];
+ for(const [name,mutation] of cases)await t.test(name,async sub=>{
+  const h=await admitted(sub),github=provider(h.prepared);
+  await h.db.query(mutation);
+  await assert.rejects(submitPrCommentCanary({db:h.db,prepared:h.prepared,
+   operationDigest:h.digest,appCredentials:APP,fetchImpl:github.fetchImpl}),
+   /dispatch-not-admitted/);
+  assert.equal(github.calls.filter(c=>c.method==='POST'&&c.url.endsWith('/comments')).length,0);
+  assert.equal((await h.db.query('SELECT state FROM github_pr_comment_executions')).rows[0].state,'reserved');
+  const events=(await h.db.query("SELECT details FROM brain_events WHERE event_type='github-pr-comment-stage'")).rows;
+  assert.equal(events.some(e=>e.details.stage==='provider_write_intent'),false);
+ });
+});
