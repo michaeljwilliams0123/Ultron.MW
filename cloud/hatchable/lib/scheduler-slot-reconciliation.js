@@ -21,10 +21,16 @@ export function classifyTerminalSlotEvidence(row){
  }
  if(row.repo_status!=='done'||row.council_status!=='done'||
   row.repo_source!=='github-api'||row.repo_repository!==REPO)return null;
- for(const field of ['observed_repo_receipts','observed_council_receipts',
-  'council_assessments','free_council_assessments']){
+ for(const field of ['observed_repo_receipts','observed_council_receipts','verifier_assessments']){
   if(!countOne(row[field]))return null;
  }
+ // A natural slot requires exactly one primary verifier and may contain
+ // one receipt per additional known advisory role. Every receipt must
+ // match the observed source and zero-cost policy.
+ const assessments=Number(row.council_assessments);
+ if(!Number.isInteger(assessments)||assessments<1||assessments>4||
+  assessments!==Number(row.distinct_council_roles)||
+  assessments!==Number(row.free_council_assessments))return null;
  return 'done';
 }
 
@@ -58,8 +64,13 @@ const CANDIDATE_SQL=`SELECT s.slot_key,s.classification,
     AS terminal_council_failure_receipts,
  (SELECT count(*)::int FROM brain_events e WHERE e.task_id=c.id
    AND e.event_type='council-assessment') AS council_assessments,
+ (SELECT count(DISTINCT e.details->>'role')::int FROM brain_events e WHERE e.task_id=c.id
+   AND e.event_type='council-assessment') AS distinct_council_roles,
+ (SELECT count(*)::int FROM brain_events e WHERE e.task_id=c.id
+   AND e.event_type='council-assessment' AND e.details->>'role'='verifier') AS verifier_assessments,
  (SELECT count(*)::int FROM brain_events e WHERE e.task_id=c.id
    AND e.event_type='council-assessment'
+   AND e.details->>'role' IN ('verifier','sentinel','planner','skeptic')
    AND e.details->>'creditCost'='0' AND e.details->>'paidFallback'='false'
    AND e.details->>'sourceSha'=h.last_result->>'sha') AS free_council_assessments
  FROM brain_scheduler_slots s

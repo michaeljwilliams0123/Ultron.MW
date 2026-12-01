@@ -7,7 +7,7 @@ const canonical={slot_key:'2026-11-18T03:00Z',classification:'scheduled',repo_st
  repo_source:'github-api',repo_repository:'michaeljwilliams0123/Ultron.MW',
  repo_admissions:1,council_admissions:1,authentic_repo_admissions:1,authentic_council_admissions:1,
  observed_repo_receipts:1,observed_council_receipts:1,
- council_assessments:1,free_council_assessments:1};
+ council_assessments:1,free_council_assessments:1,distinct_council_roles:1,verifier_assessments:1};
 
 test('BUG-184 completed genuine hourly work must transition slot pending to done',async()=>{
  let status='pending',completed=0;const db={async query(sql,params){
@@ -115,7 +115,7 @@ async function createSlotDb(t,{blocked=false,terminalReceipt=true}={}){
   await db.query('INSERT INTO brain_events(task_id,event_type,details) VALUES($1,$2,$3::jsonb)',
    [9302,'observed',JSON.stringify({source:'local-evidence-only'})]);
   await db.query('INSERT INTO brain_events(task_id,event_type,details) VALUES($1,$2,$3::jsonb)',
-   [9302,'council-assessment',JSON.stringify({creditCost:0,paidFallback:false,sourceSha})]);
+   [9302,'council-assessment',JSON.stringify({role:"verifier",creditCost:0,paidFallback:false,sourceSha})]);
  }
  return {db,slot};
 }
@@ -150,5 +150,49 @@ test('P0-524 PGlite next-tick sweep recovers a lost terminal acknowledgement wit
  const result=await reconcileRecentNaturalSlots({db,sweep:true});
  assert.equal(result.completed,1);
  assert.equal((await db.query('SELECT completion_status FROM brain_scheduler_slots WHERE slot_key=$1',[slot])).rows[0].completion_status,'done');
+ assert.equal((await reconcileRecentNaturalSlots({db,sweep:true})).completed,0);
+});
+
+
+async function addAssessment(db, overrides={}){
+ await db.query('INSERT INTO brain_events(task_id,event_type,details) VALUES($1,$2,$3::jsonb)',
+  [9302,'council-assessment',JSON.stringify({role:'planner',creditCost:0,paidFallback:false,sourceSha:'a'.repeat(40),...overrides})]);
+}
+
+test('P0-524 distinct verifier and planner receipts complete a natural slot exactly once',async t=>{
+ const {db,slot}=await createSlotDb(t);
+ await addAssessment(db);
+ assert.equal((await reconcileRecentNaturalSlots({db,sweep:true})).completed,1);
+ assert.equal((await db.query('SELECT completion_status FROM brain_scheduler_slots WHERE slot_key=$1',[slot])).rows[0].completion_status,'done');
+ assert.equal((await reconcileRecentNaturalSlots({db,sweep:true})).completed,0);
+});
+
+test('P0-524 all four known assessment roles can complete a natural slot',async t=>{
+ const {db}=await createSlotDb(t);
+ await addAssessment(db);
+ await addAssessment(db,{role:'sentinel'});
+ await addAssessment(db,{role:'skeptic'});
+ assert.equal((await reconcileRecentNaturalSlots({db,sweep:true})).completed,1);
+});
+
+test('P0-524 duplicate primary or advisory, unknown role, paid or mismatched evidence remain pending',async t=>{
+ for(const receipts of [
+  [{role:'verifier'}],
+  [{role:'planner'},{role:'planner'}],
+  [{role:'unknown'}],
+  [{role:'planner',sourceSha:'b'.repeat(40)}],
+  [{role:'planner',creditCost:1}],
+  [{role:'planner',paidFallback:true}]
+ ]){
+  const {db,slot}=await createSlotDb(t);
+  for(const receipt of receipts)await addAssessment(db,receipt);
+  assert.equal((await reconcileRecentNaturalSlots({db,sweep:true})).completed,0,JSON.stringify(receipts));
+  assert.equal((await db.query('SELECT completion_status FROM brain_scheduler_slots WHERE slot_key=$1',[slot])).rows[0].completion_status,'pending');
+ }
+});
+
+test('P0-524 advisory receipt alone is not primary evidence',async t=>{
+ const {db}=await createSlotDb(t);
+ await db.query("UPDATE brain_events SET details=jsonb_set(details,'{role}','\"planner\"'::jsonb) WHERE event_type='council-assessment'");
  assert.equal((await reconcileRecentNaturalSlots({db,sweep:true})).completed,0);
 });
