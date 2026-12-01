@@ -284,7 +284,8 @@ export async function reservePrCommentExecution({
   INSERT INTO brain_events(event_type,details)
   SELECT 'github-pr-comment-reserved',jsonb_build_object(
    'grantId',$2::text,'idempotencyKey',$1::text,'operationDigest',$9::text,
-   'pullRequest',$12::bigint,'bodySha256',$13::text)
+   'pullRequest',$12::bigint,'bodySha256',$13::text,
+   'profileVersion',$10::bigint,'stopVersion',$11::bigint)
   FROM (TABLE execution) AS execution RETURNING id
  )
  SELECT 'reserved' AS outcome,e.idempotency_key,e.state,r.id AS receipt_id,

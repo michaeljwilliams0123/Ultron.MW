@@ -85,6 +85,7 @@ jobs:
       github.actor == 'michaeljwilliams0123' &&
       github.event.comment.user.login == 'michaeljwilliams0123' &&
       !startsWith(github.event.comment.body, '@coderabbitai') &&
+      !startsWith(github.event.comment.body, 'HANDOFF -> ') &&
       !startsWith(github.event.comment.body, '@ultron chat ') &&
       ((github.event_name == 'issue_comment' &&
         github.event.issue.pull_request != null &&
@@ -267,3 +268,33 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ULTRON_PUBLIC_CPU_INFERENCE: enabled
         run: node src/github-inline-chat.mjs
+
+  handoff-wake:
+    if: >-
+      github.event_name == 'issue_comment' &&
+      github.repository == 'michaeljwilliams0123/Ultron.MW' &&
+      github.ref == 'refs/heads/main' &&
+      (github.actor_id == '308995719' || github.actor_id == '354634860') &&
+      github.event.issue.pull_request != null &&
+      github.event.issue.state == 'open' &&
+      startsWith(github.event.comment.body, 'HANDOFF -> ')
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Configure Git bare-repository policy
+        run: git config --global safe.bareRepository explicit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+      - name: Admit signed read-only wake-up
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ULTRON_EVENT_BRIDGE_HMAC_KEY: ${{ secrets.ULTRON_EVENT_BRIDGE_HMAC_KEY }}
+        run: node scripts/github-handoff-wake.mjs

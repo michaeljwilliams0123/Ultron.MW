@@ -416,10 +416,37 @@ export async function submitPrCommentCanary({
  // Claim write intent and append the audit event in ONE DB transaction, prior
  // to the only effectful provider POST. A failed event cannot leave a claim
  // that silently proceeds without evidence.
- const claimed=await db.query(`WITH moved AS (
+ const claimed=await db.query(`WITH authority AS MATERIALIZED (
+  SELECT e.idempotency_key
+  FROM github_pr_comment_executions e
+  JOIN brain_authority_grants g ON g.grant_id=e.grant_id
+  JOIN brain_owner_autonomy_profile a ON a.id=1
+  JOIN brain_runtime_control c ON c.id=1
+  WHERE e.idempotency_key=$1 AND e.operation_digest=$2 AND e.state='reserved'
+    AND g.operation='pr.comment' AND g.objective_id=e.idempotency_key
+    AND g.expires_at>clock_timestamp()
+    AND a.owner='michaeljwilliams0123' AND a.preset IN ('build','release')
+    AND NOT c.paused AND a.max_paid_cents=0
+    AND jsonb_exists(a.allowed_operations,'pr.comment')
+    AND EXISTS(SELECT 1 FROM brain_owner_passkeys WHERE revoked_at IS NULL)
+    AND NOT EXISTS(
+      SELECT 1 FROM brain_owner_passkey_challenges ch
+      JOIN brain_owner_passkeys k ON k.credential_id=ch.credential_id
+      WHERE ch.grant_id=e.grant_id AND k.revoked_at IS NOT NULL)
+    AND EXISTS(
+      SELECT 1 FROM brain_events b
+      WHERE b.event_type='github-pr-comment-reserved'
+        AND b.details->>'idempotencyKey'=e.idempotency_key
+        AND b.details->>'grantId'=e.grant_id
+        AND b.details->>'operationDigest'=e.operation_digest
+        AND b.details->>'profileVersion'=a.version::text
+        AND b.details->>'stopVersion'=c.version::text)
+  FOR SHARE OF a,c,g
+ ), moved AS (
   UPDATE github_pr_comment_executions
   SET state='in_flight',updated_at=now()
   WHERE idempotency_key=$1 AND operation_digest=$2 AND state='reserved'
+    AND EXISTS(SELECT 1 FROM (TABLE authority) AS authority)
   RETURNING idempotency_key
  ), evidence AS (
   INSERT INTO brain_events(event_type,details)

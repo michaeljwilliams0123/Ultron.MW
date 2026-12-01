@@ -63,6 +63,19 @@ export async function answerVerifiedInlineQuestion({question,pr,get,number}={}) 
   const q=question.trim().replace(/\s+/g,' ');
   if(!q||q.length>MAX_QUESTION)return null;
 
+  // Known execution-policy questions must not depend on an untrusted model's
+  // interpretation. This is advisory policy, never a grant or action receipt.
+  const exactGrant=/\b(?:signed (?:operation )?grant|operation-specific authorization|grant (?:expired|revoked)|exact (?:pr )?(?:head|revision))\b/i.test(q);
+  const uncertainWrite=/\b(?:ambiguous|unknown|uncertain)\b/i.test(q)&&/\b(?:timeout|outcome|write|retry|retried)\b/i.test(q);
+  const executionContext=/\b(?:write|mutation|execute|execution|dispatch|authorization|grant|retry|retried|reconcile)\b/i.test(q);
+  if((exactGrant&&executionContext)||uncertainWrite){
+    return {basis:'github-policy',answer:[
+      'Before a scoped external write, revalidate the exact repository, PR head and base, operation digest, current signed grant, expiration, revocation and runtime stop state. An HMAC event or model recommendation is not write authority.',
+      'If the write outcome is ambiguous, reconcile the original idempotency key against the durable execution ledger and independent provider readback. Do not blindly retry, create a new PR, or change the idempotency key.',
+      'When readback cannot establish the outcome, retain reconcile-required and stop automatic dispatch until the original effect is verified. This is policy guidance, not proof of an authorized or completed write.'
+    ].join('\n\n')};
+  }
+
   if(ROUTING_QUESTION.test(q)&&/\bmentions?\b/i.test(q)&&/\bcodex\b/i.test(q)) {
     return {basis:'github-policy',answer:[
       'A GitHub mention such as @michaeljwilliams0123ultron is a collaborator notification, **not** a Codex task or an authenticated ChatGPT session.',
