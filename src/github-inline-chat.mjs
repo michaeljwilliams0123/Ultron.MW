@@ -48,6 +48,8 @@ const FILE_STATUS=new Set(['added','modified','removed','renamed','copied','chan
 const SAFE_FILE=/^[A-Za-z0-9_./ -]{1,200}$/;
 const ROUTING_QUESTION=/^(?:summarize|explain|what|how|compare|describe)\b/i;
 const PR_FILES_QUESTION=/^(?:what (?:does|did) (?:this|the|current) (?:pr|pull request) change|what changed in (?:this|the|current) (?:pr|pull request)|(?:what|which) files (?:changed|did (?:this|the) (?:pr|pull request) change))/i;
+const EXECUTION_POLICY_QUESTION=/\b(?:ambiguous\s+timeout|signed\s+(?:operation\s+)?grant|revalidat(?:e|ed|ion)|idempotency\s+key)\b/i;
+const UNSAFE_DUPLICATE_PR_ADVICE=/\b(?:set(?:ting)?\s+up|create|open|start)\s+(?:a\s+new|another)\s+(?:pr|pull request)\b/i;
 const PR_URL='https://github.com/'+REPO+'/pull/';
 
 function fileInventoryUnavailable(number) {
@@ -63,6 +65,12 @@ export async function answerVerifiedInlineQuestion({question,pr,get,number}={}) 
   const q=question.trim().replace(/\s+/g,' ');
   if(!q||q.length>MAX_QUESTION)return null;
 
+  if(EXECUTION_POLICY_QUESTION.test(q)) {
+    return {basis:'github-policy',answer:[
+      'Exact PR head/base SHA, stop state, and the operation-specific signed grant must be revalidated immediately before any GitHub write so stale revisions, expired/revoked grants, or paused runtimes fail closed.',
+      'An ambiguous timeout must be reconciled against the original idempotency key and independent GitHub provider readback before any retry—never by opening a new or duplicate PR.'
+    ].join('\n\n')};
+  }
   if(ROUTING_QUESTION.test(q)&&/\bmentions?\b/i.test(q)&&/\bcodex\b/i.test(q)) {
     return {basis:'github-policy',answer:[
       'A GitHub mention such as @michaeljwilliams0123ultron is a collaborator notification, **not** a Codex task or an authenticated ChatGPT session.',
@@ -100,9 +108,16 @@ export async function answerVerifiedInlineQuestion({question,pr,get,number}={}) 
   } catch {return fileInventoryUnavailable(number);}
 }
 
+/** Reject fabricated duplicate-PR creation advice (e.g., PR #630 comment 7299617948). */
+export function validateInlineExecutionPolicyAnswer(answer) {
+  if(typeof answer!=='string')return false;
+  return !UNSAFE_DUPLICATE_PR_ADVICE.test(answer);
+}
+
 /** A generic refusal is not evidence that a harmless request was answered. */
 export function isUsefulInlineAnswer(answer,question) {
   if(typeof answer!=='string'||answer.trim().length<25||answer.length>4000)return false;
+  if(!validateInlineExecutionPolicyAnswer(answer))return false;
   const text=answer.trim().replace(/\s+/g,' ');
   if(/^(?:i(?:'m| am) sorry\b|sorry\b|as an ai language model\b|i (?:cannot|can't|am unable|am not able)\b)/i.test(text)||
     /\b(?:cannot|can't|unable to)\s+(?:help|assist)\b/i.test(text))return false;
@@ -182,7 +197,7 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
       repository:process.env.GITHUB_REPOSITORY,eventName:process.env.GITHUB_EVENT_NAME,
       get:path=>githubRequest(path),
       post:(path,body)=>githubRequest(path,{method:'POST',body})});
-    if (process.env.GITHUB_STEP_SUMMARY)
+    if (process.argv[1] && process.env.GITHUB_STEP_SUMMARY)
       await appendFile(process.env.GITHUB_STEP_SUMMARY,
         '### Free inline GitHub conversation\n\nStatus: '+result.status+
         '\nNo Codex or paid API fallback.\n');
