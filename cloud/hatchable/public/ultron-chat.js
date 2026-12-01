@@ -15,7 +15,7 @@ const settings=modal('settings','Capabilities & settings');
 const action=modal('action','Ultron action');
 const authority=modal('browser-authority','Browser authority');
 const authorityView=el('section','ultron-authority');
-authorityView.append(el('p','ultron-authority-kicker','ULTRON / EXECUTION'),el('h3','','Your browser. Ultron?s execution.'),el('p','ultron-authority-intro','The intended browser execution authority is Ultron?s native host, not ChatGPT or GitHub Actions. This view does not establish a connection or grant access.'));
+authorityView.append(el('p','ultron-authority-kicker','ULTRON / EXECUTION'),el('h3','',"Your browser. Ultron’s execution."),el('p','ultron-authority-intro',"The intended browser execution authority is Ultron’s native host, not ChatGPT or GitHub Actions. This view does not establish a connection or grant access."));
 const authorityStatus=el('p','ultron-authority-status','Independent browser execution: not verified in this view.');
 authorityStatus.setAttribute('role','status');authorityView.append(authorityStatus);
 const authoritySteps=el('dl','ultron-authority-steps');
@@ -30,7 +30,7 @@ const activePanel=document.querySelector('.activity-panel');
 if(activePanel)activity.content.append(activePanel);
 const links=el('div','ultron-settings-links');
 for(const [title,href] of [
- ['Connections','/connectors.html'],['Owner passkeys','/passkey-owner.html'],
+ ['Connections','/connectors.html'],['Agent federation','/agent-federation.html'],['Owner passkeys','/passkey-owner.html'],
  ['Cloud controls','/index.html?controls=1'],['Monitoring','/monitoring.html'],['Repair operations','/repair-operations.html'],
  ['Workspaces & learning','/workspace.html'],['Local workbooks','/local-workbooks.html'],
  ['GitHub Actions','https://github.com/michaeljwilliams0123/Ultron.MW/actions']
@@ -56,12 +56,12 @@ const authorityButton=makeButton('Browser authority',()=>open(authority.dialog))
 authorityButton.setAttribute('aria-haspopup','dialog');authorityButton.setAttribute('aria-controls',authority.dialog.id);
 settings.content.append(bar);
 const nav=el('nav','ultron-chat-tabs');nav.setAttribute('aria-label','Workspace sections');
-const navButton=(label,handler)=>{
- const b=el('button','',label);b.type='button';b.addEventListener('click',handler);nav.append(b);return b;
+const navButton=(label,handler,dialog)=>{
+ const b=el('button','',label);b.type='button';if(dialog){b.setAttribute('aria-haspopup','dialog');b.setAttribute('aria-controls',dialog.id);}b.addEventListener('click',handler);nav.append(b);return b;
 };
 navButton('Chat',()=>$('composer-body')?.focus());
-navButton('Activity',()=>open(activity.dialog));
-navButton('Settings',()=>open(settings.dialog));
+navButton('Activity',()=>open(activity.dialog),activity.dialog);
+navButton('Settings',()=>open(settings.dialog),settings.dialog);
 document.querySelector('.u-header')?.append(nav);
 const hint=document.querySelector('.u-header-help');if(hint)hint.hidden=true;
 const body=$('composer-body');if(body){
@@ -88,6 +88,7 @@ function askPr(kind){
  action.content.replaceChildren();
  actionText('',kind==='merge'?'Inspect the exact pull request and checks before selecting a signed merge route.':'Open the existing owner-signed comment canary without leaving this conversation.');
  const label=el('label','ultron-pr-label','Pull request number');const input=el('input','ultron-pr-input');
+ input.addEventListener('input',()=>input.setCustomValidity(''));
  input.type='number';input.min='1';input.max='9999999';input.placeholder='e.g. 516';input.setAttribute('inputmode','numeric');
  label.append(input);action.content.append(label);
  const go=el('button','ultron-action-run','Continue');go.type='button';

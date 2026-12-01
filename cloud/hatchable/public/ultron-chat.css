@@ -337,3 +337,17 @@ body.ultron-ui.u-council.ultron-chat-ready .composer.ultron-composer-compact:foc
 body.ultron-ui.u-council.ultron-chat-ready .composer.ultron-composer-compact:focus-within textarea{height:60px!important;min-height:48px!important;max-height:140px!important;white-space:pre-wrap;overflow:auto}
 body.ultron-ui.u-council.ultron-chat-ready .composer.ultron-composer-compact .composer-actions #send,
 body.ultron-ui.u-council.ultron-chat-ready .composer.ultron-composer-compact .composer-actions .ultron-voice-button{min-height:44px!important}
+
+/* Keep the existing interaction model; improve reading and adaptive layout. */
+body.ultron-ui.u-council.ultron-chat-ready{--u-paper:#fafafa;--u-ink:#202124;--u-muted:#58616b;--u-line:#dfe2e5;--u-side:#24262a;--u-accent:#17695e}
+body.ultron-ui.u-council.ultron-chat-ready .conversation-head>div{min-width:0}
+body.ultron-ui.u-council.ultron-chat-ready :is(.message,.bubble,.composer,.composer-actions,.ultron-dialog-content,.ultron-proof-row){min-width:0;max-width:100%}
+body.ultron-ui.u-council.ultron-chat-ready .message .bubble p{overflow-wrap:anywhere;font-size:16px!important;line-height:1.65}
+body.ultron-ui.u-council.ultron-chat-ready .message .bubble :is(pre,code){max-width:100%;overflow-wrap:anywhere;white-space:pre-wrap}
+body.ultron-ui.u-council.ultron-chat-ready .composer-actions{flex-wrap:wrap;gap:8px}
+body.ultron-ui.u-council.ultron-chat-ready .composer textarea{font-size:16px!important;overflow:auto}
+body.ultron-ui.u-council .ultron-dialog-content{overflow-wrap:anywhere;overscroll-behavior:contain}
+body.ultron-ui.u-council .ultron-dialog-top{min-height:60px}
+body.ultron-ui.u-council .ultron-chat-dialog:modal{max-height:calc(100dvh - 24px)}
+@media(max-width:480px){body.ultron-ui.u-council.ultron-chat-ready .u-header{gap:4px;padding-inline:6px!important}body.ultron-ui.u-council.ultron-chat-ready .u-breadcrumb{display:none}body.ultron-ui.u-council.ultron-chat-ready .ultron-chat-tabs{gap:2px;margin-left:auto}body.ultron-ui.u-council.ultron-chat-ready .ultron-chat-tabs button{padding:8px 9px;font-size:12px;min-height:44px}body.ultron-ui.u-council.ultron-chat-ready .conversation-head{flex-wrap:wrap}body.ultron-ui.u-council.ultron-chat-ready .u-thread-menu{margin-left:auto}body.ultron-ui.u-council.ultron-chat-ready .message.owner{max-width:95%}body.ultron-ui.u-council .ultron-chat-dialog:modal{max-height:100dvh}body.ultron-ui.u-council .ultron-dialog-content{padding-bottom:max(14px,env(safe-area-inset-bottom))!important}}
+@media(prefers-reduced-motion:reduce){body.ultron-ui.u-council .ultron-chat-dialog::backdrop{backdrop-filter:none}}
