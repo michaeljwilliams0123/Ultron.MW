@@ -24,15 +24,17 @@ export function expectedVerifyJobs({event,pullRequest}={}){
   const jobs=['test','fixed-comparison'];
   const pr=pullRequest||{};
   const sameRepo=pr.head?.repo?.full_name===REPO;
-  const trusted=ATTESTED_PR_AUTHORS.some(a=>a.login===pr.user?.login&&a.id===pr.user?.id);
+  let trusted=false;
+  for(const a of ATTESTED_PR_AUTHORS)if(a.login===pr.user?.login&&a.id===pr.user?.id)trusted=true;
   if(sameRepo&&trusted)jobs.push('attested-receipt');
   return jobs;
 }
 // GitHub surfaces service-side job-creation failures only as a run-level
 // annotation; see docs/verification/ISSUE351-MISSING-PR-JOBS-2026-11-10.md.
 export function isServiceSideError(messages=[]){
-  return (Array.isArray(messages)?messages:[]).some(m=>
-    /\bInternal server error\b/i.test(String(m||'')));
+  if(!Array.isArray(messages))return false;
+  for(const m of messages)if(/\bInternal server error\b/i.test(String(m||'')))return true;
+  return false;
 }
 function invalid(reason,extra={}){return Object.freeze({schema:'ultron.ci-job-presence.v1',state:'invalid',reason,...extra});}
 /**
@@ -68,23 +70,27 @@ export function classifyVerifyRun({run,jobs,pullRequest,annotations=[]}={}){
   // Historical runs have only the stable aggregate. Once a parallel stage
   // is observed, the complete new graph is required in the current attempt.
   const parallel=['regression-a','regression-b','integration'];
-  if(parallel.some(n=>byName.has(n)))expected.push(...parallel);
-  const missing=expected.filter(n=>!byName.has(n));
-  const skipped=expected.filter(n=>byName.get(n)?.conclusion==='skipped');
-  const failed=expected.filter(n=>FAILED.has(byName.get(n)?.conclusion));
-  const pending=expected.filter(n=>byName.has(n)&&byName.get(n).status!=='completed');
-  // Skeptic L5: green is allow-listed; neutral/null/unknown conclusions are not success.
-  const notSuccess=expected.filter(n=>byName.has(n)&&byName.get(n).conclusion!=='success'&&
-    byName.get(n).conclusion!=='skipped'&&!failed.includes(n));
+  if(byName.has('regression-a')||byName.has('regression-b')||byName.has('integration'))expected.push(...parallel);
+  const missing=[],skipped=[],failed=[],pending=[],notSuccess=[],failedDetails=[],otherDetails=[];
+  let allSucceeded=true;
+  for(const n of expected){
+    if(!byName.has(n)){missing.push(n);allSucceeded=false;continue;}
+    const job=byName.get(n),conclusion=job?.conclusion;
+    if(job.status!=='completed')pending.push(n);
+    if(conclusion!=='success')allSucceeded=false;
+    if(conclusion==='skipped')skipped.push(n);
+    else if(FAILED.has(conclusion)){failed.push(n);failedDetails.push(n+'='+conclusion);}
+    else if(conclusion!=='success'){notSuccess.push(n);otherDetails.push(n+'='+conclusion);}
+  }
   const serviceError=isServiceSideError(annotations);
   let state,reason;
-  if(failed.length){state='red';reason='expected job concluded '+failed.map(n=>n+'='+byName.get(n).conclusion).join(', ');}
+  if(failed.length){state='red';reason='expected job concluded '+failedDetails.join(', ');}
   else if(run.status!=='completed'||pending.length){state='pending';reason='run or job not terminal';}
   else if(missing.length||skipped.length){state='unknown-missing';
     reason='expected job never created or skipped; not a test result and not green';}
   else if(notSuccess.length){state='unknown-missing';
-    reason='expected job concluded '+notSuccess.map(n=>n+'='+byName.get(n).conclusion).join(', ')+'; not success';}
-  else if(run.conclusion==='success'&&expected.every(n=>byName.get(n).conclusion==='success')){state='green';reason='all expected jobs created and succeeded';}
+    reason='expected job concluded '+otherDetails.join(', ')+'; not success';}
+  else if(run.conclusion==='success'&&allSucceeded){state='green';reason='all expected jobs created and succeeded';}
   else{state='unknown-missing';reason='aggregate '+run.conclusion+' with every expected job green';}
   return Object.freeze({
     schema:'ultron.ci-job-presence.v1',state,reason,

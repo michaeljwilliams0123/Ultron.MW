@@ -137,11 +137,11 @@ export const NON_LEGACY_WORKFLOWS=Object.freeze([
   'contract-validation.yml','universal-loop.yml'
 ]);
 
-export function laneFiles(){return Object.values(LANES).map(l=>l.file);}
+export function laneFiles(){const files=[];for(const lane of Object.values(LANES))files.push(lane.file);return files;}
 /** Lane files live in .github/workflows/. A staged copy under
  * .github/workflow-lanes/ is also accepted; a file in both is drift. */
 export const LANE_DIRS=Object.freeze({active:'.github/workflows/',staged:'.github/workflow-lanes/'});
-export function legacyByLane(lane){return LEGACY_WORKFLOWS.filter(w=>w.lane===lane);}
+export function legacyByLane(lane){const workflows=[];for(const w of LEGACY_WORKFLOWS)if(w.lane===lane)workflows.push(w);return workflows;}
 
 /** Files that exist after the cutover: one per lane. */
 export function cutoverFileCount(){return new Set(laneFiles()).size;}
@@ -206,7 +206,7 @@ export function checkParity({readFile,listWorkflows,listStaged=()=>[]}){
   }
   for(const [lane,jobs] of laneJobs)for(const job of jobs)
     if(!claimed.has(lane+'#'+job))problems.push(LANES[lane].file+': unmapped job '+job);
-  const owners=Object.values(LANES).map(l=>l.owner);
+  const owners=[];for(const lane of Object.values(LANES))owners.push(lane.owner);
   if(new Set(owners).size!==owners.length)problems.push('each lane needs a distinct owner');
   return Object.freeze({ok:problems.length===0,problems:Object.freeze(problems),
     mapped:Object.freeze(mapped),legacyCount:LEGACY_WORKFLOWS.length,
