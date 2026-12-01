@@ -8,6 +8,7 @@
  *
  * Official contract: https://developers.openai.com/siwc/token-sharing-open-source
  */
+import {assertOwnerConfirmedPlanOnly} from './chatgpt-plan-only-policy.mjs';
 const ROOT='https://api.openai.com/v1';
 const MODEL=/^[a-zA-Z][a-zA-Z0-9._-]{1,100}$/;
 const SCOPE='chatgpt.tokens.use.direct';
@@ -67,7 +68,7 @@ function parseStreamEvent(raw){
  * input as an array, and no API-only fields such as max_output_tokens.
  */
 export async function invokeChatgptPlan({
- credential,model,input,instructions,fetchImpl=fetch,now=Date.now()
+ credential,model,input,instructions,fetchImpl=fetch,clock=Date.now,now=clock(),reasoningEffort=null,includeReceipt=false,planOnlyConfirmation=null
 }={}){
  const token=requireCredential(credential,now);
  if(!MODEL.test(model||'')||
@@ -75,22 +76,29 @@ export async function invokeChatgptPlan({
     typeof instructions!=='string'||!instructions.trim()||
     instructions.length>1800)
    throw Error('chatgpt-plan-prompt-invalid');
+ if(reasoningEffort!==null&&(reasoningEffort!=="high"||includeReceipt!==true))throw Error("chatgpt-plan-effort-invalid");
+ if(reasoningEffort==="high")assertOwnerConfirmedPlanOnly(credential,planOnlyConfirmation,{now});
  const models=await listChatgptPlanModels({credential,fetchImpl,now});
  if(!models.some(m=>m.slug===model))throw Error('chatgpt-plan-model-not-available');
+ if(reasoningEffort==='high'){
+  const dispatchNow=clock();
+  assertOwnerConfirmedPlanOnly(credential,planOnlyConfirmation,{now:dispatchNow});
+  requireCredential(credential,dispatchNow);
+ }
  const response=await fetchImpl(ROOT+'/responses',{
   method:'POST',
   headers:{authorization:'Bearer '+token,'content-type':'application/json',
    accept:'text/event-stream'},
   body:JSON.stringify({model,instructions,
-   input:[{role:'user',content:input}],store:false,stream:true}),
-  signal:AbortSignal.timeout(40000)
+   input:[{role:'user',content:input}],store:false,stream:true,...(reasoningEffort?{reasoning:{effort:reasoningEffort}}:{})}),
+  signal:AbortSignal.timeout(reasoningEffort==="high"?120000:40000)
  });
  if(!response?.ok)throw Error('chatgpt-plan-response-unavailable');
  if(typeof response.body?.getReader!=='function')
   throw Error('chatgpt-plan-stream-required');
  const reader=response.body.getReader();
  const decoder=new TextDecoder();
- let data='',text='',total=0,completed=false;
+ let data='',text='',total=0,completed=false,terminal=null;
  try{
   for(;;){
    const next=await reader.read();
@@ -109,22 +117,36 @@ export async function invokeChatgptPlan({
       throw Error('chatgpt-plan-unexpected-delta');
      text+=event.delta;
      if(text.length>MAX_REPLY)throw Error('chatgpt-plan-output-too-large');
-    }else if(event.type==='response.failed'){
-     const code=event.response?.error?.code;
+    }else if(event.type==='error'||event.type==='response.failed'){
+     const code=event.response?.error?.code??event.code;
      if(UNAVAILABLE.has(code))throw Error(code);
      throw Error('chatgpt-plan-response-failed');
     }else if(event.type==='response.incomplete'){
      throw Error('chatgpt-plan-response-incomplete');
     }else if(event.type==='response.completed'){
-     if(completed||event.response?.status!=='completed')
+     if(completed||event.response?.status!=='completed'||event.response?.error!=null||event.response?.incomplete_details!=null)
       throw Error('chatgpt-plan-invalid-terminal');
-     completed=true;
+     completed=true;terminal=event.response;
     }
    }
   }
+  if((data+decoder.decode()).trim())throw Error("chatgpt-plan-truncated-stream");
+ }catch(error){
+  try{await reader.cancel()}catch{}
+  throw error;
  }finally{
   reader.releaseLock();
  }
  if(!completed||!text.trim())throw Error('chatgpt-plan-not-completed');
- return text.trim();
+ if(!includeReceipt)return text.trim();
+ const responseId=typeof terminal?.id==="string"&&/^resp_[a-zA-Z0-9_-]{1,160}$/.test(terminal.id)?terminal.id:null;
+ const returnedModel=typeof terminal?.model==="string"&&MODEL.test(terminal.model)?terminal.model:null;
+ const reportedEffort=["none","minimal","low","medium","high","xhigh"].includes(terminal?.reasoning?.effort)?terminal.reasoning.effort:null;
+ const count=x=>Number.isSafeInteger(x)&&x>=0?x:null;
+ const rawInputTokens=terminal?.usage?.input_tokens,rawOutputTokens=terminal?.usage?.output_tokens,rawReasoningTokens=terminal?.usage?.output_tokens_details?.reasoning_tokens;
+ const inputTokens=count(rawInputTokens),outputTokens=count(rawOutputTokens),reasoningTokens=count(rawReasoningTokens);
+ const countsValid=(rawInputTokens===undefined||inputTokens!==null)&&(rawOutputTokens===undefined||outputTokens!==null)&&(rawReasoningTokens===undefined||reasoningTokens!==null);
+ const usageConsistent=countsValid&&(outputTokens===null||reasoningTokens===null||reasoningTokens<=outputTokens);
+ const receipt=Object.freeze({schema:"ultron.chatgpt-plan-canary.v1",requestedModel:model,requestedEffort:reasoningEffort,returnedModel,reportedEffort,responseId,status:"completed",highVerified:reasoningEffort==="high"&&reportedEffort==="high"&&returnedModel===model&&responseId!==null&&usageConsistent,inputTokens,outputTokens,reasoningTokens,usageConsistent});
+ return Object.freeze({text:text.trim(),receipt});
 }

@@ -63,3 +63,9 @@ The transport uses only `POST https://api.openai.com/v1/responses` with `store:f
 - https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference
 - https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations
 - https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms
+
+## Explicit High reasoning capability canary (optional, local only)
+
+After confirming the actual below-100% app limit and disabled app credits, run the existing confirm-plan-only command. Then run node scripts/chatgpt-plan-council.mjs canary-high gpt-6.2-sol if that exact slug is in the current account catalog. This experimental opt-in sends reasoning.effort=high and never retries or falls back on rejection. It prints bounded provider-returned metadata, not answer text or secrets. Missing or mismatched model, response ID or reported effort is unverified (exit 2). The SIWC preview does not guarantee this field; a successful test proves local plan inference only, not ordinary ChatGPT conversation access or cloud authorization. Default Council behavior is unchanged.
+
+The High-only provider entry point also independently enforces the recent account-bound plan-only acknowledgment. Its longer bounded timeout is 120 seconds; errors, incomplete or truncated streams and contradictory response metadata cannot establish High. This is local acknowledgment, not server-side billing-policy readback. Do not repeat an uncertain request automatically.
