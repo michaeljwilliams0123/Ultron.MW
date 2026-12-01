@@ -133,7 +133,7 @@ test('real AST scanner callback unknowns and unconditional sinks both fail close
   prNumber:P,
   sources:[{
    filename:'src/format-number.mjs',
-   source:'export const ok = [1, 2].map(x => x + 1);\n'
+   source:'export const ok = [1, 2].filter(x => x > 1);\n'
   }]
  });
  assert.equal(f.taint.reports[0].status,'unknown');
@@ -151,6 +151,8 @@ test('real AST scanner callback unknowns and unconditional sinks both fail close
    source:'export function run(cmd){ return eval(cmd); }\n'
   }]
  });
+ assert.equal(sinkScan.reports[0].status,'findings');
+ assert.ok(sinkScan.reports[0].findings.length>=1);
  const sinkFacts=facts('src/format-number.mjs',7);
  sinkFacts.taint=sinkScan;
  const heldSink=evaluateAdaptiveShadow(sinkFacts);
