@@ -35,7 +35,14 @@ export async function wakeHandoff({event,githubToken,secret,now=Date.now,fetchIm
  const result=await response.json();
  const expected=response.status===202?'admitted-not-executed':'duplicate-delivery';
  if(result?.schema!=='ultron.signed-event-admission.v1'||result.ok!==true||result.status!==expected)throw Error('admission-unverified');
- return {status:expected};
+ if(typeof result.immediateScheduled!=='boolean')throw Error('admission-unverified');
+ if(response.status===200){
+  if(result.immediateScheduled||Object.hasOwn(result,'taskId'))throw Error('admission-unverified');
+  return {status:expected,immediateScheduled:false};
+ }
+ const id=result.taskId;
+ if(!(positive(id)||(typeof id==='string'&&/^[1-9][0-9]{0,18}$/.test(id))))throw Error('admission-unverified');
+ return {status:expected,taskId:String(id),immediateScheduled:result.immediateScheduled};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{
