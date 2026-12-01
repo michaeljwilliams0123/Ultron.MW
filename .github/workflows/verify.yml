@@ -65,8 +65,14 @@ jobs:
         run: bash scripts/lint-workflows.sh
       - name: Fast autonomous repair smoke (unprivileged, fixed commands)
         run: npm run verify:fast
-      - name: Syntax and regression checks
-        run: node scripts/verify.mjs
+      - name: Syntax and regression checks (4 parallel shards)
+        run: |
+          set -euo pipefail
+          node scripts/verify.mjs --shard=1/4 & pid1=$!
+          node scripts/verify.mjs --shard=2/4 & pid2=$!
+          node scripts/verify.mjs --shard=3/4 & pid3=$!
+          node scripts/verify.mjs --shard=4/4 & pid4=$!
+          wait "$pid1" "$pid2" "$pid3" "$pid4"
       - name: PostgreSQL-backed acceptance replay and conflict checks
         env:
           ULTRON_POSTGRES_TEST: '1'
