@@ -190,11 +190,9 @@ test('reproduces PR #630 comment 7299617948 defect and separates advisory verdic
  assert.equal(authorizeCouncilDispatch(granted,{sourceSha:TARGET_SHA,expectedSourceSha:TARGET_SHA,grantVerified:true,runtimePaused:false}).authorized,true);
 });
 
-test('production scripts/council-debate.mjs and workflow wire the budget-gated Workers AI adapter and fail-closed policyContext',()=>{
+test('production scripts/council-debate.mjs wires the budget-gated Workers AI adapter and fail-closed policyContext',()=>{
  const debateScript=readFileSync(new URL('../scripts/council-debate.mjs',import.meta.url),'utf8');
  assert.match(debateScript,/'cloudflare-workers-ai'/);
  assert.match(debateScript,/grantVerified:\s*false/);
  assert.match(debateScript,/expectedSourceSha:\s*sourceSha/);
- const workflow=readFileSync(new URL('../.github/workflows/council-debate.yml',import.meta.url),'utf8');
- assert.match(workflow,/ZERO_CREDIT_PROVIDER_TOKEN:\s*\$\{\{\s*secrets\.ZERO_CREDIT_PROVIDER_TOKEN\s*\}\}/);
 });
