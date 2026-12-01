@@ -65,6 +65,10 @@ export function classifyVerifyRun({run,jobs,pullRequest,annotations=[]}={}){
     if(byName.has(job.name))return invalid('duplicate job name '+job.name); // fail closed
     byName.set(job.name,job);
   }
+  // Historical runs have only the stable aggregate. Once a parallel stage
+  // is observed, the complete new graph is required in the current attempt.
+  const parallel=['regression-a','regression-b','integration'];
+  if(parallel.some(n=>byName.has(n)))expected.push(...parallel);
   const missing=expected.filter(n=>!byName.has(n));
   const skipped=expected.filter(n=>byName.get(n)?.conclusion==='skipped');
   const failed=expected.filter(n=>FAILED.has(byName.get(n)?.conclusion));
