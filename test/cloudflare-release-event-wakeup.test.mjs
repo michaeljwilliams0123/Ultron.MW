@@ -17,7 +17,7 @@ async function run(body,{binding=true,fail=false,duplicate=false}={}){
 }
 test('completed core check wakes read-only watch with deterministic workflow ID and no caller manifest inputs',async()=>{
  const r=await run({...event,kind:'check_suite',branch:'main',conclusion:'success'});
- const expectedId=await deriveWorkflowInstanceId(REPO,'check_suite',sha,'window-'+Math.floor(Date.parse(event.receivedAt)/600000));
+ const expectedId=await deriveWorkflowInstanceId(REPO,'check_suite',sha,delivery);
  assert.match(expectedId,/^rp-[a-f0-9]{48}$/);
  assert.equal(r.ack,1);assert.equal(r.retry,0);
  assert.deepEqual(r.requests,[{id:expectedId,params:{mode:'watch',reason:'check_suite',repo:REPO,sourceSha:sha}}]);
@@ -65,10 +65,10 @@ test('non-main or missing-branch check suites are not release wakeups',async()=>
   assert.equal(r.requests.length,0);assert.equal(r.ack,1);
  }
 });
-test('check-suite bursts coalesce across delivery IDs; later buckets remain eligible',async()=>{
+test('distinct completed check-suite deliveries remain eligible even within one former time bucket',async()=>{
  const a=await run({...event,kind:'check_suite',branch:'main',conclusion:'success'});
  const b=await run({...event,delivery:'another-delivery-0001',receivedAt:'2026-11-24T22:09:59Z',kind:'check_suite',branch:'main',conclusion:'success'});
  const c=await run({...event,delivery:'another-delivery-0002',receivedAt:'2026-11-24T22:10:00Z',kind:'check_suite',branch:'main',conclusion:'success'});
- assert.equal(a.requests[0].id,b.requests[0].id);
+ assert.notEqual(a.requests[0].id,b.requests[0].id);
  assert.notEqual(a.requests[0].id,c.requests[0].id);
 });
