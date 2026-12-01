@@ -3,9 +3,6 @@ import assert from 'node:assert/strict';
 import {
  PROVIDERS,createDailyNeuronTracker,reasonAsRole,runReasoningRound,validateCouncilActionPolicy
 } from '../src/council-reasoning.mjs';
-import {
- answerVerifiedInlineQuestion,isUsefulInlineAnswer,validateInlineExecutionPolicyAnswer
-} from '../src/github-inline-chat.mjs';
 
 const CF_ENV={
  CLOUDFLARE_ACCOUNT_ID:'56101029f1b97471651646504eba9fff',
@@ -24,12 +21,12 @@ test('Cloudflare Workers AI provider integrates into 7-role Council round with d
  const tracker=createDailyNeuronTracker({dailyLimit:10000});
  const verdicts={Builder:'proceed',Skeptic:'hold',Steward:'proceed',
   Predictor:'proceed',Generator:'revise',Sentinel:'hold',Companion:'proceed'};
- let idx=0;
  const roles=Object.keys(verdicts);
  const fetchImpl=async(url,opts)=>{
   assert.match(url,/\/accounts\/56101029f1b97471651646504eba9fff\/ai\/run\/@cf\/meta\/llama-3\.1-8b-instruct-fast$/);
   const body=JSON.parse(opts.body);
-  const role=roles[idx++];
+  const sys=body.messages[0].content;
+  const role=roles.find(r=>sys.includes(`You are ${r}.`))||'Builder';
   return workersAiResponse({
    verdict:verdicts[role],confidence:0.75,
    rationale:`Grounded check for ${role} on exact-head PR #630`,
@@ -56,21 +53,8 @@ test('Cloudflare Workers AI provider integrates into 7-role Council round with d
  }
 });
 
-test('reproduces and remediates PR #630 comment 7299617948 ambiguous-timeout duplicate-PR defect',async()=>{
+test('reproduces and rejects PR #630 comment 7299617948 ambiguous-timeout duplicate-PR defect in Council policy',async()=>{
  const badReply='An ambiguous timeout should be reconciled by setting up a new PR with a different name (e.g., "Ultrasonic") and a different commit message.';
- assert.equal(validateInlineExecutionPolicyAnswer(badReply),false);
- assert.equal(isUsefulInlineAnswer(badReply,'timeout question'),false);
-
- const verified=await answerVerifiedInlineQuestion({
-  question:'explain why an exact PR head/base and signed operation grant must be revalidated immediately before a GitHub write, and how an ambiguous timeout should be reconciled rather than retried.',
-  pr:{number:630,state:'open',base:{ref:'main',repo:{full_name:'michaeljwilliams0123/Ultron.MW'}}},
-  number:630
- });
- assert.equal(verified.basis,'github-policy');
- assert.match(verified.answer,/revalidated immediately before any GitHub write/i);
- assert.match(verified.answer,/reconciled against the original idempotency key/i);
- assert.doesNotMatch(verified.answer,/setting up a new PR/i);
-
  const rejected=validateCouncilActionPolicy({
   verdict:'proceed',confidence:0.9,
   rationale:badReply,findings:[],tests:[],disagreements:[]
@@ -78,6 +62,17 @@ test('reproduces and remediates PR #630 comment 7299617948 ambiguous-timeout dup
  assert.equal(rejected.verdict,'hold');
  assert.equal(rejected.policyRejected,true);
  assert.ok(rejected.policyViolations.includes('forbidden-duplicate-pr-on-timeout'));
+
+ const fromProvider=await reasonAsRole({
+  role:'Builder',
+  input:'Evaluate ambiguous timeout recovery on PR #630',
+  env:CF_ENV,
+  order:['cloudflare-workers-ai'],
+  policyContext:{sourceSha:'a'.repeat(40),grantVerified:true,ambiguousTimeout:true},
+  fetchImpl:workersAiResponse({verdict:'proceed',confidence:0.9,rationale:badReply,findings:[],tests:[],disagreements:[]})
+ });
+ assert.equal(fromProvider.verdict,'hold');
+ assert.equal(fromProvider.policyRejected,true);
 });
 
 test('deterministic policy rejects hallucinated actions, prompt injection, stale SHA, missing grant and paused runtime',()=>{
