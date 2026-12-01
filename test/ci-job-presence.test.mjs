@@ -103,10 +103,15 @@ test('verify.yml defines exactly the jobs the presence classifier expects, with 
   assert.match(workflow,/pull_request:\n\s+types: \[opened, reopened, synchronize, edited\]/);
   const jobs=jobBlocks(workflow);
   assert.deepEqual(Object.keys(jobs).sort(),[...VERIFY_WORKFLOW.jobs].sort());
-  // test: unconditional root job, exact-head checkout.
-  assert.doesNotMatch(jobs.test,/^    (if|needs):/m);
-  assert.match(jobs.test,/ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
-  assert.match(jobs.test,/node scripts\/verify\.mjs/);
+  // Stable required aggregate; every prerequisite runs on the exact source.
+  assert.match(jobs.test,/needs: \[regression-a, regression-b, integration\]/);
+  assert.match(jobs.test,/always\(\)/);
+  for(const name of ['regression-a','regression-b','integration']){
+    assert.doesNotMatch(jobs[name],/^    (if|needs):/m);
+    assert.match(jobs[name],/ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
+  }
+  assert.match(jobs['regression-a'],/node scripts\/verify\.mjs --shard=1\/2/);
+  assert.match(jobs['regression-b'],/node scripts\/verify\.mjs --shard=2\/2/);
   // fixed-comparison: root job that always runs on pull_request, exact head and base.
   assert.doesNotMatch(jobs['fixed-comparison'],/^    needs:/m);
   assert.match(jobs['fixed-comparison'],/^    if: github\.event_name == 'pull_request'\n/m);
@@ -163,4 +168,20 @@ test('Skeptic L5: green requires success for every expected job, unique names, a
   assert.equal(classifyVerifyRun({run:run({run_attempt:undefined,conclusion:'success'}),pullRequest:pr,
     jobs:page(undef)}).state,'invalid');
   assert.equal(classifyVerifyRun({run:run({conclusion:'success'}),pullRequest:pr,jobs:page(ok)}).state,'green');
+});
+
+test('parallel graph requires every observed prerequisite and preserves legacy runs',()=>{
+ const baseline=[job('test'),job('fixed-comparison'),job('attested-receipt')];
+ const stages=['regression-a','regression-b','integration'];
+ const classify=list=>classifyVerifyRun({run:run({conclusion:'success'}),pullRequest:pr,jobs:page(list)});
+ assert.equal(classify(baseline).state,'green');
+ assert.equal(classify([...baseline,...stages.map(n=>job(n))]).state,'green');
+ for(const stage of stages){
+  const partial=[...baseline,...stages.filter(n=>n!==stage).map(n=>job(n))];
+  assert.equal(classify(partial).state,'unknown-missing',stage);
+  assert.ok(classify(partial).missing.includes(stage));
+  for(const conclusion of ['failure','skipped','cancelled','neutral']){
+   assert.notEqual(classify([...partial,job(stage,conclusion)]).state,'green',stage+' '+conclusion);
+  }
+ }
 });
