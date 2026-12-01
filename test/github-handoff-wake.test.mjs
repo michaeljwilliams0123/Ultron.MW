@@ -11,7 +11,7 @@ const secret='s'.repeat(32);
 const now=()=>1760000000000;
 function harness(e=event(),p=pr(),status=202){
  const calls=[];
- const fetchImpl=async (url,opts)=>{calls.push({url,opts});return calls.length===1?{ok:true,status:200,json:async()=>p}:{status,json:async()=>({schema:'ultron.signed-event-admission.v1',ok:true,status:status===202?'admitted-not-executed':'duplicate-delivery'})};};
+ const fetchImpl=async (url,opts)=>{calls.push({url,opts});return calls.length===1?{ok:true,status:200,json:async()=>p}:{status,json:async()=>({schema:'ultron.signed-event-admission.v1',ok:true,status:status===202?'admitted-not-executed':'duplicate-delivery',...(status===202?{taskId:9673,immediateScheduled:true}:{immediateScheduled:false})})};};
  return {calls,run:()=>wakeHandoff({event:e,githubToken:'test-only',secret,now,fetchImpl})};
 }
 test('a current exact revision wakes the existing inbox with metadata only',async()=>{
@@ -36,3 +36,11 @@ test('missing credentials and failed admission cannot masquerade as success',asy
  await assert.rejects(wakeHandoff({event:event(),githubToken:'test-only',secret:'',now,fetchImpl}),/binding-unavailable/);assert.equal(count,0);
  const h=harness(event(),pr(),503);await assert.rejects(h.run(),/admission-unverified/);assert.equal(h.calls.length,2);
 });
+
+const receipt={schema:'ultron.signed-event-admission.v1',ok:true,status:'admitted-not-executed',taskId:9673,immediateScheduled:true};
+function runReceipt(response=receipt,status=202){let n=0;return wakeHandoff({event:event(),githubToken:'fixture',secret,now,fetchImpl:async()=>++n===1?{ok:true,json:async()=>pr()}:{status,json:async()=>response}});}
+test('new admission exposes durable task and immediate scheduling',async()=>assert.deepEqual(await runReceipt(),{status:'admitted-not-executed',taskId:'9673',immediateScheduled:true}));
+test('fallback scheduling is explicitly not immediate',async()=>assert.deepEqual(await runReceipt({...receipt,taskId:'9673',immediateScheduled:false}),{status:'admitted-not-executed',taskId:'9673',immediateScheduled:false}));
+for(const [name,patch] of Object.entries({missingId:{taskId:undefined},zeroId:{taskId:0},unsafeId:{taskId:Number.MAX_SAFE_INTEGER+1},badId:{taskId:'abc'},missingScheduling:{immediateScheduled:undefined},badScheduling:{immediateScheduled:'true'}}))test('reject malformed admission '+name,async()=>assert.rejects(runReceipt({...receipt,...patch}),/admission-unverified/));
+test('duplicate cannot claim immediate execution',async()=>assert.rejects(runReceipt({schema:receipt.schema,ok:true,status:'duplicate-delivery',immediateScheduled:true},200),/admission-unverified/));
+test('duplicate returns no new task',async()=>assert.deepEqual(await runReceipt({schema:receipt.schema,ok:true,status:'duplicate-delivery',immediateScheduled:false},200),{status:'duplicate-delivery',immediateScheduled:false}));
