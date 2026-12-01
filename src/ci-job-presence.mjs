@@ -14,7 +14,7 @@ export const ATTESTED_PR_AUTHORS=Object.freeze([
 ]);
 export const VERIFY_WORKFLOW=Object.freeze({
   name:'Ultron core verification',path:'.github/workflows/verify.yml',
-  jobs:Object.freeze(['test','attested-receipt','fixed-comparison']),
+  jobs:Object.freeze(['regression-a','regression-b','integration','test','attested-receipt','fixed-comparison']),
 });
 /** Jobs verify.yml must create (and not skip) for one event. */
 export function expectedVerifyJobs({event,pullRequest}={}){
