@@ -138,8 +138,10 @@ export async function invokeChatgptPlan({
  const returnedModel=typeof terminal?.model==="string"&&MODEL.test(terminal.model)?terminal.model:null;
  const reportedEffort=["none","minimal","low","medium","high","xhigh"].includes(terminal?.reasoning?.effort)?terminal.reasoning.effort:null;
  const count=x=>Number.isSafeInteger(x)&&x>=0?x:null;
- const inputTokens=count(terminal?.usage?.input_tokens),outputTokens=count(terminal?.usage?.output_tokens),reasoningTokens=count(terminal?.usage?.output_tokens_details?.reasoning_tokens);
- const usageConsistent=outputTokens===null||reasoningTokens===null||reasoningTokens<=outputTokens;
+ const rawInputTokens=terminal?.usage?.input_tokens,rawOutputTokens=terminal?.usage?.output_tokens,rawReasoningTokens=terminal?.usage?.output_tokens_details?.reasoning_tokens;
+ const inputTokens=count(rawInputTokens),outputTokens=count(rawOutputTokens),reasoningTokens=count(rawReasoningTokens);
+ const countsValid=(rawInputTokens===undefined||inputTokens!==null)&&(rawOutputTokens===undefined||outputTokens!==null)&&(rawReasoningTokens===undefined||reasoningTokens!==null);
+ const usageConsistent=countsValid&&(outputTokens===null||reasoningTokens===null||reasoningTokens<=outputTokens);
  const receipt=Object.freeze({schema:"ultron.chatgpt-plan-canary.v1",requestedModel:model,requestedEffort:reasoningEffort,returnedModel,reportedEffort,responseId,status:"completed",highVerified:reasoningEffort==="high"&&reportedEffort==="high"&&returnedModel===model&&responseId!==null&&usageConsistent,inputTokens,outputTokens,reasoningTokens,usageConsistent});
  return Object.freeze({text:text.trim(),receipt});
 }

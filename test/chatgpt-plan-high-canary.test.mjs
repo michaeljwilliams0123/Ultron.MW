@@ -52,3 +52,11 @@ test('terminal error, inconsistent usage, or non-string model metadata cannot es
   const x=transport(value);const r=await invokeChatgptPlan({...args,fetchImpl:x.fetchImpl});assert.equal(r.receipt.highVerified,false);
  }
 });
+
+test('malformed supplied token counts cannot certify High, while absent usage stays optional',async()=>{
+ const terminal={id:'resp_synthetic_1',model,reasoning:{effort:'high'}};
+ for(const usage of [{input_tokens:-1},{output_tokens:'9'},{output_tokens_details:{reasoning_tokens:1.5}}]){
+  const t=transport({...terminal,usage});const r=await invokeChatgptPlan({...args,fetchImpl:t.fetchImpl});assert.equal(r.receipt.highVerified,false);
+ }
+ const t=transport(terminal);const r=await invokeChatgptPlan({...args,fetchImpl:t.fetchImpl});assert.equal(r.receipt.highVerified,true);
+});
