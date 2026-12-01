@@ -43,12 +43,12 @@ export const LANES=Object.freeze({
 });
 
 export const LEGACY_WORKFLOWS=Object.freeze([
-  wf('verify.yml','ci','lane',['test','attested-receipt','fixed-comparison'],{pinnedBy:[
+  wf('verify.yml','ci','lane',['regression-a','regression-b','integration','test','attested-receipt','fixed-comparison'],{pinnedBy:[
     pin('scripts/write-github-verification-receipt.mjs',".github/workflows/verify.yml@",'Sigstore receipt signer workflow ref'),
     pin(HATCH+'mahoraga-actions.js','/actions/workflows/verify.yml','Hatchable dispatches and reads verify.yml by path'),
     pin('src/ci-job-presence.mjs',".github/workflows/verify.yml",'#351 job-presence classifier'),
     pin('.github/workflows/lane-ops-audit.yml','"Ultron core verification"','workflow_run by workflow name'),
-  ],note:'Required check `test` lives here; verify.yml is byte-identical through the cutover.'}),
+  ],note:'Required check `test` lives here; The required aggregate retains exact-head verification and attestation.'}),
   wf('reef-runtime-probe.yml','ops-audit','absorbed',['reef-runtime-probe'],
     {note:'Moved to ops-audit, not ci, so a probe failure never turns Verify red.'}),
   wf('owner-comment-router.yml','comment-router','lane',
