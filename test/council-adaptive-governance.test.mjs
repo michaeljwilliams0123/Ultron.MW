@@ -124,3 +124,20 @@ test('total outage exception excludes two missing models and missing credentials
   assert.equal(evaluateAdaptiveShadow(f).decision,'held');
  }
 });
+
+test('explicit non-material advisory taint finding does not trigger false hold; material or unknown findings still fail closed',()=>{
+ const f=facts('src/format-number.mjs',7);
+ f.taint.reports[0].findings.push({kind:'advisory-note',severity:'info',material:false});
+ assert.equal(evaluateAdaptiveShadow(f).decision,'eligible');
+ for(const bad of [
+  {kind:'taint-flow',severity:'info',material:false},
+  {kind:'advisory-note',severity:'high',material:false},
+  {kind:'advisory-note',severity:'info',material:true},
+  {kind:'advisory-note',severity:'info'}
+ ]){
+  const altered=structuredClone(f);
+  altered.taint.reports[0].findings=[bad];
+  assert.equal(evaluateAdaptiveShadow(altered).decision,'held');
+  assert.equal(evaluateAdaptiveShadow(altered).reason,'material-or-unclassified-source-finding');
+ }
+});
