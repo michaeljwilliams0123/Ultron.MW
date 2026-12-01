@@ -57,7 +57,7 @@ export class ReleaseProofWorkflow extends WorkflowEntrypoint<Env, ReleaseProofPa
         const wakeup = await step.do(
           "wake-release-authorization",
           {
-            retries: { limit: 2, delay: "30 seconds", backoff: "exponential" },
+            retries: { limit: 0, delay: "30 seconds", backoff: "exponential" },
             timeout: "1 minute",
           },
           async () => {
@@ -69,8 +69,9 @@ export class ReleaseProofWorkflow extends WorkflowEntrypoint<Env, ReleaseProofPa
               });
               await reconcileBandwidth(this.env, {
                 reservationId: authResId,
-                actualBytes: JSON.stringify(out).length,
+                actualBytes: out.status === "reconcile-required" ? 65_536 : JSON.stringify(out).length,
                 day: authReserve.day,
+                failed: out.status === "reconcile-required",
               });
               return out;
             } catch (err) {
@@ -84,7 +85,7 @@ export class ReleaseProofWorkflow extends WorkflowEntrypoint<Env, ReleaseProofPa
             }
           },
         );
-        return { status: "authorization-wakeup", proof, wakeup };
+        return { status: wakeup.status === "reconcile-required" ? "reconcile-required" : "authorization-wakeup", proof, wakeup };
       }
       return { status: "blocked", proof };
     }

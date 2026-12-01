@@ -19,10 +19,10 @@ const spec={
   'lane-lab-evidence.yml':{triggers:['workflow_dispatch'],jobs:['heldout-evaluation','cpu-evaluation','generate','publish','held-out']},
   'lane-ops-audit.yml':{triggers:['workflow_run','pull_request','schedule','workflow_dispatch'],jobs:['audit','self-scan-pr','mirror','reef-runtime-probe','diagnose','act','reconcile','council-hold-remediation','reap-stale-queued-runs','sequenced-pr-refresh']},
   'lane-owner-canary.yml':{triggers:['workflow_dispatch'],jobs:['read-only','one-branch','inspect-or-verify','marker-write','secondary-admin-verify','admin-operator-verify','verify']},
-  'owner-comment-router.yml':{triggers:['issue_comment','pull_request_review_comment','issues','workflow_dispatch'],jobs:['cloud','pr-conversation','issue-implementation','council-command','codex-trigger-audit','public-chat']},
+  'owner-comment-router.yml':{triggers:['issue_comment','pull_request_review_comment','issues','workflow_dispatch'],jobs:['cloud','pr-conversation','issue-implementation','council-command','codex-trigger-audit','public-chat','handoff-wake']},
   'release-authorize.yml':{triggers:['workflow_dispatch','workflow_run','schedule'],jobs:['authorize-release-receipt']},
   'universal-loop.yml':{triggers:['workflow_call','workflow_dispatch'],jobs:['prepare-list','execute-loop','dispatch-contract']},
-  'verify.yml':{triggers:['push','pull_request','workflow_dispatch'],jobs:['test','attested-receipt','fixed-comparison']},
+  'verify.yml':{triggers:['push','pull_request','workflow_dispatch'],jobs:['regression-a','regression-b','integration','test','attested-receipt','fixed-comparison']},
 };
 test('eight canonical lanes, Council gate and two manual verification utilities',()=>{
   assert.deepEqual(actual,Object.keys(spec).sort());

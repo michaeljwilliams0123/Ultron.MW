@@ -18,12 +18,16 @@ export async function dispatchReleaseAuthorization({origin,secret,sourceSha,now=
  const msg=["ultron.edge.release-authorization.wakeup.v1","POST",PATH,REPO,sourceSha,ts,nonce].join("\n");
  const raw=await crypto.subtle.sign("HMAC",key,enc.encode(msg));
  const mac=Array.from(new Uint8Array(raw),x=>x.toString(16).padStart(2,"0")).join("");
- const r=await fetchImpl(ORIGIN+PATH,{method:"POST",redirect:"manual",cache:"no-store",
+ let r:Response;
+ try { r=await fetchImpl(ORIGIN+PATH,{method:"POST",redirect:"manual",cache:"no-store",
   headers:{"content-type":"application/json","x-ultron-release-proof-ts":ts,"x-ultron-release-proof-nonce":nonce,"x-ultron-release-proof-mac":mac},
-  body:JSON.stringify({sourceSha})});
+  body:JSON.stringify({sourceSha})}); } catch { return {status:"reconcile-required"}; }
  // Manual redirect responses fail closed; the signed POST is never forwarded.
+ if(r.status>=500)return {status:"reconcile-required"};
  if(!r.ok)throw Error("authorization-wakeup-http-"+r.status);
- const body=await r.json() as {status?:string};
- if(!["dispatched","already-admitted","not-eligible"].includes(body.status||""))throw Error("authorization-wakeup-invalid");
- return {status:body.status!};
+ try {
+  const body=await r.json() as {status?:string};
+  if(!["dispatched","already-admitted","not-eligible"].includes(body?.status||""))return {status:"reconcile-required"};
+  return {status:body.status!};
+ } catch { return {status:"reconcile-required"}; }
 }
