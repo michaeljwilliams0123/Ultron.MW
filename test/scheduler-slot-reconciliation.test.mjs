@@ -152,3 +152,30 @@ test('P0-524 PGlite next-tick sweep recovers a lost terminal acknowledgement wit
  assert.equal((await db.query('SELECT completion_status FROM brain_scheduler_slots WHERE slot_key=$1',[slot])).rows[0].completion_status,'done');
  assert.equal((await reconcileRecentNaturalSlots({db,sweep:true})).completed,0);
 });
+
+test('P0-524 PGlite reconciles distinct-role council-assessment receipts and rejects duplicate-same-role or paid receipts',async t=>{
+ const {db,slot}=await createSlotDb(t);
+ await db.query(`DELETE FROM brain_events WHERE task_id=9302 AND event_type='council-assessment'`);
+ const sourceSha='a'.repeat(40);
+ for(const role of ['verifier','sentinel','planner','skeptic']){
+  await db.query('INSERT INTO brain_events(task_id,event_type,details) VALUES($1,$2,$3::jsonb)',
+   [9302,'council-assessment',JSON.stringify({role,creditCost:0,paidFallback:false,sourceSha})]);
+ }
+ const ok=await reconcileRecentNaturalSlots({db,sweep:true});
+ assert.equal(ok.completed,1);
+ assert.equal((await db.query('SELECT completion_status FROM brain_scheduler_slots WHERE slot_key=$1',[slot])).rows[0].completion_status,'done');
+
+ const dup=await createSlotDb(t);
+ await dup.db.query('INSERT INTO brain_events(task_id,event_type,details) VALUES($1,$2,$3::jsonb)',
+  [9302,'council-assessment',JSON.stringify({role:'verifier',creditCost:0,paidFallback:false,sourceSha})]);
+ assert.equal((await reconcileRecentNaturalSlots({db:dup.db,sweep:true})).completed,0);
+ assert.equal((await dup.db.query('SELECT completion_status FROM brain_scheduler_slots WHERE slot_key=$1',[dup.slot])).rows[0].completion_status,'pending');
+
+ const paid=await createSlotDb(t);
+ await paid.db.query(`DELETE FROM brain_events WHERE task_id=9302 AND event_type='council-assessment'`);
+ await paid.db.query('INSERT INTO brain_events(task_id,event_type,details) VALUES($1,$2,$3::jsonb),($1,$2,$4::jsonb)',
+  [9302,'council-assessment',JSON.stringify({role:'verifier',creditCost:0,paidFallback:false,sourceSha}),
+   JSON.stringify({role:'sentinel',creditCost:5,paidFallback:true,sourceSha})]);
+ assert.equal((await reconcileRecentNaturalSlots({db:paid.db,sweep:true})).completed,0);
+ assert.equal((await paid.db.query('SELECT completion_status FROM brain_scheduler_slots WHERE slot_key=$1',[paid.slot])).rows[0].completion_status,'pending');
+});
