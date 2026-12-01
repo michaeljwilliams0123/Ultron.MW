@@ -56,12 +56,24 @@ const CANDIDATE_SQL=`SELECT s.slot_key,s.classification,
   AND (e.event_type='attempt-limit'
     OR (e.event_type='failed' AND e.details->>'next_status'='blocked')))
     AS terminal_council_failure_receipts,
- (SELECT count(*)::int FROM brain_events e WHERE e.task_id=c.id
+ (SELECT CASE
+   WHEN count(*) = 0 THEN 0
+   WHEN count(*) = count(DISTINCT COALESCE(NULLIF(e.details->>'role',''), '__legacy__'))
+    AND (count(*) = 1 OR bool_and(NULLIF(e.details->>'role','') IS NOT NULL))
+   THEN 1
+   ELSE count(*)::int
+  END FROM brain_events e WHERE e.task_id=c.id
    AND e.event_type='council-assessment') AS council_assessments,
- (SELECT count(*)::int FROM brain_events e WHERE e.task_id=c.id
-   AND e.event_type='council-assessment'
-   AND e.details->>'creditCost'='0' AND e.details->>'paidFallback'='false'
-   AND e.details->>'sourceSha'=h.last_result->>'sha') AS free_council_assessments
+ (SELECT CASE
+   WHEN count(*) = 0 THEN 0
+   WHEN count(*) = count(DISTINCT COALESCE(NULLIF(e.details->>'role',''), '__legacy__'))
+    AND (count(*) = 1 OR bool_and(NULLIF(e.details->>'role','') IS NOT NULL))
+    AND bool_and(e.details->>'creditCost'='0' AND e.details->>'paidFallback'='false'
+     AND e.details->>'sourceSha'=h.last_result->>'sha')
+   THEN 1
+   ELSE 0
+  END FROM brain_events e WHERE e.task_id=c.id
+   AND e.event_type='council-assessment') AS free_council_assessments
  FROM brain_scheduler_slots s
  JOIN brain_tasks h ON h.task_key='hourly-'||translate(left(s.slot_key,13),'-T','')
  JOIN brain_tasks c ON c.task_key='council-hourly-'||translate(left(s.slot_key,13),'-T','')
