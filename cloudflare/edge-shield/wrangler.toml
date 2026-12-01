@@ -25,7 +25,7 @@ queue   = "ultron-edge-events"
 [[queues.consumers]]
 queue             = "ultron-edge-events"
 max_batch_size    = 25
-max_batch_timeout = 5
+max_batch_timeout = 1
 max_retries       = 3
 dead_letter_queue = "ultron-edge-events-dlq"
 
