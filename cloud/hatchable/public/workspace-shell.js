@@ -28,8 +28,30 @@
  const breadcrumb=el('div','u-breadcrumb');breadcrumb.append(el('span','','Workspace'),el('span','','/'),el('strong','',selected[1]));
  const hint=el('a','u-header-help','Owner settings');hint.href='/passkey-owner.html';header.append(toggle,breadcrumb,hint);
  const shade=el('button','u-shade');shade.type='button';shade.setAttribute('aria-label','Close navigation');
- const close=(returnFocus=false)=>{const wasOpen=document.body.classList.contains('u-nav-open');document.body.classList.remove('u-nav-open');toggle.setAttribute('aria-expanded','false');if(returnFocus&&wasOpen)toggle.focus();};
- toggle.addEventListener('click',()=>{const open=document.body.classList.toggle('u-nav-open');toggle.setAttribute('aria-expanded',String(open));if(open)nav.querySelector('a')?.focus();});shade.addEventListener('click',()=>close(true));
+ // On mobile this is a modal drawer, not merely an off-screen sidebar.
+ const mobile=matchMedia('(max-width:800px)');
+ const inerted=new Set();
+ const syncDrawer=()=>{
+  const open=mobile.matches&&document.body.classList.contains('u-nav-open');
+  nav.inert=mobile.matches&&!open;
+  toggle.setAttribute('aria-expanded',String(open));
+  toggle.setAttribute('aria-label',open?'Close navigation':'Open navigation');
+  if(open){
+   nav.setAttribute('role','dialog');nav.setAttribute('aria-modal','true');
+   for(const node of document.body.children){
+    if(node===nav||node===shade||node.inert||['SCRIPT','STYLE','LINK','DIALOG'].includes(node.tagName))continue;
+    node.inert=true;inerted.add(node);
+   }
+  }else{
+   nav.removeAttribute('role');nav.removeAttribute('aria-modal');
+   for(const node of inerted)node.inert=false;
+   inerted.clear();
+  }
+ };
+ const close=(returnFocus=false)=>{const wasOpen=document.body.classList.contains('u-nav-open');document.body.classList.remove('u-nav-open');syncDrawer();if(returnFocus&&wasOpen&&mobile.matches)toggle.focus();};
+ shade.tabIndex=-1;
+ toggle.addEventListener('click',()=>{if(!mobile.matches)return;const open=document.body.classList.toggle('u-nav-open');syncDrawer();if(open)nav.querySelector('a')?.focus();else toggle.focus();});shade.addEventListener('click',()=>close(true));
+ mobile.addEventListener('change',()=>{const focusWasInNav=nav.contains(document.activeElement);close();if(mobile.matches&&focusWasInNav)toggle.focus();});
  document.addEventListener('keydown',e=>{
   if(!document.body.classList.contains('u-nav-open')||!matchMedia('(max-width:800px)').matches)return;
   if(e.key==='Escape'){e.preventDefault();close(true);return;}
@@ -40,10 +62,11 @@
    else if(!e.shiftKey&&(document.activeElement===last||!nav.contains(document.activeElement))){e.preventDefault();first.focus();}
   }
  });
- document.addEventListener('ultron:close-navigation',()=>close());
+ document.addEventListener('ultron:close-navigation',()=>close(nav.contains(document.activeElement)));
  const skip=el('a','u-skip','Skip to content');skip.href='#u-main-content';
- const main=document.querySelector('main')||document.querySelector('.main');if(main){main.id=main.id||'u-main-content';skip.href='#'+main.id;}
+ const main=document.querySelector('main')||document.querySelector('.main');if(main){main.id=main.id||'u-main-content';skip.href='#'+main.id;if(!main.hasAttribute('tabindex'))main.tabIndex=-1;}
  document.body.prepend(skip,nav,header,shade);
+ syncDrawer();
  if(!isCouncil)threadSlot.hidden=true;
  document.querySelectorAll('.shared-nav,.unified-nav,.cloud-return').forEach(x=>x.remove());
  const oldTop=document.querySelector('.topbar');if(oldTop){const pill=document.getElementById('system-pill');oldTop.querySelector('nav')?.remove();oldTop.querySelector('.brand')?.remove();if(pill)header.append(pill);oldTop.hidden=true;}
