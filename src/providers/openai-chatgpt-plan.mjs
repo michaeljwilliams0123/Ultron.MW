@@ -68,7 +68,7 @@ function parseStreamEvent(raw){
  * input as an array, and no API-only fields such as max_output_tokens.
  */
 export async function invokeChatgptPlan({
- credential,model,input,instructions,fetchImpl=fetch,now=Date.now(),reasoningEffort=null,includeReceipt=false,planOnlyConfirmation=null
+ credential,model,input,instructions,fetchImpl=fetch,clock=Date.now,now=clock(),reasoningEffort=null,includeReceipt=false,planOnlyConfirmation=null
 }={}){
  const token=requireCredential(credential,now);
  if(!MODEL.test(model||'')||
@@ -80,6 +80,11 @@ export async function invokeChatgptPlan({
  if(reasoningEffort==="high")assertOwnerConfirmedPlanOnly(credential,planOnlyConfirmation,{now});
  const models=await listChatgptPlanModels({credential,fetchImpl,now});
  if(!models.some(m=>m.slug===model))throw Error('chatgpt-plan-model-not-available');
+ if(reasoningEffort==='high'){
+  const dispatchNow=clock();
+  assertOwnerConfirmedPlanOnly(credential,planOnlyConfirmation,{now:dispatchNow});
+  requireCredential(credential,dispatchNow);
+ }
  const response=await fetchImpl(ROOT+'/responses',{
   method:'POST',
   headers:{authorization:'Bearer '+token,'content-type':'application/json',

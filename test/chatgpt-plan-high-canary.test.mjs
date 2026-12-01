@@ -4,7 +4,7 @@ import {invokeChatgptPlan} from '../src/providers/openai-chatgpt-plan.mjs';
 const now=Date.parse('2026-11-30T19:00:00Z'),model='gpt-6.2-sol';
 const credential={kind:'chatgpt-plan-oauth',issuer:'https://auth.openai.com',subject:'synthetic',ext_agent_host_id:'host-synthetic',client_id:'oaiapp_test',access_token:'synthetic-not-a-live-access-token',scope:'resource.invoke chatgpt.tokens.use.direct',saved_at:'2026-11-30T18:59:00Z',expires_in:3600};
 const confirmation={kind:'owner-confirmed-plan-only-settings',clientId:credential.client_id,hostId:credential.ext_agent_host_id,subject:credential.subject,appLimitPercent:50,appCreditsEnabled:false,confirmedAt:new Date(now).toISOString()};
-const args={credential,model,now,planOnlyConfirmation:confirmation,input:'Synthetic integer test',instructions:'Return a concise test.',reasoningEffort:'high',includeReceipt:true};
+const args={credential,model,now,clock:()=>now,planOnlyConfirmation:confirmation,input:'Synthetic integer test',instructions:'Return a concise test.',reasoningEffort:'high',includeReceipt:true};
 function transport(terminal,{reject=false,extra=[],tail=''}={}){
  let posts=0;
  return {posts:()=>posts,fetchImpl:async(url,req)=>{
@@ -90,4 +90,17 @@ test('High CLI checks stored acknowledgment before any OAuth refresh',()=>{
   const allowed=run();assert.equal(allowed.status,1,allowed.stderr);
   assert.equal(existsSync(marker),true,'valid acknowledgment permits the mocked refresh');
  }finally{rmSync(home,{recursive:true,force:true});}
+});
+
+test('High acknowledgment expiring during catalog lookup denies inference dispatch',async()=>{
+ let clock=now,catalogs=0,posts=0;
+ const nearExpiry={...confirmation,confirmedAt:new Date(now-24*3600000+1).toISOString()};
+ const t=transport({id:'resp_synthetic_expiry',model,reasoning:{effort:'high'}});
+ await assert.rejects(()=>invokeChatgptPlan({...args,clock:()=>clock,planOnlyConfirmation:nearExpiry,fetchImpl:async(url,req)=>{
+  if(url.endsWith('/models')){
+   catalogs++;return {ok:true,json:async()=>{clock+=2;return {models:[{slug:model,visibility:'list',display_name:'Sol'}]}}};
+  }
+  posts++;return t.fetchImpl(url,req);
+ }}),/plan-only-settings-not-confirmed/);
+ assert.equal(catalogs,1);assert.equal(posts,0);
 });
