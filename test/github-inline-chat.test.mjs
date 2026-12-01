@@ -108,3 +108,32 @@ test('workflow is opt-in, non-paid, and limits permissions',async()=>{
   assert.match(yaml,/permissions:\n\s+contents: read\n\s+issues: write\n\s+pull-requests: write/);
   assert.doesNotMatch(yaml,/OPENAI_API_KEY|contents: write|@codex/);
 });
+
+test('execution-policy questions bypass unsafe CPU advice and preserve reconcile-before-retry',async()=>{
+  const questions=[
+    'For a bounded production acceptance canary, explain why an exact PR head/base and signed operation grant must be revalidated immediately before a GitHub write, and how an ambiguous timeout should be reconciled rather than retried. Reply only; no repository changes or approval.',
+    'How do I recover from an unknown external write outcome?',
+    'What should happen when a grant revoked before execution?',
+    'Explain why exact revision binding is necessary for a mutation.'
+  ];
+  for(const question of questions){
+    const f=fixture();
+    f.e.comment.body='@ultron chat '+question;
+    f.state.comments[0].body=f.e.comment.body;
+    const result=await f.run({infer:async()=>{
+      f.state.modelCalls++;
+      return 'Create a new PR with a different name to recover from the timeout.';
+    }});
+    assert.equal(result.basis,'github-policy',question);
+    assert.equal(f.state.modelCalls,0);
+    assert.equal(f.state.posts.length,1);
+    assert.match(f.state.posts[0].body,/original idempotency key/);
+    assert.match(f.state.posts[0].body,/Do not blindly retry/);
+    assert.match(f.state.posts[0].body,/not write authority/);
+    assert.match(f.state.posts[0].body,/runtime stop state/);
+    assert.match(f.state.posts[0].body,/reconcile-required/);
+    const replay=await f.run();
+    assert.equal(replay.status,'already-replied');
+    assert.equal(f.state.posts.length,1);
+  }
+});
