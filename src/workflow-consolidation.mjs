@@ -52,7 +52,7 @@ export const LEGACY_WORKFLOWS=Object.freeze([
   wf('reef-runtime-probe.yml','ops-audit','absorbed',['reef-runtime-probe'],
     {note:'Moved to ops-audit, not ci, so a probe failure never turns Verify red.'}),
   wf('owner-comment-router.yml','comment-router','lane',
-    ['issue-implementation','council-command'],{pinnedBy:[
+    ['issue-implementation','council-command','handoff-wake'],{pinnedBy:[
     pin(HATCH+'council-oidc.js','/.github/workflows/owner-comment-router.yml@refs/heads/main','Hatchable OIDC room-router trust pin'),
   ],note:'Its cloud-feedback reusable call was replaced by the inline `cloud` job (from cloud-objective.yml).'}),
   wf('codex-trigger-audit.yml','comment-router','absorbed',['codex-trigger-audit']),
