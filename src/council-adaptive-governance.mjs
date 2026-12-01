@@ -57,7 +57,6 @@ export function routineStandingEligible({policy,reviewEvidence,fileEvidence,file
 
 const validEvidenceRefs=a=>Array.isArray(a)&&a.length>0&&a.every(x=>typeof x==='string'&&x.length>0);
 const empty=a=>Array.isArray(a)&&a.length===0;
-const nonMaterialFinding=f=>Boolean(f&&typeof f==='object'&&f.material===false&&(f.severity==='info'||f.severity==='advisory')&&f.kind!=='taint-flow');
 const advisory=v=>v==='advisory'||v==='abstain';
 const outage=m=>m?.modelInvoked===false&&empty(m.disagreements)&&
  ((m.source==='deterministic-fallback'&&['no-credentials','free-tier-exhausted-or-failed'].includes(m.fallbackReason))||m.source==='unavailable');
@@ -91,7 +90,7 @@ export function evaluateAdaptiveShadow({pr,files,filesComplete,report,receipt,ci
  if(taint.candidateFiles!==expected.length||taint.scannedFiles!==expected.length||actual.length!==expected.length||
   expected.some((p,i)=>p!==actual[i]))
   return result('held','source-screening-coverage-incomplete');
- if(taint.reports.some(r=>r.status!=='no-known-flow'||r.unknownCount!==0||!Array.isArray(r.findings)||r.findings.some(f=>!nonMaterialFinding(f))))
+ if(taint.reports.some(r=>r.status!=='no-known-flow'||r.unknownCount!==0||!empty(r.findings)))
   return result('held','material-or-unclassified-source-finding');
  const members=new Map(),published=new Map();
  for(const m of report.memberAssessments){
