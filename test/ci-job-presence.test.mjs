@@ -169,3 +169,19 @@ test('Skeptic L5: green requires success for every expected job, unique names, a
     jobs:page(undef)}).state,'invalid');
   assert.equal(classifyVerifyRun({run:run({conclusion:'success'}),pullRequest:pr,jobs:page(ok)}).state,'green');
 });
+
+test('parallel graph requires every observed prerequisite and preserves legacy runs',()=>{
+ const baseline=[job('test'),job('fixed-comparison'),job('attested-receipt')];
+ const stages=['regression-a','regression-b','integration'];
+ const classify=list=>classifyVerifyRun({run:run({conclusion:'success'}),pullRequest:pr,jobs:page(list)});
+ assert.equal(classify(baseline).state,'green');
+ assert.equal(classify([...baseline,...stages.map(n=>job(n))]).state,'green');
+ for(const stage of stages){
+  const partial=[...baseline,...stages.filter(n=>n!==stage).map(n=>job(n))];
+  assert.equal(classify(partial).state,'unknown-missing',stage);
+  assert.ok(classify(partial).missing.includes(stage));
+  for(const conclusion of ['failure','skipped','cancelled','neutral']){
+   assert.notEqual(classify([...partial,job(stage,conclusion)]).state,'green',stage+' '+conclusion);
+  }
+ }
+});
