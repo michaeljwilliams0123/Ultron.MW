@@ -60,3 +60,34 @@ test('malformed supplied token counts cannot certify High, while absent usage st
  }
  const t=transport(terminal);const r=await invokeChatgptPlan({...args,fetchImpl:t.fetchImpl});assert.equal(r.receipt.highVerified,true);
 });
+
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+
+test('High CLI checks stored acknowledgment before any OAuth refresh',()=>{
+ const home=mkdtempSync(join(tmpdir(),'ultron-high-cli-'));
+ try{
+  const dir=join(home,'.ultron','chatgpt-plan');mkdirSync(dir,{recursive:true});
+  const stored={...credential,ext_agent_host_id:'urn:uuid:3c5e7c3a-29ce-4cbd-bc0c-1b904962b14d',refresh_token:'synthetic-refresh-not-live',saved_at:'2020-01-01T00:00:00Z'};
+  const session=join(dir,'selected-session.json'),policy=join(dir,'owner-plan-only-confirmation.json'),marker=join(home,'network-attempt');
+  const original=JSON.stringify(stored);writeFileSync(session,original);
+  const preload=join(home,'mock-network.mjs');
+  writeFileSync(preload,"import {homedir} from 'node:os'; import {writeFileSync} from 'node:fs'; if(homedir()!==process.env.TEST_HOME) throw Error('fixture-home-mismatch'); globalThis.fetch=async()=>{writeFileSync(process.env.TEST_MARKER,'attempted');throw Error('synthetic-network-blocked')};");
+  const cli=fileURLToPath(new URL('../scripts/chatgpt-plan-council.mjs',import.meta.url));
+  const run=()=>spawnSync(process.execPath,['--import',pathToFileURL(preload).href,cli,'canary-high',model],{encoding:'utf8',timeout:20000,env:{...process.env,HOME:home,USERPROFILE:home,TEST_HOME:home,TEST_MARKER:marker}});
+  const valid={...confirmation,hostId:stored.ext_agent_host_id,confirmedAt:new Date().toISOString()};
+  for(const ack of [null,{...valid,confirmedAt:'2020-01-01T00:00:00Z'},{...valid,subject:'different-owner'}]){
+   if(ack)writeFileSync(policy,JSON.stringify(ack));else rmSync(policy,{force:true});
+   const r=run();assert.equal(r.status,1,r.stderr);
+   assert.match(r.stderr,/chatgpt-plan-only-settings-not-confirmed/);
+   assert.equal(existsSync(marker),false);assert.equal(readFileSync(session,'utf8'),original);
+   assert.equal(existsSync(join(dir,'refresh.lock')),false);
+  }
+  writeFileSync(policy,JSON.stringify(valid));
+  const allowed=run();assert.equal(allowed.status,1,allowed.stderr);
+  assert.equal(existsSync(marker),true,'valid acknowledgment permits the mocked refresh');
+ }finally{rmSync(home,{recursive:true,force:true});}
+});

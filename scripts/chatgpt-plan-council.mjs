@@ -78,9 +78,10 @@ async function loadSession(){
   return null;
  return s;
 }
-async function updateSession({allowRefresh=true}={}){
+async function updateSession({allowRefresh=true,requirePlanOnly=false}={}){
  const s=await loadSession();
  if(!s)throw Error('chatgpt-plan-not-connected');
+ if(requirePlanOnly)assertOwnerConfirmedPlanOnly(s,await readJson(PLAN_ONLY_POLICY_FILE));
  const expiry=Date.parse(s.saved_at)+s.expires_in*1000;
  if(Number.isFinite(expiry)&&expiry>Date.now()+120000)return s;
  if(!allowRefresh)throw Error('chatgpt-plan-refresh-needed');
@@ -94,6 +95,9 @@ async function updateSession({allowRefresh=true}={}){
  }
  try{
   const fresh=await loadSession();
+  if(!fresh)throw Error('chatgpt-plan-not-connected');
+  // Recheck the current account and acknowledgment under the refresh lock.
+  if(requirePlanOnly)assertOwnerConfirmedPlanOnly(fresh,await readJson(PLAN_ONLY_POLICY_FILE));
   const currentExpiry=Date.parse(fresh.saved_at)+fresh.expires_in*1000;
   if(currentExpiry>Date.now()+120000)return fresh;
   const next=await refreshChatgptSession(fresh);
@@ -231,7 +235,7 @@ async function main(){
  }else if(cmd==='confirm-plan-only')await confirmPlanOnly();
  else if(cmd==='canary-high'){
   const model=process.argv[3];if(!model)throw Error('model-selection-required: run models first');
-  const credential=await updateSession();
+  const credential=await updateSession({requirePlanOnly:true});
   const planOnlyConfirmation=await readJson(PLAN_ONLY_POLICY_FILE);
   assertOwnerConfirmedPlanOnly(credential,planOnlyConfirmation);
   const result=await invokeChatgptPlan({credential,model,reasoningEffort:'high',includeReceipt:true,planOnlyConfirmation,input:'Synthetic public integer addition fixture. Give one counterexample to a faulty addition function.',instructions:'Answer briefly. This is an advisory test, not release authority.'});
