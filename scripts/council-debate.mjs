@@ -205,7 +205,16 @@ actions.push('Promote durable outcomes into docs/council_precedents.md via a rev
 const inferenceAllowed=!isPr||(reviewEvidence?.verified===true&&reviewEvidence.sourceSha===sourceSha&&reviewEvidence.prNumber===itemNumber&&fileEvidence?.complete===true&&fileEvidence.baseSha===reviewEvidence.baseSha);
 const reasoning = await runReasoningRound({
   input: buildCouncilReasoningInput({title,body,sourceSha,prNumber:itemNumber,reviewEvidence,prContext,taintEvidence}),
-  inferenceAllowed
+  inferenceAllowed,
+  order: ['google', 'groq', 'cloudflare-workers-ai'],
+  policyContext: isPr ? {
+    sourceSha,
+    expectedSourceSha: sourceSha,
+    prNumber: itemNumber,
+    grantVerified: false,
+    runtimePaused: process.env.ULTRON_RUNTIME_PAUSED === '1',
+    ambiguousTimeout: false
+  } : null
 });
 const assessmentView=buildCouncilAssessmentView({sourceSha,prNumber:itemNumber,isPr,reviewEvidence,fileEvidence,taintEvidence,input:buildCouncilReasoningInput({title,body,sourceSha,prNumber:itemNumber,reviewEvidence,prContext,taintEvidence}),reasoning,securitySensitive:flags.security});
 // A shared-root signature proves record integrity, not independent GitHub
@@ -234,7 +243,7 @@ writeFileSync('council-role-attestations.json',JSON.stringify({
 const modelRoleCount=Object.keys(reasoning.results).length;
 const codeEvidence=prContext?formatCouncilPrContext(prContext):
   'Exact-head diff was not fetched/verified. No file-specific conclusions can be claimed.';
-const asLine=value=>String(value||'').replace(/\\s+/g,' ').slice(0,450);
+const asLine=value=>String(value||'').replace(/\s+/g,' ').slice(0,450);
 const reasoningSection='\n### Specialized model review (advisory; not authenticated GitHub reviewers)\n'+
  Object.entries(reasoning.results).map(([role,v])=>{
   const basis=v.source==='model'?v.provider+'/'+v.modelId:
@@ -357,7 +366,8 @@ writeFileSync('council-receipt.json', JSON.stringify({
   actions,
   dialogue,
   publication,
-  // Preserve real provider provenance and dissent for trusted release evaluation.
+  advisoryOnly:true,
+  executableAuthorization:false,
   modelReview:reasoning,
   assessmentView,
   roleSigning:{signedRoles:roleAttestations.length,independentGithubReview:false},
