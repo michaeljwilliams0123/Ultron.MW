@@ -52,8 +52,8 @@ test('real Verify entrypoint covers every fixture exactly once across two shards
   function invoke(args,expectSuccess=true){
    rmSync(join(root,'observed'),{recursive:true,force:true});
    mkdirSync(join(root,'observed'));
-   const env={...process.env,VERIFY_SHARD_INDEX:'1',VERIFY_SHARD_TOTAL:'2'};
-   delete env.NODE_TEST_CONTEXT;
+   // The fixture needs only synthetic shard settings; never inherit host secrets.
+   const env={VERIFY_SHARD_INDEX:'1',VERIFY_SHARD_TOTAL:'2'};
    const result=spawnSync(process.execPath,['scripts/verify.mjs',...args],{
     cwd:root,encoding:'utf8',timeout:30000,
     env
