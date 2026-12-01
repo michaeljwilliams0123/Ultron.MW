@@ -124,3 +124,38 @@ test('total outage exception excludes two missing models and missing credentials
   assert.equal(evaluateAdaptiveShadow(f).decision,'held');
  }
 });
+
+test('real AST scanner callback unknowns and unconditional sinks both fail closed as material-or-unclassified-source-finding',async()=>{
+ const {scanCouncilChangedFiles}=await import('../src/council-taint-evidence.mjs');
+ const f=facts('src/format-number.mjs',7);
+ f.taint=scanCouncilChangedFiles({
+  sourceSha:H,
+  prNumber:P,
+  sources:[{
+   filename:'src/format-number.mjs',
+   source:'export const ok = [1, 2].filter(x => x > 1);\n'
+  }]
+ });
+ assert.equal(f.taint.reports[0].status,'unknown');
+ assert.ok(f.taint.reports[0].unknownCount>=1);
+ assert.ok(f.taint.reports[0].unknownKinds.includes('callback-analysis-incomplete'));
+ const heldUnknown=evaluateAdaptiveShadow(f);
+ assert.equal(heldUnknown.decision,'held');
+ assert.equal(heldUnknown.reason,'material-or-unclassified-source-finding');
+
+ const sinkScan=scanCouncilChangedFiles({
+  sourceSha:H,
+  prNumber:P,
+  sources:[{
+   filename:'src/format-number.mjs',
+   source:'export function run(cmd){ return eval(cmd); }\n'
+  }]
+ });
+ assert.equal(sinkScan.reports[0].status,'findings');
+ assert.ok(sinkScan.reports[0].findings.length>=1);
+ const sinkFacts=facts('src/format-number.mjs',7);
+ sinkFacts.taint=sinkScan;
+ const heldSink=evaluateAdaptiveShadow(sinkFacts);
+ assert.equal(heldSink.decision,'held');
+ assert.equal(heldSink.reason,'material-or-unclassified-source-finding');
+});
