@@ -106,8 +106,8 @@ for(const operation of operations){
  test('Repair '+operation+' / cloned admission denied',()=>assert.throws(()=>assertRepairStep({...admit()},step(operation),gate(operation)),/Repair step/));
 }
 
-const slot=()=>({slot_key:'2026-11-18T03:00Z',classification:'scheduled',repo_status:'done',council_status:'done',repo_source:'github-api',repo_repository:REPO,repo_admissions:1,council_admissions:1,authentic_repo_admissions:1,authentic_council_admissions:1,observed_repo_receipts:1,observed_council_receipts:1,council_assessments:1,free_council_assessments:1});
-const countFields=['repo_admissions','council_admissions','authentic_repo_admissions','authentic_council_admissions','observed_repo_receipts','observed_council_receipts','council_assessments','free_council_assessments'];
+const slot=()=>({slot_key:'2026-11-18T03:00Z',classification:'scheduled',repo_status:'done',council_status:'done',repo_source:'github-api',repo_repository:REPO,repo_admissions:1,council_admissions:1,authentic_repo_admissions:1,authentic_council_admissions:1,observed_repo_receipts:1,observed_council_receipts:1,council_assessments:1,free_council_assessments:1,distinct_council_roles:1,verifier_assessments:1});
+const countFields=['repo_admissions','council_admissions','authentic_repo_admissions','authentic_council_admissions','observed_repo_receipts','observed_council_receipts','council_assessments','free_council_assessments','distinct_council_roles','verifier_assessments'];
 for(const field of countFields){
  for(const value of [0,2,-1,1.5,null,undefined,'invalid'])test('Scheduler missing/duplicate evidence '+field+' / '+String(value),()=>assert.equal(classifyTerminalSlotEvidence({...slot(),[field]:value}),null));
  test('Scheduler accepts PostgreSQL numeric string '+field,()=>assert.equal(classifyTerminalSlotEvidence({...slot(),[field]:'1'}),'done'));
