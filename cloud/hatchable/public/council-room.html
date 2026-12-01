@@ -51,7 +51,7 @@
   <p id="sign-in-copy">The Council Room is owner-only. Sign in with Hatchable and you will come straight back here. Companion answers first, in plain language.</p>
   <a id="sign-in-button" class="sign-in-button" href="#" rel="noopener">Sign in with Hatchable</a>
  </section>
- <ol id="message-list" class="messages" aria-label="Council conversation"></ol>
+ <ol id="message-list" class="messages" aria-label="Council conversation" role="log" aria-live="polite" aria-relevant="additions"></ol>
  <button id="load-more" class="load-more" type="button" hidden>Load earlier messages</button>
  <details class="u-issue-details"><summary>Issue planning & repository work</summary> <section id="issue-card" class="issue-card" aria-labelledby="issue-title">
   <div class="routine-head"><p class="overline" id="issue-title">OPEN ISSUES</p><span>read-only</span></div>
@@ -141,7 +141,7 @@
   </dl>
  </section>
  <section class="routine-card">
-  <div class="routine-head"><p class="overline">ROUTINES</p><span>live</span></div>
+  <div class="routine-head"><p class="overline">ROUTINES</p><span>Configured</span></div>
   <h3>Council evidence loop</h3>
   <p>Message → durable task → seven roles → repository readback → room receipt.</p>
   <div class="routine-meta"><span>On message</span><span>$0 paid spend</span></div>
