@@ -21,7 +21,7 @@ This is **not** ChatGPT login sharing, Gemini login sharing, an automatic conver
 5. Confirm authenticated `tools/list` separately in ChatGPT and Gemini. Inspect every tool, in particular `ultron_control` and other admin/write tools; an OAuth session is *not* an owner-signed grant or cloud execution lease. No write or protected production exercise during this connection test.
 6. Verify refresh-token availability for persistent linking if the authorization server supports it. Do not assume `offline_access` is available merely because the host requests it.
 
-A pure offline compatibility assessment is implemented in `src/integrations/dual-client-mcp-oauth-readiness.mjs`. Its `READY_FOR_INTERACTIVE_OAUTH` result means **only** all supplied compatibility evidence passed; `connected` is always false until independently observed client OAuth completions. It is not a production receipt or platform-auth proof.
+A pure offline compatibility assessment is implemented in `src/integrations/dual-client-mcp-oauth-readiness.mjs`. Its `READY_FOR_INTERACTIVE_OAUTH` result means that discovery and registration prerequisites allow the consent flows to start. Supply independent OAuth observations, the protocol returned by Gemini initialization, and separate authenticated tool-discovery observations for acceptance review. The evaluator never emits a production receipt.
 
 ## Owner's two independent connection flows
 

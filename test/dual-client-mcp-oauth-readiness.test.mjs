@@ -16,9 +16,12 @@ const authServer = {
   token_endpoint: issuer + '/token',
   registration_endpoint: issuer + '/register',
   response_types_supported: ['code'],
+  grant_types_supported: ['authorization_code', 'refresh_token'],
   code_challenge_methods_supported: ['S256'],
 };
-const base = { protectedResource, authServer, protocolVersions: ['2025-11-25'], toolDiscoveryVerified: true };
+const oauth = {chatgpt:true, gemini:true};
+const discovery = {chatgpt:true, gemini:true};
+const base = { protectedResource, authServer, geminiNegotiatedProtocol: '2025-11-25', toolDiscoveryVerified: discovery };
 
 test('connection targets share the same project resource but independent OAuth client flows', () => {
   const targets = getDualClientConnectionTargets();
@@ -53,8 +56,8 @@ test('OAuth discovery must prove PKCE S256, authorization code and issuer metada
 
 test('missing issuer discovery and unknown protocol cannot be marked ready', () => {
   assert.equal(assessDualClientMcp({...base, authServer: undefined}).state, 'NEED_OAUTH_METADATA');
-  assert.equal(assessDualClientMcp({...base, protocolVersions: undefined}).state, 'NEED_GEMINI_PROTOCOL_PROOF');
-  assert.equal(assessDualClientMcp({...base, protocolVersions: ['2025-03-26']}).state, 'HOLD_GEMINI_PROTOCOL');
+  assert.equal(assessDualClientMcp({...base, geminiNegotiatedProtocol: undefined, clientOAuthVerified: oauth}).state, 'NEED_GEMINI_PROTOCOL_PROOF');
+  assert.equal(assessDualClientMcp({...base, geminiNegotiatedProtocol: '2025-03-26', clientOAuthVerified: oauth}).state, 'HOLD_GEMINI_PROTOCOL');
 });
 
 test('missing DCR requires pre-registered Gemini OAuth client, not inferred support', () => {
@@ -81,7 +84,7 @@ test('rejects OAuth endpoints redirected to a different origin', () => {
 
 test('OAuth connection occurs before post-consent tool discovery and acceptance review', () => {
   assert.equal(assessDualClientMcp({...base, clientOAuthVerified:{chatgpt:true,gemini:false}}).state,'READY_FOR_INTERACTIVE_OAUTH');
-  const observed = assessDualClientMcp({...base, clientOAuthVerified:{chatgpt:true,gemini:true}, toolDiscoveryVerified:true});
+  const observed = assessDualClientMcp({...base, clientOAuthVerified:{chatgpt:true,gemini:true}, toolDiscoveryVerified:discovery});
   assert.equal(observed.state,'READY_FOR_ACCEPTANCE_REVIEW');
   assert.equal(observed.connected,false);
 });
@@ -95,4 +98,27 @@ test('Gemini explicitly pre-registered OAuth client can replace unsupported DCR'
   });
   assert.equal(result.state,'READY_FOR_ACCEPTANCE_REVIEW');
   assert.equal(result.connected,false);
+});
+
+
+test('interactive OAuth can start before authenticated Gemini initialization', () => {
+  const result = assessDualClientMcp({protectedResource, authServer});
+  assert.equal(result.state, 'READY_FOR_INTERACTIVE_OAUTH');
+});
+
+test('authenticated discovery requires separate observations for both clients', () => {
+  for (const observation of [true, {chatgpt:true}, {gemini:true}]) {
+    const result = assessDualClientMcp({...base, clientOAuthVerified:oauth, toolDiscoveryVerified:observation});
+    assert.equal(result.state, 'NEED_AUTHENTICATED_TOOL_DISCOVERY');
+  }
+});
+
+test('rejects an HTTPS registration endpoint outside the project issuer', () => {
+  const modified = {...authServer, registration_endpoint: 'https://other.example/register'};
+  assert.equal(assessDualClientMcp({...base, authServer:modified}).state, 'HOLD_AUTHORIZATION_SERVER');
+});
+
+test('rejects metadata that advertises code responses but omits the code grant', () => {
+  const modified = {...authServer, grant_types_supported:['refresh_token']};
+  assert.equal(assessDualClientMcp({...base, authServer:modified}).state, 'HOLD_AUTHORIZATION_SERVER');
 });
