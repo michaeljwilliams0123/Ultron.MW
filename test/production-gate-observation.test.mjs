@@ -53,3 +53,15 @@ test('historical receipt is not live drift evidence without matching live deploy
  x.liveTarget='hatchable-v184';
  assert.equal(row(analyzeProductionObservation(x),'deployment-parity').disposition,'unknown');
 });
+test('conflicting current deployment target cannot establish parity',()=>{
+ const x=input();x.release.deployment.target='hatchable-v184';x.liveTarget='hatchable-v183';
+ assert.equal(row(analyzeProductionObservation(x),'deployment-parity').disposition,'unknown');
+});
+test('scheduler evidence must match the closed slot at observation time',()=>{
+ const x=input();
+ x.scheduler.last24h.windowEndSlot=x.scheduler.last7d.windowEndSlot='2026-12-01T23:00Z';
+ assert.equal(row(analyzeProductionObservation(x),'scheduler').disposition,'unknown');
+ const y=input();
+ y.scheduler.last24h.windowEndSlot=y.scheduler.last7d.windowEndSlot='2026-12-02T01:00Z';
+ assert.equal(row(analyzeProductionObservation(y),'scheduler').disposition,'unknown');
+});

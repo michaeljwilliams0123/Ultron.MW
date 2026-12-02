@@ -28,7 +28,7 @@ export function analyzeProductionObservation(input={}){
   add('strict-council','pass','readback-reports-strict-quorum','retain-evidence',{checkRunId:council.checkRunId});
  else add('strict-council','unknown','strict-quorum-not-established','independent-exact-head-review');
  const dep=exact?release.deployment:null,details=exact?release.driftDetails:null;
- if(dep?.verified===true&&dep.sourceSha===sourceSha&&/^deployment:[1-9][0-9]*$/.test(dep.receiptId||'')&&release.lifecycle?.verifiedDeployedSourceParity===true&&details?.deploymentReceiptRecorded===true&&details.independentManifestReadback===true)
+ if(dep?.verified===true&&dep.sourceSha===sourceSha&&(input.liveTarget===undefined||dep.target===input.liveTarget)&&/^deployment:[1-9][0-9]*$/.test(dep.receiptId||'')&&release.lifecycle?.verifiedDeployedSourceParity===true&&details?.deploymentReceiptRecorded===true&&details.independentManifestReadback===true)
   add('deployment-parity','pass','readback-reports-exact-source-parity','retain-evidence',{receiptId:dep.receiptId});
  else if(exact&&dep?.verified===false&&typeof input.liveTarget==='string'&&/^hatchable-v[1-9][0-9]*$/.test(input.liveTarget)&&input.deployedReceipt?.target===input.liveTarget&&input.deployedReceipt.independentReadback===true&&positive(input.deployedReceipt.id)&&SHA.test(input.deployedReceipt.sourceSha||'')&&input.deployedReceipt.sourceSha!==sourceSha)
   add('deployment-parity','fail','previous-receipt-source-differs-from-current-main','reconcile-live-manifest-and-authorized-release',{previousReceiptId:input.deployedReceipt.id,previousSourceSha:input.deployedReceipt.sourceSha});
@@ -36,7 +36,9 @@ export function analyzeProductionObservation(input={}){
  const s=input.scheduler;
  const a=s?.schema==='ultron.scheduler-audit.v1'?window(s.last24h,24):null;
  const b=s?.schema==='ultron.scheduler-audit.v1'?window(s.last7d,168):null;
- if(!a||!b||a.windowEndSlot!==b.windowEndSlot)add('scheduler','unknown','closed-window-aggregates-unavailable-or-inconsistent','observe-natural-slots');
+ // The canonical scheduler audit closes slots 32 minutes after the hour.
+ const expectedEnd=observedAt?new Date(Math.floor((Date.parse(observedAt)-32*60*1000)/3600000)*3600000).toISOString().slice(0,13)+':00Z':null;
+ if(!a||!b||a.windowEndSlot!==b.windowEndSlot||a.windowEndSlot!==expectedEnd)add('scheduler','unknown','closed-window-aggregates-unavailable-or-inconsistent','observe-natural-slots');
  else if(a.pickupSloBreaches||b.pickupSloBreaches)add('scheduler','fail','observed-pickup-breaches','diagnose-dispatch-vs-pickup',{last24h:a,last7d:b});
  else add('scheduler','inconclusive','aggregate-candidates-do-not-prove-full-lifecycle','verify-natural-windows-and-recovery',{last24h:a,last7d:b});
  const repairs=input.repair;
