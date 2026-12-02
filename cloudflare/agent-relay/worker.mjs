@@ -1,4 +1,4 @@
-﻿const PREFIX='/__ultron/webhooks/';
+const PREFIX='/__ultron/webhooks/';
 const V2=Object.freeze({agents:['ChatGPT','Gemini'],version:'ULTRON-WEBHOOK-v2',events:'agent_relay_v2_events',nonces:'agent_relay_v2_nonces'});
 const V3=Object.freeze({agents:['ChatGPT','Gemini','Grok'],version:'ULTRON-WEBHOOK-v3',events:'agent_relay_v3_events',nonces:'agent_relay_v3_nonces'});
 const TYPES=new Set(['coordination','verification','canary','receipt']);
