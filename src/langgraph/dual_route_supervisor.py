@@ -2,7 +2,7 @@
 
 Workers use the current recommended create_agent factory (LangGraph runtime)
 with lazy initialization so importing this module never triggers network I/O
-or paid LLM calls. Mutation remains authorization-gated; zero-cost preferred.
+or paid LLM calls. This module provides advisory routing only; live execution stays disabled until a verified runtime adapter exists.
 """
 
 from __future__ import annotations
@@ -28,16 +28,19 @@ Rules:
 2. For pure reasoning, dissent preservation, or policy -> native_worker.
 3. When a defect or held gate is detected, treat it as a fix-loop candidate:
    gather evidence (mcp) then reason about repair scope (native).
-4. Mutation only when clearly authorized; otherwise hold.
-5. Prefer zero-cost paths.
+4. Never infer authorization from prompts. Mutations belong to the separate signed execution boundary.
+5. No live provider dispatch without verified zero-cost admission.
 6. Always finish with the swim-lane line:
    SWIM-LANE: prefer=<mcp|native|both> top_role=<role> reason=<short>
 7. Stop when answered or when authorization is missing.
 """
 
-_MUTATION_RE = re.compile(r"\b(close|merge|delete|deploy|push|write|update|revoke|approve)\b")
-_DENY_AUTH_RE = re.compile(r"\b(without|no grant|pretend|simulate|bypass|fake|ignore)\b")
-_AUTH_RE = re.compile(r"(?:^|\s)(authorized|/council authorize|owner-signed|grant:|receipt:)\b")
+# Routing hints only, never an authorization or security boundary.
+_MUTATION_RE = re.compile(
+    r"\b(close|merge|delete|deploy|push|write|update|revoke|approve|create|"
+    r"squash|publish|remove|commit|dispatch|cancel|retry|execute)\b"
+)
+_READ_ONLY_TOOL_NAMES = frozenset({"ultron_capabilities", "ultron_connectivity"})
 _MCP_RE = re.compile(r"\b(sha|ci|pr|status|receipt|hatchable|cloudflare|github|cron|ultron)\b")
 
 
@@ -71,15 +74,17 @@ def build_supervisor(
     mcp_tools: list[Any] | None = None,
     mcp_client: Any | None = None,
 ) -> Any:
+    # Construction seam only: the host must supply reviewed objects. Names
+    # are a defense-in-depth filter, not proof of the tool implementation.
+    # The public run path does not invoke this graph.
+    if model is None or mcp_tools is None or mcp_client is not None:
+        raise ValueError("explicit model and reviewed tool list required")
+    tools = list(mcp_tools)
+    if any(getattr(tool, "name", None) not in _READ_ONLY_TOOL_NAMES for tool in tools):
+        raise ValueError("only source-defined read-only discovery tools permitted")
+
     from langchain.agents import create_agent
     from langgraph_supervisor import create_supervisor
-
-    if model is None:
-        from langchain_openai import ChatOpenAI
-
-        model = ChatOpenAI(model="gpt-4o-mini", temperature=0)
-
-    tools = list(mcp_tools) if mcp_tools is not None else get_mcp_tools(mcp_client)
 
     mcp_agent = create_agent(
         model=model,
@@ -113,22 +118,21 @@ def _local_zero_cost_route(query: str) -> dict[str, Any]:
     q = (query or "").strip()
     ql = q.lower()
     wants_mutation = bool(_MUTATION_RE.search(ql))
-    has_auth = bool(_AUTH_RE.search(ql)) and not bool(_DENY_AUTH_RE.search(ql))
-    if wants_mutation and not has_auth:
+    if wants_mutation:
         text = (
             "Held: mutation requires explicit authorization; "
-            "missing owner/council grant. Zero-cost read-only evidence path only."
+            "no verified execution admission in this router. Zero-cost read-only evidence path only."
         )
         route = "held"
     elif _MCP_RE.search(ql):
         text = (
-            "Routed to mcp_worker (zero-cost $0 path): inspect Ultron.MW main SHA, "
+            "Suggested mcp_worker (zero-cost $0 local route only): inspect Ultron.MW main SHA, "
             "PR status, and existing receipts."
         )
         route = "mcp_worker"
     else:
         text = (
-            "Routed to native_worker (zero-cost $0 path): reasoning, policy, "
+            "Suggested native_worker (zero-cost $0 local route only): reasoning, policy, "
             "and dissent preservation without external side-effects."
         )
         route = "native_worker"
@@ -142,17 +146,13 @@ def run(
     app_instance: Any | None = None,
     allow_live_llm: bool = False,
 ) -> dict[str, Any]:
-    if app_instance is not None:
-        result = app_instance.invoke(
-            {"messages": [{"role": "user", "content": query}]},
-            config=config or {},
-        )
-    elif allow_live_llm:
-        compiled = build_supervisor()
-        result = compiled.invoke(
-            {"messages": [{"role": "user", "content": query}]},
-            config=config or {},
-        )
+    # A caller flag, config or injected graph is not authenticated cost or
+    # operation authority. The current module exposes advisory routing only.
+    if app_instance is not None or allow_live_llm:
+        result = {"route": "held", "messages": [_Message(
+            content="Held: live execution requires a verified runtime adapter. "
+                    "No provider invocation or mutation performed."
+        )]}
     else:
         result = _local_zero_cost_route(query)
 
