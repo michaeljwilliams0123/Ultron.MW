@@ -39,7 +39,9 @@ ROLE_PREFERENCES: dict[str, dict] = {
 def _norm(role: str) -> str:
     if not role:
         return "Core"
-    # Prefer exact match, then title-case, then lower
+    # Map legacy receipt aliases to the same advisory specialist.
+    if role.casefold() in {"skeptic", "sentinel"}:
+        return role.casefold().title()
     if role in ROLE_PREFERENCES:
         return role
     title = role[:1].upper() + role[1:].lower()
