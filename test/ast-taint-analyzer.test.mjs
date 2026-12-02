@@ -188,3 +188,75 @@ test('do-while executes its body before a clearing test expression',()=>{
  assert.equal(result.status,'findings');
  assert.ok(result.flows.some(flow=>flow.sink==='exec'&&flow.sources.includes('req')));
 });
+
+test('models literal-array pure some and every predicates without discarding taint',()=>{
+ for(const method of ['some','every']){
+  assert.equal(scan('const yes=[1,2].'+method+'(x => x>0);').status,'no-known-flow');
+  const r=scan("import {exec} from 'node:child_process'; const yes=[req.body.value]."+method+"(x => x>0); exec(yes);");
+  assert.equal(r.status,'findings');
+  assert.ok(r.flows.some(f=>f.sink==='exec'&&f.sources.includes('req')));
+  const captured=scan("import {exec} from 'node:child_process'; const yes=[1]."+method+"(x => x===req.body.value); exec(yes);");
+  assert.equal(captured.status,'findings');
+  assert.ok(captured.flows.some(f=>f.sources.includes('req')));
+ }
+});
+test('unmodeled predicate dispatch and effectful callbacks retain uncertainty and findings',()=>{
+ for(const source of [
+  'external.some(x => x>0);',
+  'const v=[1].every(async x => x>0);',
+  'const v=[1].some(x => { return x>0; });',
+  'const v=[1,2].filter(x => x>1);'
+ ]) assert.equal(scan(source).status,'unknown');
+ const r=scan("import {exec} from 'node:child_process'; [1].some(x => exec(req.body.command));");
+ assert.equal(r.status,'findings');
+ assert.ok(r.unknowns.some(x=>x.includes('Callback analysis incomplete')));
+});
+
+test('models directly imported node:test top-level synchronous registration',()=>{
+ for(const source of [
+  "import test from 'node:test'; test('fixture',()=>{const a=1; return 1;});",
+  "import {test as check} from 'node:test'; check('fixture',()=>{const a=1; return 1;});"
+ ]) assert.equal(scan(source).status,'no-known-flow');
+});
+test('node:test model retains sinks and unknown context taint',()=>{
+ const r=scan("import test from 'node:test'; import {exec} from 'node:child_process'; test('fixture',t=>exec(t.name));");
+ assert.equal(r.status,'findings');
+ assert.ok(r.flows.some(f=>f.sink==='exec'&&f.sources.includes('unknown-callback-input')));
+ const captured=scan("import test from 'node:test'; import {exec} from 'node:child_process'; const cmd=req.body.cmd; test('fixture',()=>exec(cmd));");
+ assert.equal(captured.status,'findings');
+ assert.ok(captured.flows.some(f=>f.sink==='exec'&&f.sources.includes('req')));
+});
+test('test lookalikes, nested registration, async and closure writes remain unknown',()=>{
+ for(const source of [
+  "import test from 'other'; test('x',()=>1);",
+  "import test from 'node:test'; test('x',()=>{const a=1; console.log(a);});",
+  "import test from 'node:test'; function f(test){test('x',()=>1);}",
+  "import test from 'node:test'; test('x',async()=>1);",
+  "import test from 'node:test'; let x=0; test('x',()=>{x=1;});",
+  "import test from 'node:test'; test('x',()=>customInvoke(()=>1));",
+  "import test from 'node:test'; test('x',()=>{withUnknown(req.body.value);});"
+ ]) assert.equal(scan(source).status,'unknown');
+});
+
+test('implicit coercion of unproven objects in collection callbacks remains unknown',()=>{
+ for(const source of [
+  'const obj={valueOf(){return req.body.value;}}; [obj].some(x=>x>0);',
+  'const obj={valueOf(){return req.body.value;}}; [1].map(x=>x+obj);',
+  'const obj={valueOf(){return req.body.value;}}; [obj].every(x=>+x>0);'
+ ]) assert.notEqual(scan(source).status,'no-known-flow');
+ assert.equal(scan('const ok=[1,2].some(x=>x>0);').status,'no-known-flow');
+});
+test('indirect effects and cross-registration mutable state remain unknown',()=>{
+ for(const source of [
+  "import test from 'node:test'; const state=[]; test('a',()=>state.push('fixed')); test('b',()=>console.log(state[0]));",
+  "import test from 'node:test'; const state=[]; function mutate(){state.push('fixed');} test('a',()=>mutate()); test('b',()=>state[0]);"
+ ]) assert.notEqual(scan(source).status,'no-known-flow');
+});
+test('unsupported callback return origins survive resolved local argument binding',()=>{
+ for(const body of ['return cb();','return forwardAgain(cb);']){
+  const r=scan("import {exec} from 'node:child_process'; function forwardAgain(cb){return cb();} function forward(cb){"+body+"} const cmd=forward(()=>req.body.command); exec(cmd);");
+  assert.equal(r.status,'findings');
+  assert.ok(r.flows.some(f=>f.sink==='exec'&&f.sources.includes('req')));
+  assert.ok(r.unknowns.some(x=>x.includes('Callback analysis incomplete')));
+ }
+});
