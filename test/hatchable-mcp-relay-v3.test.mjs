@@ -105,3 +105,64 @@ test('ultron_relay_ack validates lease_token, fencing_generation, and canonical 
  const canonical=await buildRelayV3CanonicalPayload({method:'POST',pathWithQuery:'/__ultron/webhooks/ack',agent:'Grok',timestamp:1796182715222,nonce:'nonce_1234567890abcdef',body:'{}'});
  assert.match(canonical,/^ULTRON-WEBHOOK-v3\nPOST\n\/__ultron\/webhooks\/ack\nGrok\n1796182715222\nnonce_1234567890abcdef\n[a-f0-9]{64}$/);
 });
+
+test('authorization-only MCP submissions and replay cannot claim completed delivery',async()=>{
+ const db=makeDb();
+ const notify={sender:'ChatGPT',recipient:'Gemini',messageId:'MSG-AUTH-ONLY',eventType:'canary',expectedProfileVersion:14,expectedStopVersion:7};
+ const ack={agent:'Gemini',messageId:'MSG-AUTH-ONLY',leaseToken:'11111111-2222-4333-8444-555555555555',fencingGeneration:1,expectedProfileVersion:14,expectedStopVersion:7};
+ for(const [prepare,execute,request] of [[prepareRelayNotify,executeRelayNotify,notify],[prepareRelayAck,executeRelayAck,ack]]){
+  const envelope=await signGrant((await prepare(request)).grantRequest);
+  const first=await execute({db,config,request,envelope});
+  const replay=await execute({db,config,request,envelope});
+  for(const result of [first,replay]){
+   assert.equal(result.ok,true);
+   assert.equal(result.status,'authorized');
+   assert.equal(result.dispatched,false);
+   assert.equal(result.deliveryVerified,false);
+  }
+  assert.equal(replay.receiptId,first.receiptId);
+ }
+ assert.equal(db.writes,2);
+});
+
+test('two concurrently admitted distinct grants for one message create exactly one durable authorization',async t=>{
+ const {PGlite}=await import('@electric-sql/pglite');
+ const pg=new PGlite(); t.after(()=>pg.close());
+ for(const migration of ["0001_tasks.sql","0002_events.sql","0008_admin_grants.sql","0010_runtime_stop.sql","0016_owner_autonomy_profile.sql","0057_relay_v3_authorization_dedup.sql"]){
+  await pg.exec(await readFile(new URL('../cloud/hatchable/migrations/'+migration,import.meta.url),'utf8'));
+ }
+ await pg.query("UPDATE brain_owner_autonomy_profile SET version=14,allowed_operations=$1::jsonb WHERE id=1",[JSON.stringify(['relay.v3.notify','relay.v3.ack'])]);
+ await pg.query("UPDATE brain_runtime_control SET version=7 WHERE id=1");
+ let reads=0, release;
+ const barrier=new Promise(r=>{release=r});
+ const db={async query(sql,p){
+  const result=await pg.query(sql,p);
+  if(sql.includes('FROM brain_events')&&reads<2){reads++; if(reads===2)release(); await barrier;}
+  return result;
+ }};
+ const request={sender:'ChatGPT',recipient:'Gemini',messageId:'MSG-RACE-01',eventType:'canary',expectedProfileVersion:14,expectedStopVersion:7};
+ const prep=await prepareRelayNotify(request);
+ const [a,b]=await Promise.all([signGrant(prep.grantRequest,{grantId:'grant-relay-race-one'}),signGrant(prep.grantRequest,{grantId:'grant-relay-race-two'})]);
+ const outcomes=await Promise.all([a,b].map(envelope=>executeRelayNotify({db,config,request,envelope})));
+ const events=await pg.query("SELECT count(*)::int AS n FROM brain_events WHERE event_type='mcp-relay-v3-notify-observed'");
+ const grants=await pg.query("SELECT count(*)::int AS n FROM brain_authority_grants");
+ assert.equal(events.rows[0].n,1,'one receipt for the logical request');
+ assert.equal(grants.rows[0].n,1,'losing grant must not be consumed');
+ assert.equal(outcomes.filter(x=>x.ok&&x.reused===false).length,1);
+ assert.equal(outcomes.filter(x=>x.ok&&x.reused===true).length,1);
+ assert.equal(outcomes[0].receiptId,outcomes[1].receiptId);
+ const conflicting={...request,recipient:'Grok'};
+ const different=await signGrant((await prepareRelayNotify(conflicting)).grantRequest,{grantId:'grant-relay-race-conflict'});
+ const rejected=await executeRelayNotify({db,config,request:conflicting,envelope:different});
+ assert.equal(rejected.ok,false);
+ assert.equal(rejected.reason,'idempotency-conflict');
+ const counts=await pg.query("SELECT (SELECT count(*)::int FROM brain_events) AS events,(SELECT count(*)::int FROM brain_authority_grants) AS grants");
+ assert.deepEqual(counts.rows[0],{events:1,grants:1});
+ await pg.query("UPDATE brain_runtime_control SET paused=true WHERE id=1");
+ const fresh={...request,messageId:'MSG-STOP-01'};
+ const signed=await signGrant((await prepareRelayNotify(fresh)).grantRequest,{grantId:'grant-relay-stopped-one'});
+ const denied=await executeRelayNotify({db,config,request:fresh,envelope:signed});
+ assert.equal(denied.ok,false);
+ assert.equal(denied.reason,'authority-denied');
+ assert.deepEqual((await pg.query("SELECT (SELECT count(*)::int FROM brain_events) AS events,(SELECT count(*)::int FROM brain_authority_grants) AS grants")).rows[0],{events:1,grants:1});
+});

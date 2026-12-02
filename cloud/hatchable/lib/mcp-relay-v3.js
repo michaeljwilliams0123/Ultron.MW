@@ -78,7 +78,7 @@ const GRANT_SQL=`WITH authority AS MATERIALIZED (
  ON CONFLICT(grant_id) DO NOTHING RETURNING grant_id
 ), receipt AS (
  INSERT INTO brain_events(event_type,details)
- SELECT $9,jsonb_build_object('grant_id',grant_id,'operation',$3,'resource',$4,'key',$10)
+ SELECT $9,jsonb_build_object('grant_id',grant_id,'operation',$3,'resource',$4,'key',$10::text)
  FROM (TABLE grant_row) AS grant_row RETURNING id
 )
  SELECT grant_row.grant_id AS "grantId",receipt.id AS "receiptId"
@@ -89,7 +89,7 @@ const READ_BY_KEY=`SELECT id AS "receiptId",details->>'resource' AS resource,
  WHERE event_type=$1 AND details->>'key'=$2 ORDER BY id DESC LIMIT 1`;
 
 async function authorizeAndExecute({db,config,operation,eventType,dedupKey,expectedResource,
- expectedProfileVersion,expectedStopVersion,objectiveId,envelope,onAuthorized}){
+ expectedProfileVersion,expectedStopVersion,objectiveId,envelope}){
  if(typeof db?.query!=='function')return held('db-unavailable');
  let publicJwk;
  try{
@@ -106,17 +106,29 @@ async function authorizeAndExecute({db,config,operation,eventType,dedupKey,expec
  const existing=prior?.rows?.[0];
  if(existing){
   if(existing.resource!==expectedResource)return held('idempotency-conflict');
-  return {ok:true,status:'completed',reused:true,grantId:existing.grantId,receiptId:existing.receiptId};
+  return {ok:true,status:'authorized',reused:true,grantId:existing.grantId,receiptId:existing.receiptId,dispatched:false,deliveryVerified:false};
  }
- const res=await db.query(GRANT_SQL,[verified.grantId,objectiveId,operation,expectedResource,verified.policySha,
-  verified.expiresAt,expectedProfileVersion,expectedStopVersion,eventType,dedupKey]);
- const row=res?.rows?.[0];
- if(!row)return held('authority-denied');
- const outcome=onAuthorized?await onAuthorized({grantId:row.grantId,receiptId:row.receiptId}):{dispatched:false};
- return {ok:true,status:'completed',reused:false,grantId:row.grantId,receiptId:row.receiptId,...outcome};
+ let row;
+ try{
+  const res=await db.query(GRANT_SQL,[verified.grantId,objectiveId,operation,expectedResource,verified.policySha,
+   verified.expiresAt,expectedProfileVersion,expectedStopVersion,eventType,dedupKey]);
+  row=res?.rows?.[0];
+ }catch(error){
+  // A conflicting receipt aborts the entire grant/receipt statement.
+  if(error?.code!=='23505'||error?.constraint!=='brain_relay_v3_authorization_key_unique')throw error;
+ }
+ if(!row){
+  // A concurrent winner or a same-grant retry may have committed since the first lookup.
+  const winner=(await db.query(READ_BY_KEY,[eventType,dedupKey]))?.rows?.[0];
+  if(!winner)return held('authority-denied');
+  if(winner.resource!==expectedResource)return held('idempotency-conflict');
+  return {ok:true,status:'authorized',reused:true,grantId:winner.grantId,receiptId:winner.receiptId,dispatched:false,deliveryVerified:false};
+ }
+ // This ledger records authorization, not a provider delivery or fenced acknowledgment.
+ return {ok:true,status:'authorized',reused:false,grantId:row.grantId,receiptId:row.receiptId,dispatched:false,deliveryVerified:false};
 }
 
-export async function executeRelayNotify({db,config,request,envelope,onAuthorized}={}){
+export async function executeRelayNotify({db,config,request,envelope}={}){
  let input;
  try{input=normalizeRelayNotifyRequest(request);}catch(e){return held(e?.message||'invalid-relay-notify');}
  const fingerprint=await sha256Hex(JSON.stringify(input));
@@ -124,11 +136,11 @@ export async function executeRelayNotify({db,config,request,envelope,onAuthorize
   db,config,operation:OP_NOTIFY,eventType:'mcp-relay-v3-notify-observed',
   dedupKey:`notify:${input.messageId}`,expectedResource:'sha256:'+fingerprint,
   expectedProfileVersion:input.expectedProfileVersion,expectedStopVersion:input.expectedStopVersion,
-  objectiveId:`relay-v3:${input.messageId}`,envelope,onAuthorized
+  objectiveId:`relay-v3:${input.messageId}`,envelope
  });
 }
 
-export async function executeRelayAck({db,config,request,envelope,onAuthorized}={}){
+export async function executeRelayAck({db,config,request,envelope}={}){
  let input;
  try{input=normalizeRelayAckRequest(request);}catch(e){return held(e?.message||'invalid-relay-ack');}
  const fingerprint=await sha256Hex(JSON.stringify(input));
@@ -136,6 +148,6 @@ export async function executeRelayAck({db,config,request,envelope,onAuthorized}=
   db,config,operation:OP_ACK,eventType:'mcp-relay-v3-ack-observed',
   dedupKey:`ack:${input.messageId}:${input.fencingGeneration}`,expectedResource:'sha256:'+fingerprint,
   expectedProfileVersion:input.expectedProfileVersion,expectedStopVersion:input.expectedStopVersion,
-  objectiveId:`relay-v3-ack:${input.messageId}`,envelope,onAuthorized
+  objectiveId:`relay-v3-ack:${input.messageId}`,envelope
  });
 }
