@@ -51,8 +51,18 @@ export async function verifyAdminOperatorSandbox(configuration) {
       }),
     },
   );
-  if (!tokenData.token || !tokenData.expires_at) {
+  if (!tokenData.token) {
     throw new Error('GitHub returned an invalid installation-token response.');
+  }
+  // Require GitHub's UTC timestamp format, not Date.parse's permissive
+  // acceptance of incomplete dates or normalized impossible calendar dates.
+  const rawExpiry = tokenData.expires_at;
+  const expiresAt = typeof rawExpiry === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(rawExpiry)
+    ? Date.parse(rawExpiry) : NaN;
+  if (!Number.isFinite(expiresAt) ||
+      new Date(expiresAt).toISOString() !== (rawExpiry.length === 20 ? rawExpiry.slice(0, -1) + '.000Z' : rawExpiry) ||
+      expiresAt <= Date.now()) {
+    throw new Error('GitHub returned an invalid or expired installation-token expiry.');
   }
   if (
     !Array.isArray(tokenData.repositories) ||
@@ -84,6 +94,9 @@ export async function verifyAdminOperatorSandbox(configuration) {
   );
   if (repository.id !== SANDBOX_TARGET.id || repository.full_name !== `${SANDBOX_TARGET.owner}/${SANDBOX_TARGET.name}`) {
     throw new Error('Readback did not resolve to the canonical Admin Sandbox repository.');
+  }
+  if (expiresAt <= Date.now()) {
+    throw new Error('GitHub installation token expired before verification completed.');
   }
   return {
     repository: repository.full_name,
