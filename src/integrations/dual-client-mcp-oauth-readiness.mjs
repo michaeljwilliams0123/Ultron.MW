@@ -24,6 +24,8 @@ export function assessDualClientMcp({
   protectedResource,
   authServer,
   protocolVersions,
+  geminiPreRegisteredClientVerified = false,
+  clientOAuthVerified = {},
   toolDiscoveryVerified = false,
 } = {}) {
   if (!isRecord(protectedResource)) return report('HOLD_RESOURCE_METADATA', ['Missing protected resource metadata']);
@@ -48,8 +50,9 @@ export function assessDualClientMcp({
 
   if (protocolVersions === undefined) return report('NEED_GEMINI_PROTOCOL_PROOF', ['Authenticated MCP initialize protocol readback is missing']);
   if (!contains(protocolVersions, GEMINI_REQUIRED_PROTOCOL)) return report('HOLD_GEMINI_PROTOCOL', ['Gemini requires verified MCP protocol 2025-11-25 support']);
-  if (!httpsUrl(authServer.registration_endpoint)) return report('NEED_GEMINI_CLIENT_REGISTRATION', ['DCR endpoint absent: configure Gemini pre-registered OAuth client through protected UI']);
-  if (toolDiscoveryVerified !== true) return report('NEED_AUTHENTICATED_TOOL_DISCOVERY', ['Neither client is validated until authenticated tools/list readback']);
+  if (!httpsUrl(authServer.registration_endpoint) && geminiPreRegisteredClientVerified !== true) return report('NEED_GEMINI_CLIENT_REGISTRATION', ['DCR endpoint absent: configure Gemini pre-registered OAuth client through protected UI']);
+  if (clientOAuthVerified?.chatgpt !== true || clientOAuthVerified?.gemini !== true) return report('READY_FOR_INTERACTIVE_OAUTH', ['Each client must independently complete OAuth']);
+  if (toolDiscoveryVerified !== true) return report('NEED_AUTHENTICATED_TOOL_DISCOVERY', ['After both OAuth grants, verify authenticated tools/list separately']);
 
-  return report('READY_FOR_INTERACTIVE_OAUTH');
+  return report('READY_FOR_ACCEPTANCE_REVIEW');
 }

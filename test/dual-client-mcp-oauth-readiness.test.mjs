@@ -35,7 +35,7 @@ test('valid evidence is only ready for separate interactive authorization, never
   const result = assessDualClientMcp(base);
   assert.equal(result.state, 'READY_FOR_INTERACTIVE_OAUTH');
   assert.equal(result.connected, false);
-  assert.deepEqual(result.blockers, []);
+  assert.match(result.blockers.join(' '), /independently complete OAuth/);
 });
 
 test('OAuth resource issuer and token audience boundaries fail closed', () => {
@@ -63,7 +63,7 @@ test('missing DCR requires pre-registered Gemini OAuth client, not inferred supp
 });
 
 test('tool discovery is required and private credentials must never enter diagnostics', () => {
-  assert.equal(assessDualClientMcp({...base, toolDiscoveryVerified: false}).state, 'NEED_AUTHENTICATED_TOOL_DISCOVERY');
+  assert.equal(assessDualClientMcp({...base, clientOAuthVerified:{chatgpt:true,gemini:true}, toolDiscoveryVerified: false}).state, 'NEED_AUTHENTICATED_TOOL_DISCOVERY');
   const poisoned = {...protectedResource, client_secret: 'fake-secret'};
   assert.equal(assessDualClientMcp({...base, protectedResource: poisoned}).state, 'HOLD_RESOURCE_METADATA');
   assert.equal(JSON.stringify(assessDualClientMcp({...base, protectedResource: poisoned})).includes('fake-secret'), false);
@@ -77,4 +77,22 @@ test('rejects an added untrusted OAuth issuer rather than accepting any matching
 test('rejects OAuth endpoints redirected to a different origin', () => {
   const modified = {...authServer, token_endpoint: 'https://evil.example/token'};
   assert.equal(assessDualClientMcp({...base, authServer: modified}).state, 'HOLD_AUTHORIZATION_SERVER');
+});
+
+test('OAuth connection occurs before post-consent tool discovery and acceptance review', () => {
+  assert.equal(assessDualClientMcp({...base, clientOAuthVerified:{chatgpt:true,gemini:false}}).state,'READY_FOR_INTERACTIVE_OAUTH');
+  const observed = assessDualClientMcp({...base, clientOAuthVerified:{chatgpt:true,gemini:true}, toolDiscoveryVerified:true});
+  assert.equal(observed.state,'READY_FOR_ACCEPTANCE_REVIEW');
+  assert.equal(observed.connected,false);
+});
+
+test('Gemini explicitly pre-registered OAuth client can replace unsupported DCR', () => {
+  const result = assessDualClientMcp({
+    ...base,
+    authServer: {...authServer, registration_endpoint: undefined},
+    geminiPreRegisteredClientVerified: true,
+    clientOAuthVerified: {chatgpt:true,gemini:true},
+  });
+  assert.equal(result.state,'READY_FOR_ACCEPTANCE_REVIEW');
+  assert.equal(result.connected,false);
 });
