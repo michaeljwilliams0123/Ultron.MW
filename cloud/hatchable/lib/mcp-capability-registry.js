@@ -1,5 +1,8 @@
 // Describes source contracts, not actual provider grants or deployment state.
 const records=[
+ {tool:'ultron_gemini_message',operation:'gemini.message.generate',
+  effect:'external-inference',admission:'platform-admin-and-owner-configured-free-project',
+  scope:'explicit text only, fixed Gemini Developer API model'},
  {tool:'ultron_status',operation:'brain.snapshot',effect:'read',admission:'platform-admin'},
  {tool:'ultron_queue',operation:'brain.objective.submit',effect:'queue-write',
   admission:'platform-admin-and-signed-grant',keyed:true,readback:true,profileEnforced:true},
