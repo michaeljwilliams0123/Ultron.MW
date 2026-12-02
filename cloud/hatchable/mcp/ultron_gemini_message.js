@@ -36,7 +36,10 @@ export default {
     body:{contents:[{role:'user',parts:[{text:message}]}],generationConfig:{maxOutputTokens:512}}
    });
   }catch(error){
-   return held(error?.code==='SetupRequired'?'gemini-connection-required':'gemini-unavailable');
+   // The isolate can serialize SetupRequired as an unstructured gateway error.
+   const missingBinding=typeof error?.message==='string'&&
+    error.message.startsWith('gateway internal/api/call 412: API "gemini_message" is not connected.');
+   return held(error?.code==='SetupRequired'||missingBinding?'gemini-connection-required':'gemini-unavailable');
   }
   if(response?.status===429) return held('gemini-quota-exhausted');
   if(response?.status===401||response?.status===403) return held('gemini-connection-required');
