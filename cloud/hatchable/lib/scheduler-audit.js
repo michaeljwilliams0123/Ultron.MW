@@ -3,9 +3,8 @@
  */
 const WINDOWS=new Set([24,168]);
 const count=value=>{
- const n=Number(value);
- if(!Number.isSafeInteger(n)||n<0)throw Error('invalid-scheduler-aggregate');
- return n;
+ if(!Number.isSafeInteger(value)||value<0)throw Error('invalid-scheduler-aggregate');
+ return value;
 };
 const AUDIT_SQL=`WITH last_due AS (
  SELECT date_trunc('hour',timezone('UTC',COALESCE($2::timestamptz,now()))-interval '32 minutes') AS hour_utc
@@ -72,7 +71,11 @@ export async function readSchedulerAudit({db,windowHours,asOf=null}={}){
   pickupSloBreaches:count(r.pickup_slo_breaches),
   onTimeFirstAttemptCandidates:count(r.on_time_first_attempt_candidates),
   onTime60sFirstAttemptCandidates:count(r.on_time_60s_first_attempt_candidates)});
- if(audit.recordedSlots+audit.missingSlots!==audit.expectedSlots||
+ if(audit.expectedSlots!==windowHours||
+    audit.recordedSlots+audit.missingSlots!==audit.expectedSlots||
+    audit.completedSlots+audit.pendingSlots>audit.recordedSlots||
+    audit.historicalReconciled>audit.recordedSlots||
+    audit.pickupSloBreaches>audit.recordedSlots||
     audit.onTimeFirstAttemptCandidates>audit.completedSlots||
     audit.onTime60sFirstAttemptCandidates>audit.onTimeFirstAttemptCandidates)
   throw Error('scheduler-audit-inconsistent');
