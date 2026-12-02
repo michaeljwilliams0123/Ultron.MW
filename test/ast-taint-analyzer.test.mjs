@@ -260,3 +260,21 @@ test('unsupported callback return origins survive resolved local argument bindin
   assert.ok(r.unknowns.some(x=>x.includes('Callback analysis incomplete')));
  }
 });
+
+test('models default-exported object expressions and scans object methods without clearing sinks',()=>{
+ const clean=scan("export default { name:'tool', inputSchema:{type:'object'}, async handler(args,ctx){ const v=args?.x; return {ok:true,v}; } };");
+ assert.equal(clean.status,'no-known-flow');
+ assert.equal(clean.unknowns.length,0);
+ for(const source of [
+  "import {exec} from 'node:child_process'; export default { handler(){ exec(req.body.cmd); } };",
+  "export default { handler:()=>{ eval(req.body.code); } };",
+  "import {exec} from 'node:child_process'; export default exec(req.body.cmd);",
+  "export default ()=>{ eval(req.body.code); };",
+  "export default function(){ eval(req.body.code); }"
+ ]){
+  const r=scan(source);
+  assert.equal(r.status,'findings',source);
+  assert.ok(r.flows.length>0,source);
+ }
+ assert.equal(scan("export default class Foo {}").status,'unknown');
+});
