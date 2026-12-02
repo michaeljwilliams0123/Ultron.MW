@@ -1,0 +1,32 @@
+import {createHash} from 'node:crypto';
+
+const ZERO='0'.repeat(40);
+const SHA=/^[a-f0-9]{40}$/;
+const MAX_FILES=80;
+const SCHEMA='ultron.merge-change-inventory.v1';
+
+function validPath(path){
+ return typeof path==='string' && path.length<=240 && /^[A-Za-z0-9_.@+/-]+$/.test(path) &&
+  !path.split('/').some(part=>part===''||part==='.'||part==='..');
+}
+function validSide(mode,sha){
+ return typeof sha==='string' && SHA.test(sha) &&
+  (mode==='000000'?sha===ZERO:(mode==='100644'||mode==='100755')&&sha!==ZERO);
+}
+
+// Hash observed changes, not authority. The caller must independently establish
+// complete exact-head/base Git inventory, lineage and provenance before use.
+export function mergeChangeInventory(entries){
+ if(!Array.isArray(entries)||entries.length===0||entries.length>MAX_FILES)throw Error('merge-inventory-invalid');
+ const seen=new Set(), rows=[];
+ for(const entry of entries){
+  if(!entry||!validPath(entry.path)||seen.has(entry.path)||
+   !validSide(entry.oldMode,entry.oldSha)||!validSide(entry.newMode,entry.newSha)||
+   (entry.oldMode===entry.newMode&&entry.oldSha===entry.newSha))throw Error('merge-inventory-invalid');
+  seen.add(entry.path);
+  rows.push({path:entry.path,oldMode:entry.oldMode,newMode:entry.newMode,oldSha:entry.oldSha,newSha:entry.newSha});
+ }
+ rows.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
+ const digest=createHash('sha256').update(JSON.stringify({schema:SCHEMA,entries:rows})).digest('hex');
+ return Object.freeze({schema:SCHEMA,count:rows.length,digest,authorizesMerge:false});
+}
