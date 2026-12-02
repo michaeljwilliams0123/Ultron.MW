@@ -1,35 +1,31 @@
 # Ultron LangGraph Dual-Route Supervisor
 
-## Purpose
-Stateful supervisor that routes work between:
-- **mcp_worker** – live Ultron MCP tools (GitHub, status, receipts, memory)
-- **native_worker** – pure internal reasoning
+Aligned with the production council debate workflow (`.github/workflows/council-debate.yml`) and the live hourly council receipts.
 
-Mutation is allowed only when authorized. Zero-cost paths are preferred. After useful work the supervisor emits a short swim-lane recommendation.
+## Workers
 
-## Key production patterns used
-- Supervisor + specialist workers (LangGraph recommended pattern)
-- Explicit routing rules in the supervisor prompt
-- Recursion / iteration ceiling (compile-time + prompt)
-- Error-tolerant workers that return structured answers
-- Prefer existing receipts over new paid calls
-- Swim-lane comparison for later A/B evaluation
+| Worker | Mirrors | Responsibility |
+|--------|---------|----------------|
+| `mcp_worker` | Sentinel, Verifier, Builder | Live MCP tools, receipts, CI, GitHub |
+| `native_worker` | Skeptic, Steward, Companion | Reasoning, dissent, policy, ownership |
 
-## vs CrewAI
-| Aspect | LangGraph (this) | CrewAI |
-|--------|------------------|--------|
-| Control | Explicit graph + state | Role + task declarative |
-| Persistence | Checkpointers (easy to add) | Built-in short/long-term |
-| Best for | Stateful, approval-gated, auditable flows | Fast role-based prototypes |
-| Current choice | Keep (fits Ultron evidence + mutation fences) | Optional later for pure role crews |
+## Fix-loop behaviour
+When a held gate or defect is detected the supervisor first gathers MCP evidence, then routes to native reasoning for repair scope. Mutation stays behind existing Ultron authorization.
 
-## How to run the acceptance tests
+## Swim-lane
+`src/langgraph/swim_lane.py` scores every council role (live lowercase + full COUNCIL_APP_ROLES) and emits:
+```
+SWIM-LANE: prefer=<mcp|native|both> top_role=<role> reason=<short>
+```
+
+## Safety
+- Zero-cost preference
+- Mutation requires authorization
+- No paid model calls inside the graph unless the outer caller grants them
+- Recursion bounded by LangGraph defaults + prompt stop rules
+
+## Tests
 ```bash
 pip install langgraph langgraph-supervisor langchain-mcp-adapters langchain-openai pytest
 pytest test/test_ultron_dual_route.py -v
 ```
-
-## Safety
-- No paid model calls inside the graph unless the outer caller grants them
-- Mutation paths must pass authorization checks already present in Ultron MCP
-- Supervisor stops on missing authorization or when the question is answered
