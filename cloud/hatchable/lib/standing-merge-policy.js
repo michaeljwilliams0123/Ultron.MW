@@ -20,6 +20,19 @@ function exactFields(value,keys){
  }
  return true;
 }
+// The external boundary is JSON data. Reject sparse, accessor-bearing and
+// custom-iterator arrays before reading their elements.
+function denseDataArray(value,max){
+ if(!Array.isArray(value)||Object.getPrototypeOf(value)!==Array.prototype)return false;
+ const length=value.length;
+ if(length<1||length>max||Reflect.ownKeys(value).length!==length+1)return false;
+ for(let i=0;i<length;i++){
+  const descriptor=Object.getOwnPropertyDescriptor(value,String(i));
+  if(!descriptor||descriptor.enumerable!==true||!Object.hasOwn(descriptor,'value'))return false;
+ }
+ return true;
+}
+
 function timestamp(value){
  if(typeof value!=='string')return NaN;
  const ms=Date.parse(value);
@@ -38,9 +51,10 @@ export function prepareMergePolicyProposal(policy,{now=Date.now()}={}){
  if(policy.maxCostUsd!==0)return denied('proposal-budget-invalid');
  const start=timestamp(policy.notBefore),end=timestamp(policy.expiresAt);
  if(!Number.isFinite(now)||!Number.isFinite(start)||!Number.isFinite(end)||end<=start||end-start>31*DAY||now<start||now>=end)return denied('proposal-window-invalid');
- if(!Array.isArray(policy.batch)||policy.batch.length===0||policy.batch.length>100)return denied('proposal-batch-invalid');
+ if(!denseDataArray(policy.batch,100))return denied('proposal-batch-invalid');
  const seen=new Set(),batch=[];
- for(const item of policy.batch){
+ for(let i=0;i<policy.batch.length;i++){
+  const item=Object.getOwnPropertyDescriptor(policy.batch,String(i)).value;
   if(!exactFields(item,['prNumber','approvedBaseSha','inventoryDigest'])||!positive(item.prNumber)||seen.has(item.prNumber)||
    typeof item.approvedBaseSha!=='string'||!SHA.test(item.approvedBaseSha)||/^0+$/.test(item.approvedBaseSha)||
    typeof item.inventoryDigest!=='string'||!DIGEST.test(item.inventoryDigest)||/^0+$/.test(item.inventoryDigest))return denied('proposal-batch-invalid');

@@ -1,5 +1,6 @@
 import {verifyOwnerPasskeyAssertion} from './webauthn-owner.js';
 import {verifyLiveHatchableManifest} from './hatchable-manifest-readback.js';
+import {discoverAutonomousReleaseManifest} from './autonomous-release-manifest.js';
 import {normalizeDeploymentReceiptRequest,deploymentReceiptResource,
  prepareDeploymentReleaseReceipt,DEPLOYMENT_RECEIPT_POLICY_SHA} from './deployment-release-receipt/read.js';
 const OWNER='michaeljwilliams0123', RP='ultron-mw-cloud.hatchable.site';
@@ -13,6 +14,26 @@ const exact=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&
 const validProof=p=>exact(p,['grantId','credentialId','authenticatorData','clientDataJSON','signature'])&&
  /^passkey-[A-Za-z0-9-]{16,96}$/.test(p.grantId||'')&&
  ['credentialId','authenticatorData','clientDataJSON','signature'].every(k=>typeof p[k]==='string'&&p[k].length<=8192&&B64.test(p[k]));
+
+// Read-only discovery: returns form values, never prepares a grant or writes a receipt.
+export async function discoverReleaseReceiptInput({config,fetchGithub,discoverManifest=discoverAutonomousReleaseManifest}={}){
+ try{
+  const first=await fetchGithub(MAIN,{method:'GET',cache:'no-store'});
+  if(!first.ok||first.status!==200)return held('live-release-not-verified');
+  const sourceSha=(await first.json())?.object?.sha;
+  if(typeof sourceSha!=='string'||!/^[a-f0-9]{40}$/.test(sourceSha))return held('live-release-not-verified');
+  const live=await discoverManifest({config,sourceSha,fetchGithub});
+  if(live?.verified!==true||live.sourceSha!==sourceSha||typeof live.target!=='string')return held('live-release-not-verified');
+  const request=normalizeDeploymentReceiptRequest({
+   key:'deploy-'+live.target.slice(10)+'-main',target:live.target,sourceSha,
+   artifactDigest:live.artifactDigest,manifestFileCount:live.manifestFileCount,independentReadback:true
+  });
+  if(!request)return held('live-release-not-verified');
+  const again=await fetchGithub(MAIN,{method:'GET',cache:'no-store'});
+  if(!again.ok||again.status!==200||(await again.json())?.object?.sha!==sourceSha)return held('live-release-not-verified');
+  return {ok:true,status:'discovered',request};
+ }catch{return held('live-release-not-verified');}
+}
 async function verifyTarget({input,config,fetchGithub,verifyManifest}){
  try{
   const r=await fetchGithub(MAIN,{method:'GET',cache:'no-store'});

@@ -5,7 +5,7 @@ const endpoint='/api/brain/release-passkey';
 let prepared=null,attempted=null,busy=false;
 const fields=['target','sha','digest','count','credential'];
 function update(){for(const id of fields)$(id).disabled=busy||!!attempted;
- $('load').disabled=busy||!!attempted;$('prepare').disabled=busy||!!attempted||!$('credential').value;
+ $('load').disabled=busy||!!attempted;$('discover').disabled=busy||!!attempted;$('prepare').disabled=busy||!!attempted||!$('credential').value;
  $('authorize').disabled=busy||!prepared||!!attempted;$('reconcile').disabled=busy||!attempted;$('verify').disabled=busy;}
 const act=fn=>async()=>{if(busy)return;busy=true;update();try{await fn()}catch(e){status(String(e?.message||'Request unavailable'));}finally{busy=false;update()}};
 async function json(path,body){
@@ -36,6 +36,19 @@ async function reconcile(){
  if(!receipt.ok||receipt.status!=='observed'||receipt.grantId!==grantId||receipt.target!==request.target||receipt.sourceSha!==request.sourceSha||receipt.artifactDigest!==request.artifactDigest||receipt.manifestFileCount!==request.manifestFileCount)throw Error('Receipt not independently observed; no resubmission was sent.');
  await refreshProof(request);
 }
+async function discover(){
+ prepared=null;$('details').textContent='';update();
+ const r=await json(endpoint,{mode:'discover'});
+ const q=r.request;
+ if(r.ok!==true||r.status!=='discovered'||!q||q.independentReadback!==true||
+  typeof q.target!=='string'||!/^hatchable-v[1-9][0-9]{0,8}$/.test(q.target)||
+  typeof q.sourceSha!=='string'||!/^[a-f0-9]{40}$/.test(q.sourceSha)||
+  typeof q.artifactDigest!=='string'||!/^sha256:[a-f0-9]{64}$/.test(q.artifactDigest)||
+  !Number.isSafeInteger(q.manifestFileCount)||q.manifestFileCount<1||q.manifestFileCount>5000)
+  throw Error('Live release discovery unavailable; enter verified values manually.');
+ $('target').value=q.target;$('sha').value=q.sourceSha;$('digest').value=q.artifactDigest;$('count').value=String(q.manifestFileCount);
+ status('Live release discovered. Check the exact release before passkey approval.');
+}
 async function keys(){
  const r=await json('/api/brain/owner-passkeys');
  $('credential').replaceChildren();
@@ -44,6 +57,7 @@ async function keys(){
 }
 for(const id of fields)$(id).addEventListener('input',()=>{prepared=null;$('details').textContent='';update()});
 $('load').addEventListener('click',act(keys));
+$('discover').addEventListener('click',act(discover));
 $('prepare').addEventListener('click',act(async()=>{
  prepared=null;
  const request=input(),credentialId=$('credential').value;
@@ -69,5 +83,5 @@ $('authorize').addEventListener('click',act(async()=>{
 }));
 $('reconcile').addEventListener('click',act(reconcile));
 $('verify').addEventListener('click',act(()=>refreshProof(attempted?.request)));
-update();void act(keys)();
+update();void act(async()=>{await keys();if($('credential').value)await discover();})();
 })();

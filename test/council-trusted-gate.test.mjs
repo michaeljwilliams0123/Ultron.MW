@@ -270,3 +270,10 @@ test('signed exact-head owner override also passes gatePasses for non-security P
     overrideSignatureVerified:false
   },sha,565),false);
 });
+
+
+test('merge authority and inventory implementation paths are security sensitive in the existing trusted gate',()=>{
+ for(const filename of ['.gitlab-ci.yml','src/merge-change-inventory.mjs','src/merge-inventory-provider.mjs','src/local-merge-inventory.mjs','src/merge-inventory-admission.mjs','cloud/hatchable/lib/standing-merge-policy.js','cloud/hatchable/lib/standing-merge-enrollment.js','cloud/hatchable/lib/chat-executor.js','cloud/hatchable/lib/gitlab-branch-write.js','cloud/hatchable/migrations/0058_disabled_merge_enrollment.sql']){
+  assert.equal(classifyTrustedRisk({files:[{filename}],filesComplete:true}).security,true,filename);
+ }
+});

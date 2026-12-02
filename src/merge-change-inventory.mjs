@@ -24,6 +24,19 @@ function validRecord(value){
  }
  return true;
 }
+// The external boundary is JSON data. Reject sparse, accessor-bearing and
+// custom-iterator arrays before reading their elements.
+function denseDataArray(value,max){
+ if(!Array.isArray(value)||Object.getPrototypeOf(value)!==Array.prototype)return false;
+ const length=value.length;
+ if(length<1||length>max||Reflect.ownKeys(value).length!==length+1)return false;
+ for(let i=0;i<length;i++){
+  const descriptor=Object.getOwnPropertyDescriptor(value,String(i));
+  if(!descriptor||descriptor.enumerable!==true||!Object.hasOwn(descriptor,'value'))return false;
+ }
+ return true;
+}
+
 function validSide(mode,sha){
  return typeof sha==='string' && SHA.test(sha) &&
   (mode==='000000'?sha===ZERO:(mode==='100644'||mode==='100755')&&sha!==ZERO);
@@ -32,9 +45,10 @@ function validSide(mode,sha){
 // Hash observed changes, not authority. The caller must independently establish
 // complete exact-head/base Git inventory, lineage and provenance before use.
 export function mergeChangeInventory(entries){
- if(!Array.isArray(entries)||entries.length===0||entries.length>MAX_FILES)throw Error('merge-inventory-invalid');
+ if(!denseDataArray(entries,MAX_FILES))throw Error('merge-inventory-invalid');
  const seen=new Set(), rows=[];
- for(const entry of entries){
+ for(let i=0;i<entries.length;i++){
+  const entry=Object.getOwnPropertyDescriptor(entries,String(i)).value;
   if(!validRecord(entry)||!validPath(entry.path)||seen.has(entry.path)||
    !validSide(entry.oldMode,entry.oldSha)||!validSide(entry.newMode,entry.newSha)||
    (entry.oldMode===entry.newMode&&entry.oldSha===entry.newSha))throw Error('merge-inventory-invalid');

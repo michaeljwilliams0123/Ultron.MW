@@ -61,3 +61,42 @@ test('no challenge for unverified manifest or noncanonical main',async()=>{
  assert.equal((await prepareReleasePasskey({...s,request,credentialId,verifyManifest:async()=>({verified:false})})).ok,false);
  assert.equal(s.row(),undefined);
 });
+
+
+test('read-only release discovery binds all four inputs to current verified main without issuing a grant',async()=>{
+ const {discoverReleaseReceiptInput}=await import('../cloud/hatchable/lib/release-passkey.js');
+ const r=await discoverReleaseReceiptInput({config,fetchGithub,discoverManifest:manifest});
+ assert.deepEqual(r,{ok:true,status:'discovered',request});
+});
+test('read-only discovery rejects changed main, absent inventory and malformed manifest',async()=>{
+ const {discoverReleaseReceiptInput}=await import('../cloud/hatchable/lib/release-passkey.js');
+ let reads=0;
+ const drifting=async()=>({ok:true,status:200,json:async()=>({object:{sha:++reads===1?request.sourceSha:'c'.repeat(40)}})});
+ assert.equal((await discoverReleaseReceiptInput({config,fetchGithub:drifting,discoverManifest:manifest})).ok,false);
+ for(const value of [null,{verified:false},{...(await manifest()),sourceSha:'c'.repeat(40)},{...(await manifest()),manifestFileCount:0},{...(await manifest()),target:'other-v999'}]){
+  assert.equal((await discoverReleaseReceiptInput({config,fetchGithub,discoverManifest:async()=>value})).ok,false);
+ }
+});
+
+
+test('owner page auto-fills verified fields but never prepares or submits without user action',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const {runInNewContext}=await import('node:vm');
+ const ids=['target','sha','digest','count','credential','load','discover','prepare','authorize','reconcile','verify','status','details'];
+ const elements=Object.fromEntries(ids.map(id=>[id,{value:'',disabled:false,textContent:'',handlers:{},addEventListener(type,fn){this.handlers[type]=fn;},replaceChildren(){this.value='';},append(o){if(!this.value)this.value=o.value;}}]));
+ const calls=[];
+ const fetch=async(path,options)=>{
+  const body=options.body?JSON.parse(options.body):null;calls.push({path,mode:body?.mode??null});
+  const value=path==='/api/brain/owner-passkeys'?{credentials:[{credentialId,label:'Face ID'}]}:
+   body?.mode==='discover'?{ok:true,status:'discovered',request}:null;
+  return {ok:!!value,status:value?200:403,json:async()=>value??{reason:'unexpected'}};
+ };
+ runInNewContext(readFileSync(new URL('../cloud/hatchable/public/release-owner.js',import.meta.url),'utf8'),{
+  document:{getElementById:id=>elements[id],createElement:()=>({})},fetch,location:{hostname:'ultron-mw-cloud.hatchable.site'}
+ });
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(elements.target.value,request.target);assert.equal(elements.sha.value,request.sourceSha);
+ assert.equal(elements.digest.value,request.artifactDigest);assert.equal(elements.count.value,String(request.manifestFileCount));
+ assert.equal(elements.authorize.disabled,true);assert.equal(elements.prepare.disabled,false);
+ assert.deepEqual(calls,[{path:'/api/brain/owner-passkeys',mode:null},{path:'/api/brain/release-passkey',mode:'discover'}]);
+});
