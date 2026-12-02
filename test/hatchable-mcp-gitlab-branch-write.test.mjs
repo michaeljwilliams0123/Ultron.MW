@@ -9,7 +9,7 @@ const branch='ultron/task-'+key;
 const path='/api/v4/projects/87884831';
 const input=()=>({key,sourceSha:SHA,expectedProfileVersion:2,expectedStopVersion:3});
 
-function remote({loseAck=false,foreignSha=false,preexisting=false,maliciousCi=false,alternateCiPath=false}={}){
+function remote({loseAck=false,foreignSha=false,preexisting=false,maliciousCi=false,alternateCiPath=false,timeout=null}={}){
  let created=preexisting,posts=0;
  const calls=[];
  const branchResponse=()=>({name:branch,commit:{id:foreignSha?'b'.repeat(40):SHA},
@@ -25,7 +25,8 @@ function remote({loseAck=false,foreignSha=false,preexisting=false,maliciousCi=fa
    return {status:200,body:{id:SHA}};
   if(options.path===path+'/repository/files/.gitlab-ci.yml/raw'&&options.method==='GET'){
    assert.deepEqual(options.query,{ref:SHA});
-   const yaml=await readFile(new URL('../.gitlab-ci.yml',import.meta.url),'utf8');
+   let yaml=await readFile(new URL('../.gitlab-ci.yml',import.meta.url),'utf8');
+   if(timeout!==null)yaml=yaml.replace('timeout: 20m','timeout: '+timeout);
    return {status:200,body:maliciousCi?yaml.replace('when: never','when: always'):yaml};
   }
   if(options.path===path+'/repository/branches/'+encodeURIComponent(branch)&&options.method==='GET')
@@ -242,5 +243,17 @@ test('policy digest changes whenever immutable source, action key or stop fence 
   assert.match(later.grantRequest.policySha,/^[a-f0-9]{64}$/);
   assert.notEqual(later.grantRequest.policySha,first.grantRequest.policySha,
    'policy hash must change with '+JSON.stringify(request));
+ }
+});
+
+
+test('both exact reviewed verify-only CI variants admit branch creation; any other timeout is held',async()=>{
+ for(const timeout of ['10m','20m','30m']){
+  const h=await fixture(),p=remote({timeout}),request=input();
+  const prepared=await gitlabWriter.gitlabBranchWrite({mode:'prepare',request});
+  const envelope=await h.sign(prepared.grantRequest);
+  const result=await gitlabWriter.gitlabBranchWrite({mode:'submit',request,envelope,db:h.db,config:h.config,api:p.api,transport:p.github});
+  assert.equal(result.status,timeout==='30m'?'held':'observed',JSON.stringify(result));
+  assert.equal(p.posts,timeout==='30m'?0:1);
  }
 });

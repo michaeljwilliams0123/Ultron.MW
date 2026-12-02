@@ -140,6 +140,17 @@ jobs:
               core.setOutput('skip','true');return;
             }
             core.exportVariable('COUNCIL_REVIEW_EVIDENCE_FILE',write('exact-head-ci.json',observed));
+            // Read-only merge inventory from authenticated trusted-main transport.
+            // The observation is diagnostic; it cannot change the current gate.
+            try{
+              const {observeMergeInventory}=await import(pathToFileURL(
+                path.join(process.env.GITHUB_WORKSPACE,'src/merge-inventory-provider.mjs')).href);
+              const inventory=await observeMergeInventory({prNumber:pr.number,baseSha:pr.base.sha,headSha:pr.head.sha,
+                read:async relative=>(await github.request('GET /repos/{owner}/{repo}'+relative,{owner,repo})).data});
+              core.exportVariable('COUNCIL_MERGE_INVENTORY_FILE',write('merge-inventory.json',inventory));
+            }catch{
+              core.exportVariable('COUNCIL_MERGE_INVENTORY_FILE',write('merge-inventory.json',{ok:false,authorizesMerge:false}));
+            }
             // Trusted-main-only exact-head source context; no arbitrary PR
             // code execution and no raw patch logging/provider forwarding.
             const patchComplete=complete&&files.length<=80&&

@@ -160,6 +160,8 @@ test('GitLab workflow is verify-branch-only, exact-SHA, locked, and retains a bo
   assert.match(yml, /node scripts\/verify-audited-lockfile\.mjs/);
   assert.match(yml, /npm ci --ignore-scripts --no-audit --no-fund/);
   assert.match(yml, /node scripts\/verify\.mjs/);
+  assert.match(yml, /timeout: 20m/);
+  assert.doesNotMatch(yml, /node scripts\/verify\.mjs --shard/);
   assert.match(yml, /node scripts\/write-gitlab-acceptance-receipt\.mjs/);
   assert.match(yml, /artifacts\/gitlab-exact-sha-acceptance\.json/);
   assert.match(yml, /expire_in: 7 days/);
