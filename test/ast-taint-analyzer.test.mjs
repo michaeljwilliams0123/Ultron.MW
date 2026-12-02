@@ -188,3 +188,26 @@ test('do-while executes its body before a clearing test expression',()=>{
  assert.equal(result.status,'findings');
  assert.ok(result.flows.some(flow=>flow.sink==='exec'&&flow.sources.includes('req')));
 });
+
+test('models literal-array pure some and every predicates without discarding taint',()=>{
+ for(const method of ['some','every']){
+  assert.equal(scan('const yes=[1,2].'+method+'(x => x>0);').status,'no-known-flow');
+  const r=scan("import {exec} from 'node:child_process'; const yes=[req.body.value]."+method+"(x => x>0); exec(yes);");
+  assert.equal(r.status,'findings');
+  assert.ok(r.flows.some(f=>f.sink==='exec'&&f.sources.includes('req')));
+  const captured=scan("import {exec} from 'node:child_process'; const yes=[1]."+method+"(x => x===req.body.value); exec(yes);");
+  assert.equal(captured.status,'findings');
+  assert.ok(captured.flows.some(f=>f.sources.includes('req')));
+ }
+});
+test('unmodeled predicate dispatch and effectful callbacks retain uncertainty and findings',()=>{
+ for(const source of [
+  'external.some(x => x>0);',
+  'const v=[1].every(async x => x>0);',
+  'const v=[1].some(x => { return x>0; });',
+  'const v=[1,2].filter(x => x>1);'
+ ]) assert.equal(scan(source).status,'unknown');
+ const r=scan("import {exec} from 'node:child_process'; [1].some(x => exec(req.body.command));");
+ assert.equal(r.status,'findings');
+ assert.ok(r.unknowns.some(x=>x.includes('Callback analysis incomplete')));
+});

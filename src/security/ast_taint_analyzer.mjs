@@ -51,7 +51,7 @@ function sameEnv(a, b) {
   return true;
 }
 // Only expression-bodied callbacks with a deliberately small, side-effect-free AST
-// are modeled as literal-array map operations. Everything else retains uncertainty.
+// are modeled as literal-array map/predicate operations. Everything else retains uncertainty.
 function pureCallbackExpression(node) {
   if (!node) return false;
   switch (node.type) {
@@ -64,10 +64,10 @@ function pureCallbackExpression(node) {
     default: return false;
   }
 }
-function literalMapCallback(node) {
+function literalArrayCallback(node) {
   const callee = node.callee, fn = node.arguments?.[0];
   return node.type === 'CallExpression' && callee?.type === 'MemberExpression' &&
-    !callee.computed && callee.property?.name === 'map' && callee.object?.type === 'ArrayExpression' &&
+    !callee.computed && ['map','some','every'].includes(callee.property?.name) && callee.object?.type === 'ArrayExpression' &&
     node.arguments.length === 1 && fn?.type === 'ArrowFunctionExpression' && !fn.async &&
     fn.params.length <= 3 && fn.params.every(p => p.type === 'Identifier') && pureCallbackExpression(fn.body);
 }
@@ -130,7 +130,7 @@ export function analyzePayloadAST(codeSnippet) {
       if (['CallExpression', 'NewExpression', 'OptionalCallExpression'].includes(node.type)) {
         if (['eval', 'Function', 'globalThis.eval', 'globalThis.Function', 'window.eval', 'window.Function'].includes(memberName(node.callee)))
           lexicalSinks.push({ sink: memberName(node.callee), node });
-        if (!literalMapCallback(node) && node.arguments?.some(arg => ['ArrowFunctionExpression', 'FunctionExpression'].includes(arg?.type)))
+        if (!literalArrayCallback(node) && node.arguments?.some(arg => ['ArrowFunctionExpression', 'FunctionExpression'].includes(arg?.type)))
           callbacks.push(node.loc?.start?.line || 1);
       }
       if (['MemberExpression', 'OptionalMemberExpression'].includes(node.type) &&
@@ -205,9 +205,9 @@ export function analyzePayloadAST(codeSnippet) {
           const name = memberName(node.callee);
           const args = (node.arguments || []).map(a => next(a));
           const all = union(...args);
-          if (literalMapCallback(node)) {
+          if (literalArrayCallback(node)) {
             const receiver = next(node.callee.object);
-            const value = executeFunction(node.arguments[0], [receiver, new Set(), receiver], env, depth + 1, '<literal-array-map>');
+            const value = executeFunction(node.arguments[0], [receiver, new Set(), receiver], env, depth + 1, '<literal-array-callback>');
             // Conservatively preserve input and callback-result taint.
             return union(receiver, value);
           }
@@ -216,7 +216,10 @@ export function analyzePayloadAST(codeSnippet) {
           for (const arg of node.arguments || []) {
             if (!['ArrowFunctionExpression', 'FunctionExpression'].includes(arg?.type)) continue;
             const origins = union(all, new Set(['unknown-callback-input']));
-            executeFunction(arg, (arg.params || []).map(() => origins), env, depth + 1, '<unknown-callback>');
+            const callbackResult = executeFunction(arg, (arg.params || []).map(() => origins), env, depth + 1, '<unknown-callback>');
+            // An unresolved caller can return its callback's result. Preserve
+            // possible origins without removing the existing uncertainty.
+            for (const source of callbackResult) all.add(source);
           }
           if (isGlobalEval(name) || imports.get(name) === 'eval') mark(name || 'eval', node, all, true);
           if (isExec(name)) mark(name, node, all);
