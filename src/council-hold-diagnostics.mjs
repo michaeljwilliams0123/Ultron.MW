@@ -18,6 +18,17 @@ const EVIDENCE = new Set([
 const ENHANCED = new Set(['critical-owner-authority-and-enhanced-validation-required',
   'enhanced-validation-required']);
 const THRESHOLDS = [4, 5, 6, 7, 7];
+function outageRole(role) {
+  return role === 'Builder' || role === 'Skeptic' || role === 'Sentinel';
+}
+function validUnavailableModels(models) {
+  if (!Array.isArray(models) || (models.length !== 2 && models.length !== 3)) return false;
+  const first = models[0], second = models[1];
+  if (!outageRole(first) || !outageRole(second) || first === second) return false;
+  if (models.length === 2) return true;
+  const third = models[2];
+  return outageRole(third) && third !== first && third !== second;
+}
 export function describeMergeHold(observed, shadow) {
   const result = category => Object.freeze({
     schema: 'ultron.council-hold-diagnostic.v1',
@@ -45,11 +56,7 @@ export function describeMergeHold(observed, shadow) {
   if (REVIEW.has(shadow.reason)) {
     if (shadow.reason === 'tier-quorum-not-met' && shadow.approvedCount >= shadow.requiredCount)
       return result('unverified');
-    if (shadow.reason === 'multiple-model-outages' &&
-        (!Array.isArray(shadow.unavailableModels) ||
-         shadow.unavailableModels.length < 2 ||
-         new Set(shadow.unavailableModels).size !== shadow.unavailableModels.length ||
-         shadow.unavailableModels.some(role => !['Builder','Skeptic','Sentinel'].includes(role))))
+    if (shadow.reason === 'multiple-model-outages' && !validUnavailableModels(shadow.unavailableModels))
       return result('unverified');
     return result(shadow.riskTier <= 2 ? 'review-friction' : 'enhanced-review');
   }

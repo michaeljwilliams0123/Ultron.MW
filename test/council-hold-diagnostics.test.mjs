@@ -48,3 +48,18 @@ test('contradictory eligible or quorum results are not validated',()=>{
   assert.equal(describeMergeHold(observed,bad).category,'unverified');
  }
 });
+
+test('sparse unavailable-model records do not establish review friction',()=>{
+ const r=describeMergeHold(observed,{...fixture('multiple-model-outages'),unavailableModels:['Builder',,]});
+ assert.equal(r.category,'unverified');
+ assert.equal(r.authorizesMerge,false);
+});
+
+
+test('outages require two or three distinct recognized model roles',()=>{
+ const valid=describeMergeHold(observed,{...fixture('multiple-model-outages'),unavailableModels:['Sentinel','Builder','Skeptic']});
+ assert.equal(valid.category,'review-friction');
+ for(const roles of [['Builder','Skeptic','Builder'],['Builder','Skeptic','Other'],['Builder','Skeptic','Sentinel','Other'],['Builder',undefined]]){
+  assert.equal(describeMergeHold(observed,{...fixture('multiple-model-outages'),unavailableModels:roles}).category,'unverified');
+ }
+});
