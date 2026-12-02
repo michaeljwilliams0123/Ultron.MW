@@ -1,4 +1,4 @@
-"""Council swim-lane routing and scoring for Ultron dual-route supervisor.
+﻿"""Council swim-lane routing and scoring for Ultron dual-route supervisor.
 
 Maps each council role to preferred paths (mcp vs native) and produces
 a structured recommendation after dual execution.
@@ -18,7 +18,7 @@ class SwimLaneScore(TypedDict):
     reason: str
 
 # Canonical preferences (title-case matches COUNCIL_APP_ROLES + Core)
-# Lower-case aliases used by live hourly receipts are also registered.
+# Lower-case aliases used by live hourly receipts normalize to canonical roles.
 ROLE_PREFERENCES: dict[str, dict] = {
     # Live receipt roles
     "planner":   {"preferred": "mcp",  "weight": 0.80, "reason": "needs live PR/repo inventory"},
@@ -36,16 +36,22 @@ ROLE_PREFERENCES: dict[str, dict] = {
     "Core":      {"preferred": "both", "weight": 1.00, "reason": "supervisor synthesis of both lanes"},
 }
 
+_ROLE_ALIASES: dict[str, str] = {
+    "skeptic": "Skeptic",
+    "sentinel": "Sentinel",
+}
+
 def _norm(role: str) -> str:
     if not role:
         return "Core"
-    # Prefer exact match, then title-case, then lower
+    lower = role.lower()
+    if lower in _ROLE_ALIASES:
+        return _ROLE_ALIASES[lower]
     if role in ROLE_PREFERENCES:
         return role
     title = role[:1].upper() + role[1:].lower()
     if title in ROLE_PREFERENCES:
         return title
-    lower = role.lower()
     if lower in ROLE_PREFERENCES:
         return lower
     return role

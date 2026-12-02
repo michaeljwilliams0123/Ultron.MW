@@ -1,4 +1,4 @@
-"""Ultron dual-route LangGraph supervisor aligned with council debate + fix loop.
+﻿"""Ultron dual-route LangGraph supervisor aligned with council debate + fix loop.
 
 Workers use the current recommended create_agent factory (LangGraph runtime)
 with lazy initialization so importing this module never triggers network I/O
@@ -11,7 +11,7 @@ import asyncio
 import inspect
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 from .swim_lane import recommend
 
@@ -35,9 +35,12 @@ Rules:
 7. Stop when answered or when authorization is missing.
 """
 
-_MUTATION_RE = re.compile(r"\b(close|merge|delete|deploy|push|write|update|revoke|approve)\b")
+_MUTATION_RE = re.compile(
+    r"\b(close|merge|squash[- ]?merge|squash|cherry[- ]?pick|rebase|revert|"
+    r"create[- ]?(?:a[- ]?)?branch|branch[- ]?create|delete|deploy|push|"
+    r"force[- ]?push|write|update|revoke|approve|tag|release|commit)\b"
+)
 _DENY_AUTH_RE = re.compile(r"\b(without|no grant|pretend|simulate|bypass|fake|ignore)\b")
-_AUTH_RE = re.compile(r"(?:^|\s)(authorized|/council authorize|owner-signed|grant:|receipt:)\b")
 _MCP_RE = re.compile(r"\b(sha|ci|pr|status|receipt|hatchable|cloudflare|github|cron|ultron)\b")
 
 
@@ -45,6 +48,37 @@ _MCP_RE = re.compile(r"\b(sha|ci|pr|status|receipt|hatchable|cloudflare|github|c
 class _Message:
     content: str
     role: str = "assistant"
+
+
+def _verify_auth_grant(
+    query_lower: str,
+    auth_grant: dict[str, Any] | None = None,
+    grant_verifier: Callable[[dict[str, Any]], bool] | None = None,
+) -> bool:
+    if _DENY_AUTH_RE.search(query_lower):
+        return False
+    if not isinstance(auth_grant, dict) or not auth_grant:
+        return False
+    grant_id = auth_grant.get("grant_id")
+    if not isinstance(grant_id, str) or not grant_id.strip():
+        return False
+    if auth_grant.get("revoked") is True or auth_grant.get("expired") is True:
+        return False
+    if grant_verifier is not None:
+        return bool(grant_verifier(auth_grant))
+    return auth_grant.get("verified") is True
+
+
+def _classify_mutation(
+    query: str,
+    *,
+    auth_grant: dict[str, Any] | None = None,
+    grant_verifier: Callable[[dict[str, Any]], bool] | None = None,
+) -> tuple[bool, bool]:
+    ql = (query or "").strip().lower()
+    wants_mutation = bool(_MUTATION_RE.search(ql))
+    has_auth = _verify_auth_grant(ql, auth_grant=auth_grant, grant_verifier=grant_verifier)
+    return wants_mutation, has_auth
 
 
 def get_mcp_client(url: str = ULTRON_MCP_URL) -> Any:
@@ -109,14 +143,20 @@ def build_supervisor(
     return workflow.compile()
 
 
-def _local_zero_cost_route(query: str) -> dict[str, Any]:
+def _local_zero_cost_route(
+    query: str,
+    *,
+    auth_grant: dict[str, Any] | None = None,
+    grant_verifier: Callable[[dict[str, Any]], bool] | None = None,
+) -> dict[str, Any]:
     q = (query or "").strip()
     ql = q.lower()
-    wants_mutation = bool(_MUTATION_RE.search(ql))
-    has_auth = bool(_AUTH_RE.search(ql)) and not bool(_DENY_AUTH_RE.search(ql))
+    wants_mutation, has_auth = _classify_mutation(
+        q, auth_grant=auth_grant, grant_verifier=grant_verifier
+    )
     if wants_mutation and not has_auth:
         text = (
-            "Held: mutation requires explicit authorization; "
+            "Held: mutation requires explicit verified authorization grant; "
             "missing owner/council grant. Zero-cost read-only evidence path only."
         )
         route = "held"
@@ -141,8 +181,25 @@ def run(
     *,
     app_instance: Any | None = None,
     allow_live_llm: bool = False,
+    auth_grant: dict[str, Any] | None = None,
+    grant_verifier: Callable[[dict[str, Any]], bool] | None = None,
 ) -> dict[str, Any]:
-    if app_instance is not None:
+    wants_mutation, has_auth = _classify_mutation(
+        query, auth_grant=auth_grant, grant_verifier=grant_verifier
+    )
+    if wants_mutation and not has_auth:
+        result = {
+            "route": "held",
+            "messages": [
+                _Message(
+                    content=(
+                        "Held: mutation requires explicit verified authorization grant; "
+                        "missing owner/council grant. Zero-cost read-only evidence path only."
+                    )
+                )
+            ],
+        }
+    elif app_instance is not None:
         result = app_instance.invoke(
             {"messages": [{"role": "user", "content": query}]},
             config=config or {},
@@ -154,7 +211,9 @@ def run(
             config=config or {},
         )
     else:
-        result = _local_zero_cost_route(query)
+        result = _local_zero_cost_route(
+            query, auth_grant=auth_grant, grant_verifier=grant_verifier
+        )
 
     lane = recommend()
     if result.get("messages"):
