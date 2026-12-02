@@ -68,8 +68,8 @@ const CANDIDATE_SQL=`SELECT s.slot_key,s.classification,
    WHEN count(*) = 0 THEN 0
    WHEN count(*) = count(DISTINCT COALESCE(NULLIF(e.details->>'role',''), '__legacy__'))
     AND (count(*) = 1 OR bool_and(NULLIF(e.details->>'role','') IS NOT NULL))
-    AND bool_and(e.details->>'creditCost'='0' AND e.details->>'paidFallback'='false'
-     AND e.details->>'sourceSha'=h.last_result->>'sha')
+    AND bool_and((e.details->>'creditCost'='0' AND e.details->>'paidFallback'='false'
+     AND e.details->>'sourceSha'=h.last_result->>'sha') IS TRUE)
    THEN 1
    ELSE 0
   END FROM brain_events e WHERE e.task_id=c.id
