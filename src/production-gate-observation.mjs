@@ -37,20 +37,23 @@ export function analyzeProductionObservation(input={}){
  // Release proof and explicit owner authority are separate observations.
  const owner=exact?release.lifecycle?.ownerAuthorizedProductionRelease:null;
  const verifiedRelease=release?.verified===true&&release.status==='verified'&&deploymentParityVerified;
+ const ownerVerified=verifiedRelease&&release.lifecycle?.authorizedSourceMerge===true&&owner===true&&
+  typeof dep.target==='string'&&/^hatchable-v[1-9][0-9]*$/.test(dep.target)&&
+  typeof dep.artifactDigest==='string'&&/^sha256:[a-f0-9]{64}$/.test(dep.artifactDigest);
  const claim=input.standingReleaseClaim;
  const standingVerified=verifiedRelease&&release.lifecycle?.authorizedSourceMerge===true&&owner===false&&
   claim?.authorityKind==='standing-policy-v1'&&claim.decision==='authorized'&&claim.exactBinding===true&&claim.independentReadback===true&&
   positive(claim.policyVersion)&&claim.receiptId===dep.receiptId&&claim.sourceSha===sourceSha&&
   typeof dep.target==='string'&&/^hatchable-v[1-9][0-9]*$/.test(dep.target)&&claim.target===dep.target&&
   typeof dep.artifactDigest==='string'&&/^sha256:[a-f0-9]{64}$/.test(dep.artifactDigest)&&claim.artifactDigest===dep.artifactDigest;
- if(verifiedRelease&&owner===true)
+ if(ownerVerified)
   add('owner-release-authorization','pass','readback-reports-owner-authorized-release','retain-evidence');
  else if(verifiedRelease&&owner===false)
   add('owner-release-authorization','inconclusive',standingVerified?'standing-policy-release-not-owner-grant':'owner-grant-not-reported-alternative-authority-unverified','verify-release-authority-kind');
  else add('owner-release-authorization','unknown','owner-release-evidence-incomplete','verify-release-authority-kind');
  if(standingVerified)
   add('standing-release-authorization','pass','readback-reports-exact-standing-policy-claim','retain-evidence',{receiptId:dep.receiptId,policyVersion:claim.policyVersion});
- else if(verifiedRelease&&owner===true)
+ else if(ownerVerified)
   add('standing-release-authorization','inconclusive','owner-grant-reported-standing-policy-not-established','retain-owner-grant-evidence');
  else add('standing-release-authorization','unknown','standing-policy-evidence-unavailable-or-mismatched','observe-existing-authorized-claim');
  const s=input.scheduler;

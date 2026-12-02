@@ -4,7 +4,7 @@ import {analyzeProductionObservation} from '../src/production-gate-observation.m
 const sha='a'.repeat(40);
 const window=(n)=>({windowHours:n,windowEndSlot:'2026-12-02T00:00Z',expectedSlots:n,recordedSlots:n,missingSlots:0,completedSlots:n,pendingSlots:0,historicalReconciled:0,pickupSloBreaches:0,onTimeFirstAttemptCandidates:n,onTime60sFirstAttemptCandidates:n});
 const input=()=>({sourceSha:sha,observedAt:'2026-12-02T01:24:06.423Z',
- release:{schema:'ultron.release-proof.v1',commitSha:sha,ci:{verified:true,workflowId:388875616,runId:1},council:{verified:true,quorum:'7/7',publisherAppId:5765239,checkRunId:2,ownerExceptionUsed:false},deployment:{verified:true,sourceSha:sha,receiptId:'deployment:12'},lifecycle:{verifiedDeployedSourceParity:true,ownerAuthorizedProductionRelease:true},driftDetails:{deploymentReceiptRecorded:true,independentManifestReadback:true}},
+ release:{schema:'ultron.release-proof.v1',commitSha:sha,ci:{verified:true,workflowId:388875616,runId:1},council:{verified:true,quorum:'7/7',publisherAppId:5765239,checkRunId:2,ownerExceptionUsed:false},deployment:{verified:true,sourceSha:sha,receiptId:'deployment:12'},lifecycle:{authorizedSourceMerge:true,verifiedDeployedSourceParity:true,ownerAuthorizedProductionRelease:true},driftDetails:{deploymentReceiptRecorded:true,independentManifestReadback:true}},
  scheduler:{schema:'ultron.scheduler-audit.v1',last24h:window(24),last7d:window(168),acceptance:'not-established'},
  repair:{schema:'ultron.autonomous-repairs.status.v1',ok:true,items:[]},
  composio:{status:503,error:'composio-ingress-unconfigured'}});
@@ -105,4 +105,18 @@ test('standing policy readback binds to the exact verified release without claim
  }
  x.release.lifecycle.authorizedSourceMerge=false;
  assert.equal(row(analyzeProductionObservation(x),'standing-release-authorization').disposition,'unknown');
+});
+
+test('contradictory owner grant evidence cannot pass the authority gate',()=>{
+ const x=input();
+ x.release.status='verified';x.release.verified=true;
+ x.release.deployment.target='hatchable-v184';
+ x.release.deployment.artifactDigest='sha256:'+'c'.repeat(64);
+ x.release.lifecycle.authorizedSourceMerge=false;
+ x.liveTarget='hatchable-v184';
+ assert.equal(row(analyzeProductionObservation(x),'owner-release-authorization').disposition,'unknown');
+ x.release.lifecycle.authorizedSourceMerge=true;
+ assert.equal(row(analyzeProductionObservation(x),'owner-release-authorization').disposition,'pass');
+ x.release.deployment.artifactDigest='invalid';
+ assert.equal(row(analyzeProductionObservation(x),'owner-release-authorization').disposition,'unknown');
 });
