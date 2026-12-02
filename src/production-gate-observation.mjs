@@ -28,11 +28,19 @@ export function analyzeProductionObservation(input={}){
   add('strict-council','pass','readback-reports-strict-quorum','retain-evidence',{checkRunId:council.checkRunId});
  else add('strict-council','unknown','strict-quorum-not-established','independent-exact-head-review');
  const dep=exact?release.deployment:null,details=exact?release.driftDetails:null;
- if(dep?.verified===true&&dep.sourceSha===sourceSha&&(input.liveTarget===undefined||dep.target===input.liveTarget)&&/^deployment:[1-9][0-9]*$/.test(dep.receiptId||'')&&release.lifecycle?.verifiedDeployedSourceParity===true&&details?.deploymentReceiptRecorded===true&&details.independentManifestReadback===true)
+ const deploymentParityVerified=dep?.verified===true&&dep.sourceSha===sourceSha&&(input.liveTarget===undefined||dep.target===input.liveTarget)&&/^deployment:[1-9][0-9]*$/.test(dep.receiptId||'')&&release.lifecycle?.verifiedDeployedSourceParity===true&&details?.deploymentReceiptRecorded===true&&details.independentManifestReadback===true;
+ if(deploymentParityVerified)
   add('deployment-parity','pass','readback-reports-exact-source-parity','retain-evidence',{receiptId:dep.receiptId});
  else if(exact&&dep?.verified===false&&typeof input.liveTarget==='string'&&/^hatchable-v[1-9][0-9]*$/.test(input.liveTarget)&&input.deployedReceipt?.target===input.liveTarget&&input.deployedReceipt.independentReadback===true&&positive(input.deployedReceipt.id)&&SHA.test(input.deployedReceipt.sourceSha||'')&&input.deployedReceipt.sourceSha!==sourceSha)
   add('deployment-parity','fail','previous-receipt-source-differs-from-current-main','reconcile-live-manifest-and-authorized-release',{previousReceiptId:input.deployedReceipt.id,previousSourceSha:input.deployedReceipt.sourceSha});
  else add('deployment-parity','unknown','exact-source-manifest-not-verified','reconcile-live-manifest');
+ // Release proof and explicit owner authority are separate observations.
+ const owner=exact?release.lifecycle?.ownerAuthorizedProductionRelease:null;
+ if(release?.verified===true&&release.status==='verified'&&deploymentParityVerified&&owner===true)
+  add('owner-release-authorization','pass','readback-reports-owner-authorized-release','retain-evidence');
+ else if(exact&&owner===false)
+  add('owner-release-authorization','blocked','owner-release-authorization-not-established','verify-owner-authorization');
+ else add('owner-release-authorization','unknown','owner-release-evidence-incomplete','verify-owner-authorization');
  const s=input.scheduler;
  const a=s?.schema==='ultron.scheduler-audit.v1'?window(s.last24h,24):null;
  const b=s?.schema==='ultron.scheduler-audit.v1'?window(s.last7d,168):null;

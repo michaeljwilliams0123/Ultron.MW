@@ -65,3 +65,21 @@ test('scheduler evidence must match the closed slot at observation time',()=>{
  y.scheduler.last24h.windowEndSlot=y.scheduler.last7d.windowEndSlot='2026-12-02T01:00Z';
  assert.equal(row(analyzeProductionObservation(y),'scheduler').disposition,'unknown');
 });
+
+test('verified deployment parity is not owner release authorization',()=>{
+ const x=input();
+ x.release.status='verified';
+ x.release.verified=true;
+ x.release.deployment.target='hatchable-v184';
+ x.release.deployment.artifactDigest='sha256:'+'c'.repeat(64);
+ x.release.lifecycle.ownerAuthorizedProductionRelease=false;
+ x.liveTarget='hatchable-v184';
+ const r=analyzeProductionObservation(x);
+ assert.equal(row(r,'deployment-parity').disposition,'pass');
+ assert.equal(row(r,'owner-release-authorization').disposition,'blocked');
+ assert.equal(r.productionAccepted,false);
+ x.release.lifecycle.ownerAuthorizedProductionRelease=true;
+ assert.equal(row(analyzeProductionObservation(x),'owner-release-authorization').disposition,'pass');
+ x.release.lifecycle.verifiedDeployedSourceParity=false;
+ assert.equal(row(analyzeProductionObservation(x),'owner-release-authorization').disposition,'unknown');
+});
