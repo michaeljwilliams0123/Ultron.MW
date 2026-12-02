@@ -13,13 +13,13 @@ function proposal(){
 }
 async function setup(t){
  const db=new PGlite();t.after(()=>db.close());
- await db.exec('CREATE TABLE brain_owner_passkeys(credential_id text PRIMARY KEY,public_key_spki text NOT NULL,revoked_at timestamptz); CREATE TABLE brain_runtime_control(id integer PRIMARY KEY,paused boolean,version integer); INSERT INTO brain_runtime_control VALUES(1,false,7)');
- await db.query('INSERT INTO brain_owner_passkeys VALUES($1,$2,NULL)',[credentialId,pub]);
+ await db.exec('CREATE TABLE brain_owner_passkeys(credential_id text PRIMARY KEY,public_key_spki text NOT NULL,revoked_at timestamptz,sign_count bigint NOT NULL DEFAULT 0,last_used_at timestamptz); CREATE TABLE brain_runtime_control(id integer PRIMARY KEY,paused boolean,version integer); INSERT INTO brain_runtime_control VALUES(1,false,7)');
+ await db.query('INSERT INTO brain_owner_passkeys(credential_id,public_key_spki,revoked_at) VALUES($1,$2,NULL)',[credentialId,pub]);
  await db.exec(await readFile(new URL('../cloud/hatchable/migrations/0057_disabled_merge_enrollment.sql',import.meta.url),'utf8'));
  return db;
 }
-function proof(challenge,{origin='https://ultron-mw-cloud.hatchable.site',flags=5}={}){
- const auth=Buffer.alloc(37);createHash('sha256').update('ultron-mw-cloud.hatchable.site').digest().copy(auth);auth[32]=flags;
+function proof(challenge,{origin='https://ultron-mw-cloud.hatchable.site',flags=5,counter=0}={}){
+ const auth=Buffer.alloc(37);createHash('sha256').update('ultron-mw-cloud.hatchable.site').digest().copy(auth);auth[32]=flags;auth.writeUInt32BE(counter,33);
  const client=Buffer.from(JSON.stringify({type:'webauthn.get',challenge,origin,crossOrigin:false}));
  return {credentialId,authenticatorData:auth.toString('base64url'),clientDataJSON:client.toString('base64url'),signature:sign('sha256',Buffer.concat([auth,createHash('sha256').update(client).digest()]),pair.privateKey).toString('base64url')};
 }
@@ -45,4 +45,16 @@ test('B02/B04 wrong origin, missing UV, tampered scope, stopped or revoked runti
  await db.exec('UPDATE brain_runtime_control SET paused=false; UPDATE brain_owner_passkeys SET revoked_at=now()');
  assert.equal((await submitDisabledMergeEnrollment({db,policy,proof:proof(p.challenge)})).ok,false);
  assert.equal((await db.query('SELECT count(*) AS n FROM brain_standing_merge_policies')).rows[0].n,0);
+});
+
+test('B02 authenticators with counters cannot replay a counter across different merge enrollment challenges',async t=>{
+ const db=await setup(t),first=proposal(),second={...first,policyId:'smp-db-fixture-002',policyVersion:2};
+ const a=await prepareDisabledMergeEnrollment({db,policy:first}),b=await prepareDisabledMergeEnrollment({db,policy:second});
+ assert.equal(a.ok,true);assert.equal(b.ok,true);
+ assert.notEqual(a.challenge,b.challenge);
+ assert.equal((await submitDisabledMergeEnrollment({db,policy:first,proof:proof(a.challenge,{counter:1})})).ok,true);
+ assert.equal((await submitDisabledMergeEnrollment({db,policy:second,proof:proof(b.challenge,{counter:1})})).ok,false);
+ assert.equal((await submitDisabledMergeEnrollment({db,policy:second,proof:proof(b.challenge,{counter:2})})).ok,true);
+ const row=(await db.query('SELECT sign_count FROM brain_owner_passkeys')).rows[0];
+ assert.equal(Number(row.sign_count),2);
 });
