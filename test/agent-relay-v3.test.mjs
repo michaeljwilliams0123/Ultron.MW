@@ -128,10 +128,15 @@ test('v3 rejects noncanonical signature padding bits and future timestamps',asyn
  const {env,db}=setup(t);
  const req=request('events','Grok');
  const origSig=req.headers.get('x-ultron-signature');
- const canonicalLast='AQgw';
- const altLast=canonicalLast.includes(origSig.at(-1))?'B':canonicalLast[0];
- const malleable=new Request(req,{headers:{...Object.fromEntries(req.headers),'x-ultron-signature':origSig.slice(0,-1)+altLast}});
- assert.equal((await worker.fetch(malleable,env)).status,401);
+ const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+ const canonicalIndex=alphabet.indexOf(origSig.at(-1));
+ assert.equal(canonicalIndex%16,0);
+ for(let offset=1;offset<16;offset++){
+  const alias=origSig.slice(0,-1)+alphabet[canonicalIndex+offset];
+  assert.deepEqual(Buffer.from(alias,'base64url'),Buffer.from(origSig,'base64url'));
+  const malleable=new Request(req,{headers:{...Object.fromEntries(req.headers),'x-ultron-signature':alias}});
+  assert.equal((await worker.fetch(malleable,env)).status,401);
+ }
  assert.equal((await call(env,'events','Grok',undefined,{ts:Date.now()+61000})).status,401);
  assert.equal(db.prepare('SELECT count(*) AS n FROM agent_relay_v3_nonces').get().n,0);
 });
