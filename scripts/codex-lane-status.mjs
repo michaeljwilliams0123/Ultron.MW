@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { parseCodexCall, codexRecordPaths } from '../src/codex-call.mjs';
 import { assessCodexLane, validateCodexLaneReadback,
-  validateCodexWorkflowInventory } from '../src/codex-lane-evidence.mjs';
+  normalizeCodexVerificationRuns } from '../src/codex-lane-evidence.mjs';
 import { resolveCodexAuthor } from '../docs/core/codex-authors.mjs';
 const exec = promisify(execFile);
 const REPO = 'michaeljwilliams0123/Ultron.MW';
@@ -61,15 +61,15 @@ async function optionalRecord(path, head) {
     throw Error('Task record could not be verified');
   return JSON.parse(Buffer.from(raw.content, 'base64').toString('utf8'));
 }
-async function runs(event, sha) {
+async function runs(event, sha, workflow) {
   const query = '?event=' + encodeURIComponent(event) +
     '&head_sha=' + sha + '&per_page=100';
   const list = await get(ROOT + '/actions/runs' + query);
-  return validateCodexWorkflowInventory(list).filter(run => run.head_sha === sha &&
+  return normalizeCodexVerificationRuns(list, workflow).filter(run => run.head_sha === sha &&
     run.event === event);
 }
-async function pullRuns(sha) {
-  const results = await runs('pull_request', sha);
+async function pullRuns(sha, workflow) {
+  const results = await runs('pull_request', sha, workflow);
   const accepted = results.filter(run =>
     run.name === 'Ultron core verification');
   const enriched = [];
@@ -97,10 +97,11 @@ async function main() {
   const source = await atBranch('docs/proposals/issue-' + call.issueNumber +
     '.md', pr.head.sha);
   const paths = codexRecordPaths(call);
+  const workflow = await get(ROOT + '/actions/workflows/verify.yml');
   const [claim, receipt, pulls, dispatched, ownerComments] = await Promise.all([
     optionalRecord(paths.claim, pr.head.sha),
     optionalRecord(paths.receipt, pr.head.sha),
-    pullRuns(pr.head.sha), runs('workflow_dispatch', pr.head.sha),
+    pullRuns(pr.head.sha, workflow), runs('workflow_dispatch', pr.head.sha, workflow),
     get(ROOT + '/issues/' + pr.number + '/comments?per_page=100'),
   ]);
   if (!Array.isArray(ownerComments) || ownerComments.length >= 100)
