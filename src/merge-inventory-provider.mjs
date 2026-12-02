@@ -53,6 +53,6 @@ export async function observeMergeInventory({prNumber,baseSha,headSha,read}={}){
   const inventory=mergeChangeInventory(rows);
   const fresh=await read(path);
   if(!prMatches(fresh,prNumber,baseSha,headSha)||fresh.changed_files!==p.changed_files||!mainMatches(await read('/git/ref/heads/main'),baseSha))return deny('target-superseded');
-  return Object.freeze({ok:true,schema:'ultron.merge-inventory-observation.v1',repositoryId:ULTRON_REPOSITORY_ID,prNumber,baseSha,headSha,baseTreeSha:base.tree.sha,headTreeSha:head.tree.sha,count:inventory.count,digest:inventory.digest,authorizesMerge:false});
+  return Object.freeze({ok:true,schema:'ultron.merge-inventory-observation.v1',repositoryId:ULTRON_REPOSITORY_ID,prNumber,baseSha,headSha,baseTreeSha:base.tree.sha,headTreeSha:head.tree.sha,count:inventory.count,digest:inventory.digest,paths:Object.freeze(rows.map(row=>row.path).sort()),authorizesMerge:false});
  }catch{return deny('provider-inventory-unavailable');}
 }

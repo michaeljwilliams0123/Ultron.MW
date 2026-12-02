@@ -7,6 +7,7 @@ import {evaluateTrustedCouncilGate,gatePasses,applyAdaptivePolicy} from '../src/
 
 import {planCouncilRemediation} from '../src/council-hold-remediation.mjs';
 import {evaluateAdaptiveShadow} from '../src/council-adaptive-governance.mjs';
+import {classifyMergeInventoryEvidence} from '../src/merge-inventory-admission.mjs';
 
 function read(path){
  if(typeof path!=='string'||!path||path.includes('..'))return null;
@@ -37,7 +38,8 @@ try{
 }
 const policy=read('config/council-adaptive-policy.json');
 const result=applyAdaptivePolicy(legacy,adaptiveShadow,policy);
-writeFileSync('council-release-gate.json',JSON.stringify({...result,adaptiveShadow},null,2)+'\n');
+const mergeInventoryDiagnostic=classifyMergeInventoryEvidence({pr,observation:read(process.env.COUNCIL_MERGE_INVENTORY_FILE),filesData});
+writeFileSync('council-release-gate.json',JSON.stringify({...result,adaptiveShadow,mergeInventoryDiagnostic},null,2)+'\n');
 const pass=gatePasses(result,pr?.head?.sha,pr?.number);
 const remediation=planCouncilRemediation({result,receipt,taintEvidence:read(process.env.COUNCIL_TAINT_EVIDENCE_FILE)});
 writeFileSync('council-hold-remediation.json',JSON.stringify(remediation,null,2)+'\n');
@@ -57,6 +59,7 @@ const summary=[
   result.overrideUsed?'SIGNED OWNER EXCEPTION #'+result.overrideCommentId:'none'),
  '**Remediation route:** '+(remediation?.route||'unavailable'),
  '**Adaptive v3 shadow:** '+adaptiveShadow.decision+' ('+adaptiveShadow.reason+'); tier '+String(adaptiveShadow.riskTier??'unknown')+'; quorum '+String(adaptiveShadow.requiredCount??'unknown')+'/7; no merge authority',
+ '**Merge inventory diagnostic:** '+mergeInventoryDiagnostic.status+' ('+mergeInventoryDiagnostic.reason+'); no merge authority',
  'Seven logical role votes are not seven independent authenticated GitHub accounts.',
  'No Council decision overrides required tests, branch rules or deployment gates.'
 ].join('\n')+'\n';
