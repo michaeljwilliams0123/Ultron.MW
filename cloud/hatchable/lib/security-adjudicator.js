@@ -10,7 +10,7 @@ const OPERATIONS=new Set([
  'pr.comment',
  'webhook.configure','cloud.note.create','mcp.queue.submit','mcp.task.control',
  'graph.workbook.cell.write','github.issue.write','gitlab.branch.create',
- 'owner.passkey.enroll','repair.branch.create'
+ 'owner.passkey.enroll','repair.branch.create','relay.v3.notify','relay.v3.ack'
 ]);
 const GRANT_SCHEMA='ultron.security-grant.v1';
 const ISSUER='ultron-owner-authority';
