@@ -1,0 +1,104 @@
+{
+  "schema": "ultron.production-gate-observation.v1",
+  "sourceSha": "bee83eb5b10d2ea065b1291450a284af6fe040b1",
+  "observedAt": "2026-12-02T01:24:06.423Z",
+  "authority": "advisory-readback-projection",
+  "productionAccepted": false,
+  "gates": [
+    {
+      "id": "exact-main-ci",
+      "disposition": "unknown",
+      "reason": "exact-main-ci-not-verified",
+      "nextAction": "observe-existing-run"
+    },
+    {
+      "id": "strict-council",
+      "disposition": "unknown",
+      "reason": "strict-quorum-not-established",
+      "nextAction": "independent-exact-head-review"
+    },
+    {
+      "id": "deployment-parity",
+      "disposition": "fail",
+      "reason": "previous-receipt-source-differs-from-current-main",
+      "nextAction": "reconcile-live-manifest-and-authorized-release",
+      "metrics": {
+        "previousReceiptId": 12,
+        "previousSourceSha": "11633106d1a5ba59c4caab2c9e20de31f4a29441"
+      }
+    },
+    {
+      "id": "scheduler",
+      "disposition": "fail",
+      "reason": "observed-pickup-breaches",
+      "nextAction": "diagnose-dispatch-vs-pickup",
+      "metrics": {
+        "last24h": {
+          "windowHours": 24,
+          "windowEndSlot": "2026-12-02T00:00Z",
+          "expectedSlots": 24,
+          "recordedSlots": 23,
+          "missingSlots": 1,
+          "completedSlots": 10,
+          "pendingSlots": 13,
+          "historicalReconciled": 0,
+          "pickupSloBreaches": 22,
+          "onTimeFirstAttemptCandidates": 1,
+          "onTime60sFirstAttemptCandidates": 1
+        },
+        "last7d": {
+          "windowHours": 168,
+          "windowEndSlot": "2026-12-02T00:00Z",
+          "expectedSlots": 168,
+          "recordedSlots": 154,
+          "missingSlots": 14,
+          "completedSlots": 140,
+          "pendingSlots": 14,
+          "historicalReconciled": 0,
+          "pickupSloBreaches": 134,
+          "onTimeFirstAttemptCandidates": 20,
+          "onTime60sFirstAttemptCandidates": 20
+        }
+      }
+    },
+    {
+      "id": "repair",
+      "disposition": "inconclusive",
+      "reason": "no-repair-inventory-observed",
+      "nextAction": "prove-bounded-authorized-repair",
+      "metrics": {
+        "observedItems": 0
+      }
+    },
+    {
+      "id": "composio",
+      "disposition": "blocked",
+      "reason": "ingress-configuration-unavailable",
+      "nextAction": "enroll-provider-binding"
+    },
+    {
+      "id": "scoped-github-write",
+      "disposition": "unknown",
+      "reason": "grant-write-readback-recovery-not-collected",
+      "nextAction": "collect-existing-authorized-evidence"
+    },
+    {
+      "id": "reef",
+      "disposition": "unknown",
+      "reason": "independent-held-out-results-not-collected",
+      "nextAction": "collect-existing-authorized-evidence"
+    },
+    {
+      "id": "admin-operator",
+      "disposition": "unknown",
+      "reason": "sandbox-mutation-compensation-not-collected",
+      "nextAction": "collect-existing-authorized-evidence"
+    },
+    {
+      "id": "agent-invocation",
+      "disposition": "unknown",
+      "reason": "six-live-worker-executions-not-collected",
+      "nextAction": "collect-existing-authorized-evidence"
+    }
+  ]
+}
