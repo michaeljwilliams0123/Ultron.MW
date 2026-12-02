@@ -1,4 +1,4 @@
-const PREFIX='/__ultron/webhooks/';
+﻿const PREFIX='/__ultron/webhooks/';
 const V2=Object.freeze({agents:['ChatGPT','Gemini'],version:'ULTRON-WEBHOOK-v2',events:'agent_relay_v2_events',nonces:'agent_relay_v2_nonces'});
 const V3=Object.freeze({agents:['ChatGPT','Gemini','Grok'],version:'ULTRON-WEBHOOK-v3',events:'agent_relay_v3_events',nonces:'agent_relay_v3_nonces'});
 const TYPES=new Set(['coordination','verification','canary','receipt']);
@@ -20,7 +20,8 @@ async function boundedBody(request) {
 }
 async function authenticate(request,env,url,raw,now,protocol) {
   const agent=request.headers.get('x-ultron-agent'),ts=request.headers.get('x-ultron-timestamp'),nonce=request.headers.get('x-ultron-nonce'),sig=request.headers.get('x-ultron-signature');
-  if(!protocol.agents.includes(agent)||!/^\d{13}$/.test(ts??'')||now-Number(ts)>PAST||Number(ts)-now>FUTURE||!NONCE.test(nonce??'')||!/^[A-Za-z0-9_-]{86}$/.test(sig??''))return null;
+  const sigRe=protocol===V3?/^[A-Za-z0-9_-]{85}[AQgw]$/:/^[A-Za-z0-9_-]{86}$/;
+  if(!protocol.agents.includes(agent)||!/^\d{13}$/.test(ts??'')||now-Number(ts)>PAST||Number(ts)-now>FUTURE||!NONCE.test(nonce??'')||!sigRe.test(sig??''))return null;
   let keys;try{keys=JSON.parse(env.AGENT_PUBLIC_KEYS)}catch{return null}
   if(!keys||typeof keys!=='object'||Array.isArray(keys)||Object.keys(keys).length!==protocol.agents.length)return null;
   const registered=protocol.agents.map(name=>Object.hasOwn(keys,name)?keys[name]:null);
