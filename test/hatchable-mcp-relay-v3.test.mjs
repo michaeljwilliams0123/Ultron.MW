@@ -166,3 +166,101 @@ test('two concurrently admitted distinct grants for one message create exactly o
  assert.equal(denied.reason,'authority-denied');
  assert.deepEqual((await pg.query("SELECT (SELECT count(*)::int FROM brain_events) AS events,(SELECT count(*)::int FROM brain_authority_grants) AS grants")).rows[0],{events:1,grants:1});
 });
+
+test('ultron_relay_notify and ultron_relay_ack MCP entrypoints and validation boundaries fail closed',async()=>{
+ const moduleUrl='data:text/javascript;base64,'+Buffer.from(transformed).toString('base64');
+ const notifySrc=(await readFile(new URL('../cloud/hatchable/mcp/ultron_relay_notify.js',import.meta.url),'utf8')).replace("'lib/mcp-relay-v3.js'",JSON.stringify(moduleUrl));
+ const ackSrc=(await readFile(new URL('../cloud/hatchable/mcp/ultron_relay_ack.js',import.meta.url),'utf8')).replace("'lib/mcp-relay-v3.js'",JSON.stringify(moduleUrl));
+ const notifyMod=await import('data:text/javascript;base64,'+Buffer.from(notifySrc).toString('base64'));
+ const ackMod=await import('data:text/javascript;base64,'+Buffer.from(ackSrc).toString('base64'));
+ assert.equal(notifyMod.access,'admin');
+ assert.equal(ackMod.access,'admin');
+ assert.equal(notifyMod.default.name,'ultron_relay_notify');
+ assert.equal(ackMod.default.name,'ultron_relay_ack');
+
+ // Invalid mode rejected
+ assert.deepEqual(await notifyMod.default.handler({mode:'bogus',request:{}},{}),{ok:false,status:'held',reason:'invalid-mode'});
+ assert.deepEqual(await ackMod.default.handler({mode:'bogus',request:{}},{}),{ok:false,status:'held',reason:'invalid-mode'});
+
+ // Handler prepare + submit round-trip
+ const db=makeDb();
+ const nReq={sender:'ChatGPT',recipient:'Grok',messageId:'MSG-MCP-HANDLER-1',eventType:'verification',expectedProfileVersion:14,expectedStopVersion:7};
+ const nPrep=await notifyMod.default.handler({mode:'prepare',request:nReq},{});
+ assert.equal(nPrep.ok,true);
+ const nEnv=await signGrant(nPrep.grantRequest);
+ const nSub=await notifyMod.default.handler({mode:'submit',request:nReq,envelope:nEnv},{db,config});
+ assert.equal(nSub.ok,true);
+ assert.equal(nSub.dispatched,false);
+
+ const aReq={agent:'Grok',messageId:'MSG-MCP-HANDLER-1',leaseToken:'11111111-2222-4333-8444-555555555555',fencingGeneration:1,expectedProfileVersion:14,expectedStopVersion:7};
+ const aPrep=await ackMod.default.handler({mode:'prepare',request:aReq},{});
+ assert.equal(aPrep.ok,true);
+ const aEnv=await signGrant(aPrep.grantRequest);
+ const aSub=await ackMod.default.handler({mode:'submit',request:aReq,envelope:aEnv},{db,config});
+ assert.equal(aSub.ok,true);
+ assert.equal(aSub.dispatched,false);
+
+ // Normalization negative cases
+ for(const bad of [null,[],'str']){
+  assert.equal((await prepareRelayNotify(bad)).reason,'invalid-request');
+  assert.equal((await prepareRelayAck(bad)).reason,'invalid-request');
+ }
+ const baseN={sender:'ChatGPT',recipient:'Gemini',messageId:'MSG-VALID-1',eventType:'canary',expectedProfileVersion:14,expectedStopVersion:7};
+ assert.equal((await prepareRelayNotify({...baseN,messageId:'ab'})).reason,'invalid-message-id');
+ assert.equal((await prepareRelayNotify({...baseN,correlationId:'bad id!'})).reason,'invalid-correlation-id');
+ assert.equal((await prepareRelayNotify({...baseN,eventType:'unknown'})).reason,'invalid-event-type');
+ assert.equal((await prepareRelayNotify({...baseN,expectedProfileVersion:0})).reason,'invalid-profile-version');
+ assert.equal((await prepareRelayNotify({...baseN,expectedStopVersion:0})).reason,'invalid-stop-version');
+
+ const baseA={agent:'Gemini',messageId:'MSG-VALID-1',leaseToken:'11111111-2222-4333-8444-555555555555',fencingGeneration:1,expectedProfileVersion:14,expectedStopVersion:7};
+ assert.equal((await prepareRelayAck({...baseA,agent:'Claude'})).reason,'invalid-agent');
+ assert.equal((await prepareRelayAck({...baseA,fencingGeneration:0})).reason,'invalid-fence');
+ assert.equal((await prepareRelayAck({...baseA,expectedProfileVersion:1.5})).reason,'invalid-profile-version');
+ assert.equal((await prepareRelayAck({...baseA,expectedStopVersion:-1})).reason,'invalid-stop-version');
+
+ // Canonical payload & infra fail-closed checks
+ await assert.rejects(()=>buildRelayV3CanonicalPayload({method:'PUT',pathWithQuery:'/__ultron/webhooks/relay',agent:'ChatGPT',timestamp:1,nonce:'n'}),/invalid-method/);
+ await assert.rejects(()=>buildRelayV3CanonicalPayload({method:'POST',pathWithQuery:'/__ultron/webhooks/relay',agent:'Claude',timestamp:1,nonce:'n'}),/invalid-agent/);
+ assert.equal((await executeRelayNotify({db:null,config,request:nReq,envelope:nEnv})).reason,'db-unavailable');
+ assert.equal((await executeRelayAck({db,config:{get:async()=>'{bad-json'},request:aReq,envelope:aEnv})).reason,'trusted-adjudicator-key-unavailable');
+});
+
+test('executeRelayAck PGlite concurrency deduplicates same fence and isolates distinct fences',async t=>{
+ const {PGlite}=await import('@electric-sql/pglite');
+ const pg=new PGlite(); t.after(()=>pg.close());
+ for(const migration of ["0001_tasks.sql","0002_events.sql","0008_admin_grants.sql","0010_runtime_stop.sql","0016_owner_autonomy_profile.sql","0057_relay_v3_authorization_dedup.sql"]){
+  await pg.exec(await readFile(new URL('../cloud/hatchable/migrations/'+migration,import.meta.url),'utf8'));
+ }
+ await pg.query("UPDATE brain_owner_autonomy_profile SET version=14,allowed_operations=$1::jsonb WHERE id=1",[JSON.stringify(['relay.v3.notify','relay.v3.ack'])]);
+ await pg.query("UPDATE brain_runtime_control SET version=7 WHERE id=1");
+ let reads=0, release;
+ const barrier=new Promise(r=>{release=r});
+ const db={async query(sql,p){
+  const result=await pg.query(sql,p);
+  if(sql.includes('FROM brain_events')&&reads<2){reads++; if(reads===2)release(); await barrier;}
+  return result;
+ }};
+ const req1={agent:'Grok',messageId:'MSG-ACK-RACE-1',leaseToken:'11111111-2222-4333-8444-555555555555',fencingGeneration:1,expectedProfileVersion:14,expectedStopVersion:7};
+ const prep1=await prepareRelayAck(req1);
+ const [g1,g2]=await Promise.all([signGrant(prep1.grantRequest,{grantId:'grant-ack-race-1'}),signGrant(prep1.grantRequest,{grantId:'grant-ack-race-2'})]);
+ const outcomes=await Promise.all([g1,g2].map(envelope=>executeRelayAck({db,config,request:req1,envelope})));
+ assert.equal(outcomes.filter(x=>x.ok&&x.reused===false).length,1);
+ assert.equal(outcomes.filter(x=>x.ok&&x.reused===true).length,1);
+ assert.equal(outcomes[0].receiptId,outcomes[1].receiptId);
+
+ // Conflicting leaseToken for same fencingGeneration fails closed
+ const conflictReq={...req1,leaseToken:'22222222-2222-4333-8444-555555555555'};
+ const conflictEnv=await signGrant((await prepareRelayAck(conflictReq)).grantRequest,{grantId:'grant-ack-conflict-1'});
+ const conflictRes=await executeRelayAck({db,config,request:conflictReq,envelope:conflictEnv});
+ assert.equal(conflictRes.ok,false);
+ assert.equal(conflictRes.reason,'idempotency-conflict');
+
+ // Higher fencingGeneration (2) is authorized as a distinct key
+ const req2={...req1,leaseToken:'33333333-2222-4333-8444-555555555555',fencingGeneration:2};
+ const env2=await signGrant((await prepareRelayAck(req2)).grantRequest,{grantId:'grant-ack-fence-2'});
+ const res2=await executeRelayAck({db,config,request:req2,envelope:env2});
+ assert.equal(res2.ok,true);
+ assert.equal(res2.reused,false);
+ assert.notEqual(res2.receiptId,outcomes[0].receiptId);
+ assert.deepEqual((await pg.query("SELECT (SELECT count(*)::int FROM brain_events WHERE event_type='mcp-relay-v3-ack-observed') AS events,(SELECT count(*)::int FROM brain_authority_grants) AS grants")).rows[0],{events:2,grants:2});
+});
