@@ -1,6 +1,6 @@
 # Ultron LangGraph Dual-Route Supervisor
 
-Aligned with the production council debate workflow (`.github/workflows/council-debate.yml`) and the live hourly council receipts.
+Uses the current recommended LangChain `create_agent` factory (LangGraph runtime under the hood) + `create_supervisor`.
 
 ## Workers
 
@@ -13,7 +13,7 @@ Aligned with the production council debate workflow (`.github/workflows/council-
 When a held gate or defect is detected the supervisor first gathers MCP evidence, then routes to native reasoning for repair scope. Mutation stays behind existing Ultron authorization.
 
 ## Swim-lane
-`src/langgraph/swim_lane.py` scores every council role (live lowercase + full COUNCIL_APP_ROLES) and emits:
+`src/langgraph/swim_lane.py` scores every council role and emits:
 ```
 SWIM-LANE: prefer=<mcp|native|both> top_role=<role> reason=<short>
 ```
@@ -22,10 +22,9 @@ SWIM-LANE: prefer=<mcp|native|both> top_role=<role> reason=<short>
 - Zero-cost preference
 - Mutation requires authorization
 - No paid model calls inside the graph unless the outer caller grants them
-- Recursion bounded by LangGraph defaults + prompt stop rules
 
 ## Tests
 ```bash
-pip install langgraph langgraph-supervisor langchain-mcp-adapters langchain-openai pytest
+pip install langgraph langgraph-supervisor langchain langchain-mcp-adapters langchain-openai pytest
 pytest test/test_ultron_dual_route.py -v
 ```

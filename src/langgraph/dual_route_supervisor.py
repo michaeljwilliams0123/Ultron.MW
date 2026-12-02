@@ -1,12 +1,12 @@
 """Ultron dual-route LangGraph supervisor aligned with council debate + fix loop.
 
-Workers mirror the roles used in .github/workflows/council-debate.yml and the
-live hourly receipts. Mutation remains authorization-gated; zero-cost preferred.
+Workers use the current recommended create_agent factory (LangGraph runtime).
+Mutation remains authorization-gated; zero-cost preferred.
 """
 
 from __future__ import annotations
 
-from langgraph.prebuilt import create_react_agent
+from langchain.agents import create_agent
 from langgraph_supervisor import create_supervisor
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_openai import ChatOpenAI
@@ -23,10 +23,11 @@ mcp_client = MultiServerMCPClient({
 })
 mcp_tools = mcp_client.get_tools()
 
-# MCP worker — live evidence, CI, receipts (Sentinel / Verifier / Builder path)
-mcp_agent = create_react_agent(
-    model, mcp_tools, name="mcp_worker",
-    prompt=(
+# MCP worker — live evidence, CI, receipts (Sentinel / Verifier / Builder)
+mcp_agent = create_agent(
+    model=model,
+    tools=mcp_tools,
+    system_prompt=(
         "You are the Ultron MCP evidence worker (Sentinel/Verifier/Builder lane). "
         "Use only Ultron MCP tools. Prefer existing receipts and zero-cost paths. "
         "Never invent paid calls. Return concise, citation-ready evidence."
@@ -34,16 +35,16 @@ mcp_agent = create_react_agent(
 )
 
 # Native worker — pure reasoning, policy, dissent (Skeptic / Steward / Companion)
-native_agent = create_react_agent(
-    model, [], name="native_worker",
-    prompt=(
+native_agent = create_agent(
+    model=model,
+    tools=[],
+    system_prompt=(
         "You are the Ultron reasoning worker (Skeptic/Steward/Companion lane). "
         "Challenge assumptions, preserve dissent, reason about ownership and policy. "
         "Do not claim external side-effects. Return structured short answers."
     ),
 )
 
-# Fix-loop oriented prompt for the supervisor
 SUPERVISOR_PROMPT = """You are the Ultron dual-route supervisor aligned with the council debate + fix loop.
 
 Roles you can draw on:
