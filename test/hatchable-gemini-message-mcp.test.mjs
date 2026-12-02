@@ -56,3 +56,27 @@ test('empty, blocked and malformed model responses fail without presenting provi
   assert.deepEqual(await tool.handler({message:'Bounded'},ctx),{ok:false,reason:'gemini-no-text-reply'});
  }
 });
+
+test('unconnected Hatchable API gateway 412 is reported as a connection requirement',async()=>{
+ const {default:tool}=await load();
+ const {ctx,calls}=connected(null);
+ ctx.api.call=async (...args)=>{
+  calls.push(args);
+  throw new Error('gateway internal/api/call 412: API "gemini_message" is not connected. The project\'s owner needs to paste the API key in the console.');
+ };
+ assert.deepEqual(await tool.handler({message:'Bounded'},ctx),{ok:false,reason:'gemini-connection-required'});
+ assert.equal(calls.length,1);
+});
+
+test('structured setup errors and unrelated exceptions remain distinct and sanitized',async()=>{
+ const {default:tool}=await load();
+ for(const [error,reason] of [
+  [Object.assign(new Error('private credential detail'),{code:'SetupRequired'}),'gemini-connection-required'],
+  [new Error('gateway internal/api/call 503: upstream unavailable'),'gemini-unavailable'],
+  [new Error('provider returned 412 in a different context'),'gemini-unavailable']
+ ]){
+  const {ctx}=connected(null);
+  ctx.api.call=async()=>{throw error;};
+  assert.deepEqual(await tool.handler({message:'Bounded'},ctx),{ok:false,reason});
+ }
+});
