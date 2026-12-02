@@ -45,6 +45,21 @@ key_prefix  = "Bearer "
 required    = false
 description = "Single existing Hugging Face Hub token with read/write access for repositories, collections and discussions. Paid inference, endpoints, Jobs and Sandboxes are excluded."
 
+# Connect a dedicated Google project with billing disabled in Hatchable Setup.
+[[api]]
+name        = "gemini_message"
+auth        = "api_key"
+base_url    = "https://generativelanguage.googleapis.com"
+key_header  = "x-goog-api-key"
+key_prefix  = ""
+required    = false
+description = "Gemini Developer API for explicitly requested messages. Use only a dedicated Google project with billing disabled."
+
+[[secret]]
+name        = "ULTRON_GEMINI_FREE_PROJECT_VERIFIED"
+required    = false
+description = "Set to true only after verifying that the gemini_message key belongs to a Google project with billing disabled. Clear before rotating the key or changing billing."
+
 [[cron]]
 path = "/api/brain/tick"
 schedule = "17 * * * *"

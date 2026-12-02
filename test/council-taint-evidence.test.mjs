@@ -84,3 +84,18 @@ test('global cap stays bounded and fails closed above the inventory limit',()=>{
  assert.throws(()=>scanBatch(batchSources(COUNCIL_SOURCE_SCAN_CAP+1)),/taint-input-invalid/);
  assert.equal(scanBatch([]).complete,true);
 });
+
+test('relay source coverage includes both entrypoints and retains detected flows',()=>{
+ const sources=[
+  {filename:'cloudflare/agent-relay/worker.mjs',source:"import {exec} from 'node:child_process'; exec(req.body.command);"},
+  {filename:'cloudflare/agent-relay/worker-v3.mjs',source:'export const version=3;'},
+  {filename:'test/agent-relay-v3.test.mjs',source:'const fixture=1;'}
+ ];
+ const e=scanBatch(sources);
+ assert.equal(e.complete,true);
+ assert.equal(e.scannedFiles,3);
+ assert.equal(e.reports[0].status,'findings');
+ assert.equal(e.reports[0].findings[0].sink,'exec');
+ assert.equal(scanBatch([{filename:'cloudflare/agent-relay/../secret.js',source:'const x=1;'}]).complete,false);
+ assert.equal(scanBatch([{filename:'cloudflare/agent-relay-extra/worker.mjs',source:'const x=1;'}]).complete,false);
+});
