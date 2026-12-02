@@ -355,7 +355,18 @@ export function analyzePayloadAST(codeSnippet) {
         case 'BinaryExpression': case 'LogicalExpression': return union(next(node.left), next(node.right));
         case 'ConditionalExpression': return union(next(node.test), next(node.consequent), next(node.alternate));
         case 'ArrayExpression': return union(...node.elements.map(next));
-        case 'ObjectExpression': return union(...node.properties.map(p => next(p.value || p.argument)));
+        case 'ObjectExpression': return union(...node.properties.map(p => {
+          if (p?.type === 'ObjectMethod') {
+            if (p.computed) next(p.key);
+            return executeFunction(p, [], env, depth + 1, property(p.key) || '<method>');
+          }
+          if (p?.computed) next(p.key);
+          const val = p?.value || p?.argument;
+          if (['ArrowFunctionExpression', 'FunctionExpression'].includes(val?.type)) {
+            return executeFunction(val, [], env, depth + 1, property(p?.key) || '<method>');
+          }
+          return next(val);
+        }));
         case 'SequenceExpression': return union(...node.expressions.map(next));
         case 'UnaryExpression': case 'AwaitExpression': case 'YieldExpression':
         case 'SpreadElement': case 'TSAsExpression': case 'TSTypeAssertion':
@@ -462,8 +473,22 @@ export function analyzePayloadAST(codeSnippet) {
               runStatements(stmt.finalizer.body, env, returns, depth, loopContinues);
             } break;
           }
-          case 'ExportNamedDeclaration': case 'ExportDefaultDeclaration':
+          case 'ExportNamedDeclaration':
             if (stmt.declaration) runStatements([stmt.declaration], env, returns, depth); break;
+          case 'ExportDefaultDeclaration':
+            if (!stmt.declaration) break;
+            if (['FunctionDeclaration', 'VariableDeclaration'].includes(stmt.declaration.type)) {
+              runStatements([stmt.declaration], env, returns, depth);
+              if (stmt.declaration.type === 'FunctionDeclaration' && !stmt.declaration.id?.name)
+                executeFunction(stmt.declaration, [], env, depth + 1, '<default-export>');
+            } else if (['ArrowFunctionExpression', 'FunctionExpression'].includes(stmt.declaration.type)) {
+              executeFunction(stmt.declaration, [], env, depth + 1, '<default-export>');
+            } else if (stmt.declaration.type !== 'ClassDeclaration') {
+              evaluate(stmt.declaration, env, depth);
+            } else {
+              unknown('Unsupported statement ' + stmt.declaration.type + ' at line ' + line);
+            }
+            break;
           case 'FunctionDeclaration': case 'ImportDeclaration': break;
           default:
             // Unsupported control flow must not silently produce a safe verdict.
