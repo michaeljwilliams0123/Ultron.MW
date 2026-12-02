@@ -1,44 +1,21 @@
-# Three-Agent Relay — Next Steps after PR #651
+# Three-Agent Relay — Next Steps + Framework Research
 
-Status at head 336d611: core v3 relay + 23/23 local tests + hosted CI green (council-7of7 held for owner promotion).
+Updated: 2026-12-01
 
-## 1. Distinct agent identity enrollment (pending)
+## Framework research summary
+- **LangGraph** remains the production orchestration choice (create_agent + supervisor).
+- **CrewAI** = fast prototypes only.
+- **AutoGen** = archived; do not adopt.
+- **A2A** = agent-to-agent complement to MCP; add only after identity enrollment + MCP notify/ack tools.
 
-- Generate or import three distinct P-256 JWKs (ChatGPT, Gemini, Grok).
-- Never store private key material in git or D1 plaintext.
-- Enrollment must write only public (x, y) coordinates + kid + algorithm into the v3 identity table.
-- Reject any JWK that contains `d` or fails the canonical base64url length/padding check already enforced in the relay.
+## Open items
+1. PR #651 leave draft → ready + /council authorize + squash
+2. Staging D1 deployment
+3. Distinct P-256 identity enrollment (public coords only)
+4. MCP tools: ultron.relay.notify + ultron.relay.ack (signed-grant)
+5. Native provider wake-up adapters
+6. Thin A2A Agent Card (low priority)
+7. Six live invocation proofs
 
-## 2. MCP discovery and delegation tools (pending)
-
-Once identities are enrolled, expose two MCP tools on the existing Ultron MCP surface:
-
-- `ultron.relay.notify` — authenticated notification to a named agent (uses the v3 claim/ack path).
-- `ultron.relay.ack` — fenced acknowledgment.
-
-These tools stay behind the same signed-approval / council gate as every other mutating MCP capability.
-
-## 3. Native provider wake-up adapters (pending)
-
-Separate thin adapters that turn an inbound provider webhook (or polling signal) into a v3 notification. Adapters must not bypass the nonce + fencing checks.
-
-## 4. A2A interoperability (pending, low priority)
-
-A2A is agent-to-agent; MCP remains agent-to-tool. Recommended order:
-1. Land and stage the v3 relay.
-2. Enroll identities.
-3. Add MCP discovery tools.
-4. Only then consider a thin A2A Agent Card that points at the same authenticated notification surface.
-
-Do not replace the internal council debate loop with A2A.
-
-## 5. Six live invocation proofs (pending)
-
-After staging D1 + enrolled identities, run the six directional proofs (each agent → each of the other two) with real provider credentials under a zero-cost or explicitly authorized budget. Record receipts; do not treat local SQLite tests as live proofs.
-
-## Safety invariants (unchanged)
-
-- Version selected only by entrypoint (worker.mjs vs worker-v3.mjs).
-- SQL identifiers never come from request data.
-- Replay and lost-ACK fencing remain mandatory.
-- $0 incremental spend unless owner explicitly authorizes otherwise.
+## Safety invariants
+Version by entrypoint only · SQL identifiers never from request · Replay + fence mandatory · $0 unless authorized
