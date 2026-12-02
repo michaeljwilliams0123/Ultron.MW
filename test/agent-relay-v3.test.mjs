@@ -192,3 +192,46 @@ test('v3 rejects malformed UTF-8, oversized bodies, query params on POST, and in
  const badStatusRes=await worker.fetch(new Request('https://relay.example'+pathBad,{method:'GET',headers:{'x-ultron-agent':'Grok','x-ultron-timestamp':ts,'x-ultron-nonce':badNonce,'x-ultron-signature':badSig}}),env);
  assert.equal(badStatusRes.status,400);
 });
+
+test('v3 rejects stale timestamps, malformed auth headers, unknown events query params, and post-ack claims',async t=>{
+ const {env,db}=setup(t);
+ // Stale timestamp (> PAST window) and malformed timestamps
+ assert.equal((await call(env,'events','Grok',undefined,{ts:Date.now()-301000})).status,401);
+ for(const badTs of ['123','12345678901234','not-a-timestamp']){
+  const req=new Request('https://relay.example/__ultron/webhooks/events',{method:'GET',headers:{'x-ultron-agent':'Grok','x-ultron-timestamp':badTs,'x-ultron-nonce':'bad-ts-nonce-123456','x-ultron-signature':'A'.repeat(85)+'A'}});
+  assert.equal((await worker.fetch(req,env)).status,401);
+ }
+ // Unknown agent and invalid nonce format
+ for(const [agent,nonce] of [['Claude','valid-nonce-123456'],['Grok','short'],['Grok','bad nonce!']]){
+  const req=new Request('https://relay.example/__ultron/webhooks/events',{method:'GET',headers:{'x-ultron-agent':agent,'x-ultron-timestamp':String(Date.now()),'x-ultron-nonce':nonce,'x-ultron-signature':'A'.repeat(85)+'A'}});
+  assert.equal((await worker.fetch(req,env)).status,401);
+ }
+ assert.equal(db.prepare('SELECT count(*) AS n FROM agent_relay_v3_nonces').get().n,0);
+
+ // Unknown query parameter on GET /events
+ const ts=String(Date.now());
+ const emptyHash=createHash('sha256').update('').digest('hex');
+ for(const badPath of ['/__ultron/webhooks/events?unknown=1','/__ultron/webhooks/events?limit=0','/__ultron/webhooks/events?limit=101']){
+  const qNonce='q-bad-'+Math.random().toString(36).slice(2,12).padEnd(10,'0');
+  const qSig=sign('sha256',Buffer.from(['ULTRON-WEBHOOK-v3','GET',badPath,'Grok',ts,qNonce,emptyHash].join('\n')),{key:pairs.Grok.privateKey,dsaEncoding:'ieee-p1363'}).toString('base64url');
+  const res=await worker.fetch(new Request('https://relay.example'+badPath,{method:'GET',headers:{'x-ultron-agent':'Grok','x-ultron-timestamp':ts,'x-ultron-nonce':qNonce,'x-ultron-signature':qSig}}),env);
+  assert.equal(res.status,400);
+ }
+
+ // Full lifecycle: claim -> wrong-recipient claim/ack denied (opaque 404) -> ack -> post-ack claim rejected -> status=ACKNOWLEDGED filter
+ assert.equal((await call(env,'relay','ChatGPT',{message_id:'post-ack-1',recipient:'Gemini',event_type:'canary'})).status,201);
+ assert.equal((await call(env,'claim','Grok',{message_id:'post-ack-1',ttl_ms:30000})).status,404);
+ const claimRes=await call(env,'claim','Gemini',{message_id:'post-ack-1',ttl_ms:30000});
+ assert.equal(claimRes.status,200);
+ const {lease_token,fencing_generation}=await claimRes.json();
+ assert.equal((await call(env,'ack','Grok',{message_id:'post-ack-1',lease_token,fencing_generation})).status,404);
+ assert.equal((await call(env,'ack','Gemini',{message_id:'post-ack-1',lease_token,fencing_generation})).status,200);
+ assert.equal((await call(env,'claim','Gemini',{message_id:'post-ack-1',ttl_ms:30000})).status,409);
+
+ const ackPath='/__ultron/webhooks/events?status=ACKNOWLEDGED';
+ const ackNonce='events-ack-nonce-1234';
+ const ackSig=sign('sha256',Buffer.from(['ULTRON-WEBHOOK-v3','GET',ackPath,'Gemini',ts,ackNonce,emptyHash].join('\n')),{key:pairs.Gemini.privateKey,dsaEncoding:'ieee-p1363'}).toString('base64url');
+ const ackEvents=await worker.fetch(new Request('https://relay.example'+ackPath,{method:'GET',headers:{'x-ultron-agent':'Gemini','x-ultron-timestamp':ts,'x-ultron-nonce':ackNonce,'x-ultron-signature':ackSig}}),env);
+ assert.equal(ackEvents.status,200);
+ assert.equal((await ackEvents.json()).events.length,1);
+});
