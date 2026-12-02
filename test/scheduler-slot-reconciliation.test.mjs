@@ -179,3 +179,22 @@ test('P0-524 PGlite reconciles distinct-role council-assessment receipts and rej
  assert.equal((await reconcileRecentNaturalSlots({db:paid.db,sweep:true})).completed,0);
  assert.equal((await paid.db.query('SELECT completion_status FROM brain_scheduler_slots WHERE slot_key=$1',[paid.slot])).rows[0].completion_status,'pending');
 });
+
+
+test('P0-524 missing or null cost/source evidence in any distinct role holds the slot',async t=>{
+ const sourceSha='a'.repeat(40);
+ for(const field of ['creditCost','paidFallback','sourceSha']){
+  for(const value of [undefined,null]){
+   const {db,slot}=await createSlotDb(t);
+   await db.query("DELETE FROM brain_events WHERE task_id=9302 AND event_type='council-assessment'");
+   const valid={role:'verifier',creditCost:0,paidFallback:false,sourceSha};
+   const invalid={...valid,role:'planner',[field]:value};
+   for(const receipt of [valid,invalid]){
+    await db.query('INSERT INTO brain_events(task_id,event_type,details) VALUES($1,$2,$3::jsonb)',
+     [9302,'council-assessment',JSON.stringify(receipt)]);
+   }
+   assert.equal((await reconcileRecentNaturalSlots({db,sweep:true})).completed,0,field+':'+value);
+   assert.equal((await db.query('SELECT completion_status FROM brain_scheduler_slots WHERE slot_key=$1',[slot])).rows[0].completion_status,'pending');
+  }
+ }
+});
