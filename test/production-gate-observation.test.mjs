@@ -76,10 +76,33 @@ test('verified deployment parity is not owner release authorization',()=>{
  x.liveTarget='hatchable-v184';
  const r=analyzeProductionObservation(x);
  assert.equal(row(r,'deployment-parity').disposition,'pass');
- assert.equal(row(r,'owner-release-authorization').disposition,'blocked');
+ assert.equal(row(r,'owner-release-authorization').disposition,'inconclusive');
+ assert.equal(row(r,'standing-release-authorization').disposition,'unknown');
  assert.equal(r.productionAccepted,false);
  x.release.lifecycle.ownerAuthorizedProductionRelease=true;
  assert.equal(row(analyzeProductionObservation(x),'owner-release-authorization').disposition,'pass');
  x.release.lifecycle.verifiedDeployedSourceParity=false;
  assert.equal(row(analyzeProductionObservation(x),'owner-release-authorization').disposition,'unknown');
+});
+
+test('standing policy readback binds to the exact verified release without claiming an owner grant',()=>{
+ const x=input();
+ x.release.status='verified';x.release.verified=true;
+ x.release.deployment.target='hatchable-v184';
+ x.release.deployment.receiptId='deployment:13';
+ x.release.deployment.artifactDigest='sha256:'+'c'.repeat(64);
+ x.release.lifecycle.authorizedSourceMerge=true;
+ x.release.lifecycle.ownerAuthorizedProductionRelease=false;
+ x.liveTarget='hatchable-v184';
+ x.standingReleaseClaim={authorityKind:'standing-policy-v1',decision:'authorized',receiptId:'deployment:13',target:'hatchable-v184',sourceSha:sha,artifactDigest:x.release.deployment.artifactDigest,policyVersion:1,exactBinding:true,independentReadback:true};
+ const r=analyzeProductionObservation(x);
+ assert.equal(row(r,'standing-release-authorization').disposition,'pass');
+ assert.equal(row(r,'owner-release-authorization').disposition,'inconclusive');
+ assert.equal(r.productionAccepted,false);
+ for(const [key,bad] of [['receiptId','deployment:12'],['sourceSha','b'.repeat(40)],['target','hatchable-v183'],['artifactDigest','sha256:'+'d'.repeat(64)],['exactBinding',false],['decision','denied'],['policyVersion',0],['independentReadback',false],['authorityKind','owner-grant-v1']]){
+  const mismatched={...x,standingReleaseClaim:{...x.standingReleaseClaim,[key]:bad}};
+  assert.equal(row(analyzeProductionObservation(mismatched),'standing-release-authorization').disposition,'unknown');
+ }
+ x.release.lifecycle.authorizedSourceMerge=false;
+ assert.equal(row(analyzeProductionObservation(x),'standing-release-authorization').disposition,'unknown');
 });
