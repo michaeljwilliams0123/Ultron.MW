@@ -64,6 +64,34 @@ function pureCallbackExpression(node) {
     default: return false;
   }
 }
+// JavaScript coercion may invoke user-defined code. Only known primitive
+// operands can support a no-known-flow result for coercive operators.
+const PRIMITIVE_LITERALS = new Set(['NumericLiteral','StringLiteral','BooleanLiteral','NullLiteral','BigIntLiteral']);
+function provenPrimitive(node, primitiveNames) {
+  if (!node) return false;
+  if (PRIMITIVE_LITERALS.has(node.type)) return true;
+  if (node.type === 'Identifier') return primitiveNames.has(node.name);
+  if (node.type === 'UnaryExpression') return ['!','typeof','void','+','-','~'].includes(node.operator);
+  if (node.type === 'BinaryExpression') return true;
+  if (node.type === 'LogicalExpression') return provenPrimitive(node.left, primitiveNames) && provenPrimitive(node.right, primitiveNames);
+  if (node.type === 'ConditionalExpression') return provenPrimitive(node.consequent, primitiveNames) && provenPrimitive(node.alternate, primitiveNames);
+  return false;
+}
+function unprovenCoercion(node, primitiveNames) {
+  if (!node) return false;
+  if (node.type === 'BinaryExpression') {
+    if (!['===','!=='].includes(node.operator) &&
+        (!provenPrimitive(node.left, primitiveNames) || !provenPrimitive(node.right, primitiveNames))) return true;
+    return unprovenCoercion(node.left, primitiveNames) || unprovenCoercion(node.right, primitiveNames);
+  }
+  if (node.type === 'UnaryExpression') {
+    return (['+','-','~'].includes(node.operator) && !provenPrimitive(node.argument, primitiveNames)) ||
+      unprovenCoercion(node.argument, primitiveNames);
+  }
+  if (node.type === 'LogicalExpression') return unprovenCoercion(node.left, primitiveNames) || unprovenCoercion(node.right, primitiveNames);
+  if (node.type === 'ConditionalExpression') return unprovenCoercion(node.test, primitiveNames) || unprovenCoercion(node.consequent, primitiveNames) || unprovenCoercion(node.alternate, primitiveNames);
+  return false;
+}
 function literalArrayCallback(node) {
   const callee = node.callee, fn = node.arguments?.[0];
   return node.type === 'CallExpression' && callee?.type === 'MemberExpression' &&
@@ -104,9 +132,8 @@ function directTestRegistrations(program) {
 const TEST_SYNTAX = new Set([
   'ArrowFunctionExpression','Identifier','StringLiteral','NumericLiteral','BooleanLiteral','NullLiteral','RegExpLiteral',
   'BlockStatement','ExpressionStatement','VariableDeclaration','VariableDeclarator','ReturnStatement','ThrowStatement',
-  'IfStatement','ForOfStatement','ContinueStatement','CallExpression','OptionalCallExpression','NewExpression',
-  'MemberExpression','OptionalMemberExpression','ArrayExpression','ObjectExpression','ObjectProperty',
-  'TemplateLiteral','TemplateElement','BinaryExpression','LogicalExpression','ConditionalExpression','UnaryExpression','MetaProperty'
+  'IfStatement','ArrayExpression','ObjectExpression','ObjectProperty',
+  'BinaryExpression','LogicalExpression','ConditionalExpression','UnaryExpression'
 ]);
 function mergeEnv(target, a, b) {
   for (const key of new Set([...a.keys(), ...b.keys()])) target.set(key, union(a.get(key), b.get(key)));
@@ -168,7 +195,11 @@ export function analyzePayloadAST(codeSnippet) {
       if (testCall && (!TEST_SYNTAX.has(node.type) ||
         (node.type === 'ArrowFunctionExpression' && node !== modeledTests.get(testCall)) ||
         (node.type === 'VariableDeclaration' && node.kind !== 'const') ||
-        (node.type === 'VariableDeclarator' && node.id?.type !== 'Identifier'))) modeledTests.delete(testCall);
+        (node.type === 'VariableDeclarator' && node.id?.type !== 'Identifier') ||
+        (node.type === 'ObjectProperty' && node.computed) ||
+        unprovenCoercion(node, new Set()) ||
+        (node.type === 'ReturnStatement' && node.argument && !provenPrimitive(node.argument, new Set())) ||
+        (node === modeledTests.get(testCall) && node.body?.type !== 'BlockStatement' && !provenPrimitive(node.body, new Set())))) modeledTests.delete(testCall);
       fn(node);
       for (const [field, value] of Object.entries(node)) {
         if (!NODE_FIELDS.has(field) && value && typeof value === 'object') visit(value, fn, testCall);
@@ -262,20 +293,32 @@ export function analyzePayloadAST(codeSnippet) {
           }
           if (literalArrayCallback(node)) {
             const receiver = next(node.callee.object);
-            const value = executeFunction(node.arguments[0], [receiver, new Set(), receiver], env, depth + 1, '<literal-array-callback>');
+            const cb = node.arguments[0], primitiveNames = new Set();
+            if (cb.params[0] && node.callee.object.elements.every(e => e && PRIMITIVE_LITERALS.has(e.type))) primitiveNames.add(cb.params[0].name);
+            if (cb.params[1]) primitiveNames.add(cb.params[1].name);
+            if (unprovenCoercion(cb.body, primitiveNames))
+              unknown('Callback analysis incomplete: implicit coercion at line ' + (node.loc?.start?.line || 1));
+            const value = executeFunction(cb, [receiver, new Set(), receiver], env, depth + 1, '<literal-array-callback>');
             // Conservatively preserve input and callback-result taint.
             return union(receiver, value);
           }
           // Inspect unsupported callback bodies as well as retaining the lexical
           // coverage warning. Unknown callers may supply untrusted values.
-          for (const arg of node.arguments || []) {
+          for (const [index, arg] of (node.arguments || []).entries()) {
             if (!['ArrowFunctionExpression', 'FunctionExpression'].includes(arg?.type)) continue;
             const origins = union(all, new Set(['unknown-callback-input']));
             const callbackResult = executeFunction(arg, (arg.params || []).map(() => origins), env, depth + 1, '<unknown-callback>');
             // An unresolved caller can return its callback's result. Preserve
             // possible origins without removing the existing uncertainty.
-            for (const source of callbackResult) all.add(source);
+            for (const source of callbackResult) {
+              all.add(source);
+              args[index].add(source);
+            }
           }
+          // A tainted callable parameter may return its carried origins even
+          // when the target cannot be resolved. Retain the unresolved diagnostic.
+          if (node.callee?.type === 'Identifier' && !functions.has(name) && !imports.has(name) && !isGlobalEval(name))
+            for (const source of env.get(name) || []) all.add(source);
           if (isGlobalEval(name) || imports.get(name) === 'eval') mark(name || 'eval', node, all, true);
           if (isExec(name)) mark(name, node, all);
           if (name === 'setTimeout' || name === 'setInterval') mark(name, node, args[0] || new Set());
