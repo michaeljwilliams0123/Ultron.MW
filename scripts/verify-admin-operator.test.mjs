@@ -19,7 +19,7 @@ assert.ok(signature.length > 0);
 const target = { appId: '5722472', installationId: '181109088', privateKey: pem };
 const goodToken = {
   token: 'mock-admin-operator-token',
-  expires_at: '2026-11-28T23:59:00Z',
+  expires_at: new Date(Date.now() + 300_000).toISOString(),
   permissions: { contents: 'read', administration: 'read', metadata: 'read' },
   repositories: [{ id: SANDBOX_TARGET.id }],
 };
@@ -72,5 +72,36 @@ try {
   globalThis.fetch = originalFetch;
 }
 assert.equal(leakedReadback, false, 'non-sandbox repository must be refused before readback');
+
+// Expiry must be checked before provider readback and again before success.
+const start = Date.parse('2030-01-01T00:00:00Z');
+let now = start;
+const realNow = Date.now;
+try {
+  Date.now = () => now;
+  for (const expires_at of ['2000-01-01T00:00:00Z', '2030-01-01T00:00:00Z', 'not-a-date', '2031', '2030-02-30T00:00:00Z', 1924992000000]) {
+    let readbacks = 0;
+    globalThis.fetch = async (url) => {
+      if (url.endsWith('/access_tokens')) return ok({...goodToken, expires_at});
+      readbacks++;
+      return ok(expectedRepo);
+    };
+    await assert.rejects(verifyAdminOperatorSandbox(target), /expir/i);
+    assert.equal(readbacks, 0, 'invalid or expired token must not reach readback');
+  }
+  for (const expires_at of ['2030-01-01T00:00:01Z', '2030-01-01T00:00:01.000Z']) {
+    const result = await proveWithFixture({...goodToken, expires_at});
+    assert.equal(result.result.expiresAt, expires_at);
+  }
+  globalThis.fetch = async (url) => {
+    if (url.endsWith('/access_tokens')) return ok({...goodToken, expires_at: '2030-01-01T00:00:01Z'});
+    now = start + 1000;
+    return ok(expectedRepo);
+  };
+  await assert.rejects(verifyAdminOperatorSandbox(target), /expired/i);
+} finally {
+  Date.now = realNow;
+  globalThis.fetch = originalFetch;
+}
 
 console.log('verify-admin-operator unit tests passed');

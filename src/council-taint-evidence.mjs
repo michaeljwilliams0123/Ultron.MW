@@ -6,7 +6,7 @@
 import {analyzePayloadAST} from './security/ast_taint_analyzer.mjs';
 const SHA=/^[a-f0-9]{40}$/;
 const allowedPath=p=>typeof p==='string'&&p.length<=220&&
- /^(?:src|scripts|lib|api|cloud\/hatchable|cloudflare\/edge-shield\/src|test)\/[a-zA-Z0-9_.\/-]+\.(?:mjs|js|cjs|ts|tsx|jsx)$/.test(p)&&
+ /^(?:src|scripts|lib|api|cloud\/hatchable|cloudflare\/edge-shield\/src|cloudflare\/agent-relay|test)\/[a-zA-Z0-9_.\/-]+\.(?:mjs|js|cjs|ts|tsx|jsx)$/.test(p)&&
  !p.split('/').some(x=>x==='..'||x==='.'||x==='');
 const trimText=s=>typeof s==='string'&&/^[a-zA-Z0-9_.:-]{1,80}$/.test(s)?s:'unidentified';
 const LANG='ultron.council-taint-evidence.v1';

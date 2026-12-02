@@ -141,3 +141,18 @@ test('matrix rejects contradictory pickup evidence and includes exact 60s and 90
   }
  }finally{await pg.close()}
 });
+
+test('scheduler audit refuses null/coerced counts and impossible closed-window totals',async()=>{
+ for(const bad of [
+  {...fixture,pickup_slo_breaches:null},
+  {...fixture,pickup_slo_breaches:false},
+  {...fixture,pickup_slo_breaches:''},
+  {...fixture,pickup_slo_breaches:'0'},
+  {...fixture,expected_slots:23,missing_slots:0},
+  {...fixture,completed_slots:23,pending_slots:1},
+  {...fixture,historical_reconciled:24},
+  {...fixture,pickup_slo_breaches:24}
+ ]){
+  await assert.rejects(readSchedulerAudit({db:{query:async()=>({rows:[bad]})},windowHours:24}),/invalid-scheduler-aggregate|scheduler-audit-inconsistent/);
+ }
+});

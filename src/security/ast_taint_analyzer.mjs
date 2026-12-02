@@ -51,7 +51,7 @@ function sameEnv(a, b) {
   return true;
 }
 // Only expression-bodied callbacks with a deliberately small, side-effect-free AST
-// are modeled as literal-array map operations. Everything else retains uncertainty.
+// are modeled as literal-array map/predicate operations. Everything else retains uncertainty.
 function pureCallbackExpression(node) {
   if (!node) return false;
   switch (node.type) {
@@ -64,13 +64,77 @@ function pureCallbackExpression(node) {
     default: return false;
   }
 }
-function literalMapCallback(node) {
+// JavaScript coercion may invoke user-defined code. Only known primitive
+// operands can support a no-known-flow result for coercive operators.
+const PRIMITIVE_LITERALS = new Set(['NumericLiteral','StringLiteral','BooleanLiteral','NullLiteral','BigIntLiteral']);
+function provenPrimitive(node, primitiveNames) {
+  if (!node) return false;
+  if (PRIMITIVE_LITERALS.has(node.type)) return true;
+  if (node.type === 'Identifier') return primitiveNames.has(node.name);
+  if (node.type === 'UnaryExpression') return ['!','typeof','void','+','-','~'].includes(node.operator);
+  if (node.type === 'BinaryExpression') return true;
+  if (node.type === 'LogicalExpression') return provenPrimitive(node.left, primitiveNames) && provenPrimitive(node.right, primitiveNames);
+  if (node.type === 'ConditionalExpression') return provenPrimitive(node.consequent, primitiveNames) && provenPrimitive(node.alternate, primitiveNames);
+  return false;
+}
+function unprovenCoercion(node, primitiveNames) {
+  if (!node) return false;
+  if (node.type === 'BinaryExpression') {
+    if (!['===','!=='].includes(node.operator) &&
+        (!provenPrimitive(node.left, primitiveNames) || !provenPrimitive(node.right, primitiveNames))) return true;
+    return unprovenCoercion(node.left, primitiveNames) || unprovenCoercion(node.right, primitiveNames);
+  }
+  if (node.type === 'UnaryExpression') {
+    return (['+','-','~'].includes(node.operator) && !provenPrimitive(node.argument, primitiveNames)) ||
+      unprovenCoercion(node.argument, primitiveNames);
+  }
+  if (node.type === 'LogicalExpression') return unprovenCoercion(node.left, primitiveNames) || unprovenCoercion(node.right, primitiveNames);
+  if (node.type === 'ConditionalExpression') return unprovenCoercion(node.test, primitiveNames) || unprovenCoercion(node.consequent, primitiveNames) || unprovenCoercion(node.alternate, primitiveNames);
+  return false;
+}
+function literalArrayCallback(node) {
   const callee = node.callee, fn = node.arguments?.[0];
   return node.type === 'CallExpression' && callee?.type === 'MemberExpression' &&
-    !callee.computed && callee.property?.name === 'map' && callee.object?.type === 'ArrayExpression' &&
+    !callee.computed && ['map','some','every'].includes(callee.property?.name) && callee.object?.type === 'ArrayExpression' &&
     node.arguments.length === 1 && fn?.type === 'ArrowFunctionExpression' && !fn.async &&
     fn.params.length <= 3 && fn.params.every(p => p.type === 'Identifier') && pureCallbackExpression(fn.body);
 }
+// Only direct, synchronous node:test registrations at the end of a module.
+// No aliases derived at runtime, nested registrations, deferred mutable
+// bindings or options/hooks. This models registration, not test correctness.
+function directTestRegistrations(program) {
+  const names = new Set(), registrations = new Map();
+  for (const stmt of program.body) {
+    if (stmt.type !== 'ImportDeclaration' || stmt.source?.value !== 'node:test' || stmt.importKind === 'type') continue;
+    for (const spec of stmt.specifiers) {
+      if (spec.importKind !== 'type' && (spec.type === 'ImportDefaultSpecifier' ||
+        (spec.type === 'ImportSpecifier' && spec.imported?.name === 'test')))
+        names.add(spec.local.name);
+    }
+  }
+  let registered = false;
+  for (const stmt of program.body) {
+    const call = stmt.type === 'ExpressionStatement' ? stmt.expression : null;
+    const cb = call?.arguments?.[1];
+    if (call?.type === 'CallExpression' && call.callee?.type === 'Identifier' &&
+      names.has(call.callee.name) && call.arguments.length === 2 &&
+      call.arguments[0]?.type === 'StringLiteral' && cb?.type === 'ArrowFunctionExpression' &&
+      !cb.async && cb.params.length <= 1 && cb.params.every(p => p.type === 'Identifier')) {
+      registrations.set(call, cb);
+      registered = true;
+    } else if (registered || !['ImportDeclaration','FunctionDeclaration','VariableDeclaration'].includes(stmt.type) ||
+      (stmt.type === 'VariableDeclaration' && stmt.kind !== 'const')) return new Map();
+  }
+  return registrations;
+}
+// Keep the model inside the evaluator's bounded syntax; unknown nested calls
+// retain their own diagnostics. Closure writes remain unmodeled.
+const TEST_SYNTAX = new Set([
+  'ArrowFunctionExpression','Identifier','StringLiteral','NumericLiteral','BooleanLiteral','NullLiteral','RegExpLiteral',
+  'BlockStatement','ExpressionStatement','VariableDeclaration','VariableDeclarator','ReturnStatement','ThrowStatement',
+  'IfStatement','ArrayExpression','ObjectExpression','ObjectProperty',
+  'BinaryExpression','LogicalExpression','ConditionalExpression','UnaryExpression'
+]);
 function mergeEnv(target, a, b) {
   for (const key of new Set([...a.keys(), ...b.keys()])) target.set(key, union(a.get(key), b.get(key)));
 }
@@ -116,22 +180,37 @@ export function analyzePayloadAST(codeSnippet) {
   }
   const unknown = msg => { if (!unknowns.includes(msg)) unknowns.push(msg); };
   try {
-    function visit(node, fn) {
+    const modeledTests = directTestRegistrations(ast.program);
+    const testRoots = new Map();
+    for (const [call, cb] of modeledTests) testRoots.set(cb, call);
+    let explicitWrites = false;
+    function visit(node, fn, testCall = null) {
       if (!node || typeof node !== 'object') return;
-      if (Array.isArray(node)) { for (const child of node) visit(child, fn); return; }
+      if (Array.isArray(node)) { for (const child of node) visit(child, fn, testCall); return; }
       if (typeof node.type !== 'string') return;
       if (++nodes > MAX_NODES) throw new Error('AST node budget exceeded');
+      testCall = testRoots.get(node) || testCall;
+      if (node.type === 'AssignmentExpression' || node.type === 'UpdateExpression' ||
+        (node.type === 'UnaryExpression' && node.operator === 'delete')) explicitWrites = true;
+      if (testCall && (!TEST_SYNTAX.has(node.type) ||
+        (node.type === 'ArrowFunctionExpression' && node !== modeledTests.get(testCall)) ||
+        (node.type === 'VariableDeclaration' && node.kind !== 'const') ||
+        (node.type === 'VariableDeclarator' && node.id?.type !== 'Identifier') ||
+        (node.type === 'ObjectProperty' && node.computed) ||
+        unprovenCoercion(node, new Set()) ||
+        (node.type === 'ReturnStatement' && node.argument && !provenPrimitive(node.argument, new Set())) ||
+        (node === modeledTests.get(testCall) && node.body?.type !== 'BlockStatement' && !provenPrimitive(node.body, new Set())))) modeledTests.delete(testCall);
       fn(node);
       for (const [field, value] of Object.entries(node)) {
-        if (!NODE_FIELDS.has(field) && value && typeof value === 'object') visit(value, fn);
+        if (!NODE_FIELDS.has(field) && value && typeof value === 'object') visit(value, fn, testCall);
       }
     }
     visit(ast.program, node => {
       if (['CallExpression', 'NewExpression', 'OptionalCallExpression'].includes(node.type)) {
         if (['eval', 'Function', 'globalThis.eval', 'globalThis.Function', 'window.eval', 'window.Function'].includes(memberName(node.callee)))
           lexicalSinks.push({ sink: memberName(node.callee), node });
-        if (!literalMapCallback(node) && node.arguments?.some(arg => ['ArrowFunctionExpression', 'FunctionExpression'].includes(arg?.type)))
-          callbacks.push(node.loc?.start?.line || 1);
+        if (!literalArrayCallback(node) && node.arguments?.some(arg => ['ArrowFunctionExpression', 'FunctionExpression'].includes(arg?.type)))
+          callbacks.push(node);
       }
       if (['MemberExpression', 'OptionalMemberExpression'].includes(node.type) &&
         ['document.cookie', 'window.document.cookie'].includes(memberName(node)))
@@ -159,7 +238,9 @@ export function analyzePayloadAST(codeSnippet) {
         if (edges.length < MAX_IR_EDGES) edges.push({ from: source, to: sink, line });
       }
     };
-    if (callbacks.length) unknown('Callback analysis incomplete at lines ' + [...new Set(callbacks)].join(','));
+    if (explicitWrites) modeledTests.clear();
+    const incompleteCallbacks = callbacks.filter(call => !modeledTests.has(call)).map(call => call.loc?.start?.line || 1);
+    if (incompleteCallbacks.length) unknown('Callback analysis incomplete at lines ' + [...new Set(incompleteCallbacks)].join(','));
     const isExec = name => EXEC_METHODS.has(imports.get(name)) ||
       [...moduleNames].some(mod => name?.startsWith(mod + '.') && EXEC_METHODS.has(name.slice(mod.length + 1))) ||
       /^require\(['"](?:node:)?child_process['"]\)\.(?:exec|execSync|spawn|spawnSync|execFile|execFileSync)$/.test(name || '');
@@ -205,19 +286,39 @@ export function analyzePayloadAST(codeSnippet) {
           const name = memberName(node.callee);
           const args = (node.arguments || []).map(a => next(a));
           const all = union(...args);
-          if (literalMapCallback(node)) {
+          if (modeledTests.has(node)) {
+            const cb = modeledTests.get(node);
+            // Inspect the entire body with conservative context taint; no real execution.
+            return union(all, executeFunction(cb, cb.params.map(() => new Set(['unknown-callback-input'])), env, depth + 1, '<node-test>'));
+          }
+          if (literalArrayCallback(node)) {
             const receiver = next(node.callee.object);
-            const value = executeFunction(node.arguments[0], [receiver, new Set(), receiver], env, depth + 1, '<literal-array-map>');
+            const cb = node.arguments[0], primitiveNames = new Set();
+            if (cb.params[0] && node.callee.object.elements.every(e => e && PRIMITIVE_LITERALS.has(e.type))) primitiveNames.add(cb.params[0].name);
+            if (cb.params[1]) primitiveNames.add(cb.params[1].name);
+            if (unprovenCoercion(cb.body, primitiveNames))
+              unknown('Callback analysis incomplete: implicit coercion at line ' + (node.loc?.start?.line || 1));
+            const value = executeFunction(cb, [receiver, new Set(), receiver], env, depth + 1, '<literal-array-callback>');
             // Conservatively preserve input and callback-result taint.
             return union(receiver, value);
           }
           // Inspect unsupported callback bodies as well as retaining the lexical
           // coverage warning. Unknown callers may supply untrusted values.
-          for (const arg of node.arguments || []) {
+          for (const [index, arg] of (node.arguments || []).entries()) {
             if (!['ArrowFunctionExpression', 'FunctionExpression'].includes(arg?.type)) continue;
             const origins = union(all, new Set(['unknown-callback-input']));
-            executeFunction(arg, (arg.params || []).map(() => origins), env, depth + 1, '<unknown-callback>');
+            const callbackResult = executeFunction(arg, (arg.params || []).map(() => origins), env, depth + 1, '<unknown-callback>');
+            // An unresolved caller can return its callback's result. Preserve
+            // possible origins without removing the existing uncertainty.
+            for (const source of callbackResult) {
+              all.add(source);
+              args[index].add(source);
+            }
           }
+          // A tainted callable parameter may return its carried origins even
+          // when the target cannot be resolved. Retain the unresolved diagnostic.
+          if (node.callee?.type === 'Identifier' && !functions.has(name) && !imports.has(name) && !isGlobalEval(name))
+            for (const source of env.get(name) || []) all.add(source);
           if (isGlobalEval(name) || imports.get(name) === 'eval') mark(name || 'eval', node, all, true);
           if (isExec(name)) mark(name, node, all);
           if (name === 'setTimeout' || name === 'setInterval') mark(name, node, args[0] || new Set());
@@ -254,7 +355,18 @@ export function analyzePayloadAST(codeSnippet) {
         case 'BinaryExpression': case 'LogicalExpression': return union(next(node.left), next(node.right));
         case 'ConditionalExpression': return union(next(node.test), next(node.consequent), next(node.alternate));
         case 'ArrayExpression': return union(...node.elements.map(next));
-        case 'ObjectExpression': return union(...node.properties.map(p => next(p.value || p.argument)));
+        case 'ObjectExpression': return union(...node.properties.map(p => {
+          if (p?.type === 'ObjectMethod') {
+            if (p.computed) next(p.key);
+            return executeFunction(p, [], env, depth + 1, property(p.key) || '<method>');
+          }
+          if (p?.computed) next(p.key);
+          const val = p?.value || p?.argument;
+          if (['ArrowFunctionExpression', 'FunctionExpression'].includes(val?.type)) {
+            return executeFunction(val, [], env, depth + 1, property(p?.key) || '<method>');
+          }
+          return next(val);
+        }));
         case 'SequenceExpression': return union(...node.expressions.map(next));
         case 'UnaryExpression': case 'AwaitExpression': case 'YieldExpression':
         case 'SpreadElement': case 'TSAsExpression': case 'TSTypeAssertion':
@@ -361,8 +473,22 @@ export function analyzePayloadAST(codeSnippet) {
               runStatements(stmt.finalizer.body, env, returns, depth, loopContinues);
             } break;
           }
-          case 'ExportNamedDeclaration': case 'ExportDefaultDeclaration':
+          case 'ExportNamedDeclaration':
             if (stmt.declaration) runStatements([stmt.declaration], env, returns, depth); break;
+          case 'ExportDefaultDeclaration':
+            if (!stmt.declaration) break;
+            if (['FunctionDeclaration', 'VariableDeclaration'].includes(stmt.declaration.type)) {
+              runStatements([stmt.declaration], env, returns, depth);
+              if (stmt.declaration.type === 'FunctionDeclaration' && !stmt.declaration.id?.name)
+                executeFunction(stmt.declaration, [], env, depth + 1, '<default-export>');
+            } else if (['ArrowFunctionExpression', 'FunctionExpression'].includes(stmt.declaration.type)) {
+              executeFunction(stmt.declaration, [], env, depth + 1, '<default-export>');
+            } else if (stmt.declaration.type !== 'ClassDeclaration') {
+              evaluate(stmt.declaration, env, depth);
+            } else {
+              unknown('Unsupported statement ' + stmt.declaration.type + ' at line ' + line);
+            }
+            break;
           case 'FunctionDeclaration': case 'ImportDeclaration': break;
           default:
             // Unsupported control flow must not silently produce a safe verdict.

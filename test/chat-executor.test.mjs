@@ -131,6 +131,13 @@ test('uncertain merge enters reconcile_required and recovers without replay',asy
    return new Response(JSON.stringify({merged:true,merge_commit_sha:MERGE_SHA,head:{sha:HEAD}}),{status:200});
   throw Error('unexpected-write');
  };
+ let unauthorizedReads=0;
+ const forbiddenRead=async()=>{unauthorizedReads++;throw Error('unexpected-reconcile-read');};
+ for(const candidate of [{grantId:'passkey-'+'x'.repeat(24)},{prepared:{...prepared,headSha:'f'.repeat(40)}},{prepared:{...prepared,pullRequest:520}}]){
+  const denied=await reconcileSquashMerge({db,prepared,operationDigest:reserved.operationDigest,grantId:reserved.grantId,appCredentials,fetchImpl:forbiddenRead,...candidate});
+  assert.equal(denied.ok,false);
+ }
+ assert.equal(unauthorizedReads,0);
  const recovered=await reconcileSquashMerge({db,prepared,operationDigest:reserved.operationDigest,
   grantId:reserved.grantId,appCredentials,fetchImpl:recoverGet});
  assert.equal(recovered.ok,true);assert.equal(recovered.receipt.status,'reconciled_success');
@@ -168,4 +175,36 @@ test('verifyLiveHatchableManifest verifies exact live artifact digest and reject
   fetchImpl:async()=>mcpSuccess({version:138,status:'live',source_sha:HEAD,
    file_manifest:[{path:'api/brain/run.js',hash:'9'.repeat(64)}]})});
  assert.equal(drifted.verified,false);assert.equal(drifted.state,'manifest-drift-detected');
+});
+
+
+test('dispatch rechecks reserved owner grant, stop state, profile and credential before any merge PUT',async t=>{
+ const {db,key,credentialId}=await setupDb();t.after(()=>db.close());
+ const rsa=generateKeyPairSync('rsa',{modulusLength:2048});
+ const appCredentials={appId:'5633654',installationId:'179066535',privateKey:rsa.privateKey.export({type:'pkcs8',format:'pem'})};
+ const prepared={pullRequest:520,headSha:HEAD,idempotencyKey:'ultron-chat-merge-pr520-'+'e'.repeat(24),room:'owner-main'};
+ const ch=await beginPasskeyMergeChallenge({db,prepared,credentialId,expectedProfileVersion:8,expectedStopVersion:5});
+ const reserved=await verifyAndReservePasskeyMerge({db,prepared,proof:signAssertion(key,credentialId,ch.challenge,ch.grantId,1)});
+ assert.equal(reserved.ok,true);
+ let puts=0;
+ const fetchImpl=async(url,opts={})=>{
+  if(String(url).includes('/access_tokens'))return new Response(JSON.stringify({token:'ghs_test'}),{status:201});
+  if(opts.method==='PUT'){puts++;throw Error('unexpected merge');}
+  throw Error('unexpected provider request');
+ };
+ const args={db,prepared,operationDigest:reserved.operationDigest,grantId:reserved.grantId,appCredentials,fetchImpl};
+ await assert.rejects(executeSquashMerge({...args,grantId:'passkey-'+'x'.repeat(24)}));
+ await assert.rejects(executeSquashMerge({...args,prepared:{...prepared,headSha:'f'.repeat(40)}}));
+ for(const [change,restore] of [
+  ['UPDATE brain_runtime_control SET paused=true','UPDATE brain_runtime_control SET paused=false'],
+  ['UPDATE brain_runtime_control SET version=6','UPDATE brain_runtime_control SET version=5'],
+  ['UPDATE brain_owner_autonomy_profile SET version=9','UPDATE brain_owner_autonomy_profile SET version=8'],
+  ['UPDATE brain_owner_autonomy_profile SET max_paid_cents=1','UPDATE brain_owner_autonomy_profile SET max_paid_cents=0'],
+  ['UPDATE brain_owner_passkeys SET revoked_at=now()','UPDATE brain_owner_passkeys SET revoked_at=NULL'],
+  ["UPDATE brain_authority_grants SET expires_at=now()-interval '1 minute'","UPDATE brain_authority_grants SET expires_at=now()+interval '1 minute'"]
+ ]){
+  await db.exec(change);await assert.rejects(executeSquashMerge(args));await db.exec(restore);
+ }
+ assert.equal(puts,0);
+ assert.equal((await db.query('SELECT state FROM github_pr_merge_executions')).rows[0].state,'reserved');
 });

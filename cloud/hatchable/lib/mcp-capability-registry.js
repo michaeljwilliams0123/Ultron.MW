@@ -1,5 +1,8 @@
 // Describes source contracts, not actual provider grants or deployment state.
 const records=[
+ {tool:'ultron_gemini_message',operation:'gemini.message.generate',
+  effect:'external-inference',admission:'platform-admin-and-owner-configured-free-project',
+  scope:'explicit text only, fixed Gemini Developer API model'},
  {tool:'ultron_status',operation:'brain.snapshot',effect:'read',admission:'platform-admin'},
  {tool:'ultron_queue',operation:'brain.objective.submit',effect:'queue-write',
   admission:'platform-admin-and-signed-grant',keyed:true,readback:true,profileEnforced:true},
@@ -39,5 +42,11 @@ const records=[
  {tool:'ultron_gitlab_ci',operation:'gitlab.ci.observe',effect:'read',
   admission:'platform-admin-and-configured-gitlab-oauth',readback:true,
   scope:'private GitLab Ultron.MW project 87884831 and public GitHub main ref'},
+ {tool:'ultron_relay_notify',operation:'relay.v3.notify',effect:'external-write',
+  admission:'platform-admin-and-signed-grant-and-profile',keyed:true,readback:true,
+  scope:'ChatGPT/Gemini/Grok ULTRON-WEBHOOK-v3 relay notification'},
+ {tool:'ultron_relay_ack',operation:'relay.v3.ack',effect:'external-write',
+  admission:'platform-admin-and-signed-grant-and-profile',keyed:true,readback:true,
+  scope:'ChatGPT/Gemini/Grok ULTRON-WEBHOOK-v3 fenced acknowledgment'},
 ];
 export const MCP_CAPABILITIES=Object.freeze(records.map(record=>Object.freeze(record)));
