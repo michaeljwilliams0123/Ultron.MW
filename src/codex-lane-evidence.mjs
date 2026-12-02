@@ -215,3 +215,18 @@ export function assessCodexLane({
     limitations: 'GitHub transport is not independent ChatGPT Work account proof',
   });
 }
+
+/** Normalize display-name overrides only for the independently fetched
+ * canonical workflow. The caller must read metadata from the repo API. */
+export function normalizeCodexVerificationRuns(list, workflow) {
+  if (!Number.isSafeInteger(workflow?.id) || workflow.id < 1 ||
+      workflow.path !== '.github/workflows/verify.yml' ||
+      workflow.name !== 'Ultron core verification' || workflow.state !== 'active')
+    throw Error('Canonical verification workflow identity unavailable');
+  const normalized = [];
+  for (const run of validateCodexWorkflowInventory(list)) {
+    if (run?.workflow_id === workflow.id && run.path === workflow.path)
+      normalized.push({...run,name:workflow.name});
+  }
+  return normalized;
+}
