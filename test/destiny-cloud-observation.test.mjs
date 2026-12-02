@@ -60,3 +60,16 @@ test('CLI accepts a matching complete inventory only as correlation evidence',()
   assert.equal(output.accountAuthenticated,false);
   assert.equal(r.stdout.includes('env-one'),false);
 });
+
+test('CLI rejects a truncated inventory even when cursor is absent',()=>{
+  const r=spawnSync(process.execPath,[cli,probe,observe([task]).environmentFingerprint],{
+    encoding:'utf8',input:JSON.stringify({tasks:[task],total_count:2})});
+  assert.equal(r.status,2);
+  assert.equal(r.stdout,'');
+});
+test('CLI rejects camel-case continuation flags',()=>{
+  const r=spawnSync(process.execPath,[cli,probe,observe([task]).environmentFingerprint],{
+    encoding:'utf8',input:JSON.stringify({tasks:[task],hasMore:true})});
+  assert.equal(r.status,2);
+  assert.equal(r.stdout,'');
+});

@@ -29,8 +29,12 @@ export function assessDestinyCloudObservation({tasks,probeId,
   if(typeof probeId!=='string'||!PROBE.test(probeId)||
     !Array.isArray(tasks)||tasks.length>1000)
     return report('invalid-inventory');
-  const matches=tasks.filter(task=>task&&typeof task==='object'&&
-    (exactProbe(task.title,probeId)||exactProbe(task.summary,probeId)));
+  const matches=[];
+  for(const candidate of tasks){
+    if(candidate&&typeof candidate==='object'&&
+      (exactProbe(candidate.title,probeId)||exactProbe(candidate.summary,probeId)))
+      matches.push(candidate);
+  }
   if(matches.length===0)return report('task-not-visible');
   if(matches.length!==1)return report('task-ambiguous');
   const task=matches[0];
