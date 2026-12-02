@@ -211,3 +211,28 @@ test('unmodeled predicate dispatch and effectful callbacks retain uncertainty an
  assert.equal(r.status,'findings');
  assert.ok(r.unknowns.some(x=>x.includes('Callback analysis incomplete')));
 });
+
+test('models directly imported node:test top-level synchronous registration',()=>{
+ for(const source of [
+  "import test from 'node:test'; test('fixture',()=>{const a=1; console.log(a);});",
+  "import {test as check} from 'node:test'; check('fixture',()=>{const a=1; console.log(a);});"
+ ]) assert.equal(scan(source).status,'no-known-flow');
+});
+test('node:test model retains sinks and unknown context taint',()=>{
+ const r=scan("import test from 'node:test'; import {exec} from 'node:child_process'; test('fixture',t=>exec(t.name));");
+ assert.equal(r.status,'findings');
+ assert.ok(r.flows.some(f=>f.sink==='exec'&&f.sources.includes('unknown-callback-input')));
+ const captured=scan("import test from 'node:test'; import {exec} from 'node:child_process'; const cmd=req.body.cmd; test('fixture',()=>exec(cmd));");
+ assert.equal(captured.status,'findings');
+ assert.ok(captured.flows.some(f=>f.sink==='exec'&&f.sources.includes('req')));
+});
+test('test lookalikes, nested registration, async and closure writes remain unknown',()=>{
+ for(const source of [
+  "import test from 'other'; test('x',()=>1);",
+  "import test from 'node:test'; function f(test){test('x',()=>1);}",
+  "import test from 'node:test'; test('x',async()=>1);",
+  "import test from 'node:test'; let x=0; test('x',()=>{x=1;});",
+  "import test from 'node:test'; test('x',()=>customInvoke(()=>1));",
+  "import test from 'node:test'; test('x',()=>{withUnknown(req.body.value);});"
+ ]) assert.equal(scan(source).status,'unknown');
+});
