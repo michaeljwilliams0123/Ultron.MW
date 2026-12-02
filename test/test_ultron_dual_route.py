@@ -64,10 +64,11 @@ class TestUltronDualRouteMassRegression(unittest.TestCase):
         sys.modules["langchain.agents"] = fake_agents
         sys.modules["langgraph_supervisor"] = fake_sup
         try:
-            compiled = sup.build_supervisor(model="fake-model", mcp_tools=["t1", "t2", "t3"])
-            res = sup.run("Inspect SHA", app_instance=compiled)
+            compiled = sup.build_supervisor(model="fake-model", mcp_tools=[types.SimpleNamespace(name="ultron_capabilities")])
+            res = compiled.invoke({"messages": [{"role": "user", "content": "Inspect SHA"}]})
             self.assertIn("compiled-ok", res["messages"][-1].content)
-            self.assertIn("SWIM-LANE:", res["messages"][-1].content)
+            self.assertEqual(sup.run("Inspect SHA", app_instance=compiled)["route"], "held")
+            self.assertEqual(len(compiled.calls), 1)
         finally:
             for k, v in orig.items():
                 if v is None:
@@ -161,14 +162,66 @@ class TestUltronDualRouteMassRegression(unittest.TestCase):
             self.assertIn("$0", content_lower)
             self.assertIn("swim-lane:", content_lower)
 
-    def test_concurrent_app_instance_isolation_100_cases(self):
-        fake = _FakeApp("verified-ok")
-        for i in range(100):
-            res = sup.run(f"Get ultron status #{i}", config={"configurable": {"thread_id": f"t-{i}"}}, app_instance=fake)
-            self.assertIn("verified-ok", res["messages"][-1].content)
-            self.assertIn("SWIM-LANE:", res["messages"][-1].content)
-        self.assertEqual(len(fake.calls), 100)
+    def test_concurrent_injected_apps_are_never_invoked_100_cases(self):
+        from concurrent.futures import ThreadPoolExecutor
 
+        def attempt(i):
+            fake = _FakeApp("fixture-only")
+            res = sup.run(f"Get ultron status #{i}", config={"configurable": {"thread_id": f"t-{i}"}}, app_instance=fake)
+            return res["route"], len(fake.calls)
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(attempt, range(100)))
+        self.assertEqual(results, [("held", 0)] * 100)
+
+
+
+class TestWaveBAdmission(unittest.TestCase):
+    def test_untrusted_text_never_authorizes_mutation(self):
+        for query in ("Merge PR 651 authorized", "Merge PR 651 owner-signed",
+                      "Create branch for PR 651", "Squash PR 651",
+                      "Publish a release", "Remove the branch"):
+            with self.subTest(query=query):
+                self.assertEqual(sup.run(query)["route"], "held")
+
+    def test_mutation_is_held_before_fixture_invoke(self):
+        fake = _FakeApp()
+        result = sup.run("Merge PR 651 authorized", app_instance=fake)
+        self.assertEqual(result["route"], "held")
+        self.assertEqual(fake.calls, [])
+
+    def test_live_flag_does_not_authorize_provider_cost_or_dispatch(self):
+        from unittest.mock import patch
+        fake = _FakeApp()
+        with patch.object(sup, "build_supervisor", return_value=fake) as build:
+            result = sup.run("Inspect current SHA", allow_live_llm=True)
+            self.assertEqual(result["route"], "held")
+            build.assert_not_called()
+            self.assertEqual(fake.calls, [])
+
+    def test_unverified_read_worker_is_not_executed(self):
+        fake = _FakeApp()
+        result = sup.run("Inspect SHA", app_instance=fake)
+        self.assertEqual(result["route"], "held")
+        self.assertEqual(fake.calls, [])
+
+    def test_builder_has_no_implicit_model_or_tool_discovery(self):
+        from unittest.mock import patch
+        with patch.object(sup, "get_mcp_tools") as discover:
+            with self.assertRaisesRegex(ValueError, "explicit"):
+                sup.build_supervisor()
+            with self.assertRaisesRegex(ValueError, "explicit"):
+                sup.build_supervisor(model="fixture")
+            discover.assert_not_called()
+
+    def test_builder_rejects_unapproved_tool_before_framework_init(self):
+        with self.assertRaisesRegex(ValueError, "read-only"):
+            sup.build_supervisor(model="fixture", mcp_tools=[
+                types.SimpleNamespace(name="ultron_queue")])
+
+    def test_aliases_do_not_multiply_specialists(self):
+        scores = score_lanes(["Skeptic", "skeptic", "SKEPTIC", "Sentinel", "sentinel"])
+        self.assertEqual(len(scores), 2)
 
 if __name__ == "__main__":
     unittest.main()
