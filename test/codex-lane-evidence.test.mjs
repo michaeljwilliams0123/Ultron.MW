@@ -355,3 +355,20 @@ test('final readback revalidates every admitted PR, Issue and source field',()=>
     assert.throws(()=>validateCodexLaneReadback(value));
   }
 });
+
+test('renamed GitHub run is admitted only by trusted workflow identity', async () => {
+  const { normalizeCodexVerificationRuns } = await import('../src/codex-lane-evidence.mjs');
+  const workflow = {id:388875616,path:'.github/workflows/verify.yml',
+    name:'Ultron core verification',state:'active'};
+  const actual = {...pass(),name:'[Ultron Codex] destiny-codex · issue 658',
+    workflow_id:388875616,path:workflow.path};
+  const impostor = {...actual,workflow_id:999,name:workflow.name};
+  const wrongPath = {...actual,path:'.github/workflows/other.yml'};
+  const normalized = normalizeCodexVerificationRuns({
+    total_count:3,workflow_runs:[actual,impostor,wrongPath]},workflow);
+  assert.equal(normalized.length,1);
+  assert.equal(normalized[0].name,workflow.name);
+  assert.equal(assessCodexLane({...original(),pullRequestRuns:normalized}).githubPrCheck,'passed');
+  assert.throws(()=>normalizeCodexVerificationRuns({total_count:1,workflow_runs:[actual]},
+    {...workflow,path:wrongPath.path}));
+});
