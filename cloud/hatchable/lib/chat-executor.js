@@ -255,10 +255,34 @@ export async function executeSquashMerge({
  const p=validateMergeRequest(raw);
  if(!p||typeof db?.query!=='function'||!SHA256.test(digest||'')||!GRANT.test(grantId||''))
   throw Error('chat-executor-service-invalid');
+ if(mergeOperationDigest(p,grantId)!==digest)throw Error('chat-executor-grant-binding-mismatch');
  const token=await tokenForMerge(appCredentials,fetchImpl,clock);
- const moved=await db.query(`UPDATE github_pr_merge_executions SET state='in_flight',updated_at=now()
-  WHERE idempotency_key=$1 AND operation_digest=$2 AND state='reserved' RETURNING idempotency_key`,
-  [p.idempotencyKey,digest]);
+ // Revalidate the actual reserved authority at the final durable dispatch boundary.
+ // A stop committed before this claim wins. An already in-flight request needs reconciliation.
+ const moved=await db.query(`WITH authority AS MATERIALIZED (
+  SELECT g.grant_id FROM brain_authority_grants g
+  JOIN brain_owner_passkey_challenges ch ON ch.grant_id=g.grant_id
+  JOIN brain_owner_passkeys k ON k.credential_id=ch.credential_id
+  JOIN brain_owner_autonomy_profile a ON a.id=1
+  JOIN brain_runtime_control c ON c.id=1
+  WHERE g.grant_id=$3 AND g.objective_id=$1 AND g.actor='worker:coordinator'
+   AND g.operation='pr.merge' AND g.resource=$6 AND g.policy_sha=$7
+   AND g.expires_at>clock_timestamp()
+   AND ch.objective_id=$1 AND ch.actor='mcp:ultron' AND ch.operation='pr.merge'
+   AND ch.resource=$6 AND ch.policy_sha=$7 AND ch.used_at IS NOT NULL
+   AND ch.expires_at>clock_timestamp() AND NOT ch.administrative_change
+   AND k.revoked_at IS NULL AND a.owner='michaeljwilliams0123'
+   AND a.preset IN ('build','release') AND a.max_paid_cents=0
+   AND jsonb_exists(a.allowed_operations,'pr.merge')
+   AND a.version=ch.profile_version AND c.version=ch.stop_version AND NOT c.paused
+   FOR SHARE OF g,ch,k,a,c
+  )
+  UPDATE github_pr_merge_executions e SET state='in_flight',updated_at=now()
+  WHERE e.idempotency_key=$1 AND e.operation_digest=$2 AND e.grant_id=$3
+   AND e.target_number=$4 AND e.head_sha=$5 AND e.repository='michaeljwilliams0123/Ultron.MW'
+   AND e.state='reserved' AND EXISTS(SELECT 1 FROM authority)
+  RETURNING idempotency_key`,
+  [p.idempotencyKey,digest,grantId,p.pullRequest,p.headSha,resource(p),CHAT_MERGE_POLICY_SHA]);
  if(moved.rows?.length!==1)throw Error('chat-executor-dispatch-not-admitted');
  try{
   const headers={Authorization:'Bearer '+token,Accept:'application/vnd.github+json',
@@ -298,9 +322,11 @@ export async function reconcileSquashMerge({
  db,prepared:raw,operationDigest:digest,grantId,appCredentials,fetchImpl=globalThis.fetch,clock=Date.now
 }={}){
  const p=validateMergeRequest(raw);
- if(!p||typeof db?.query!=='function'||!SHA256.test(digest||''))return HELD('request-invalid');
+ if(!p||typeof db?.query!=='function'||!SHA256.test(digest||'')||!GRANT.test(grantId||''))return HELD('request-invalid');
+ if(mergeOperationDigest(p,grantId)!==digest)return HELD('grant-binding-mismatch');
  const r=await db.query(`SELECT state,receipt,merge_commit_sha FROM github_pr_merge_executions
-  WHERE idempotency_key=$1 AND operation_digest=$2`,[p.idempotencyKey,digest]);
+  WHERE idempotency_key=$1 AND operation_digest=$2 AND grant_id=$3 AND target_number=$4
+   AND head_sha=$5 AND repository='michaeljwilliams0123/Ultron.MW'`,[p.idempotencyKey,digest,grantId,p.pullRequest,p.headSha]);
  const stored=r.rows?.[0];
  if(!stored)return HELD('execution-not-found');
  if(stored.state==='completed')return {ok:true,status:'completed',idempotencyKey:p.idempotencyKey,receipt:stored.receipt};
