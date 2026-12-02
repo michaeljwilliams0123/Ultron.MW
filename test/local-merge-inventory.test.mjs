@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync,rmSync,writeFileSync,unlinkSync,symlinkSync} from 'node:fs';
+import {mkdtempSync,rmSync,writeFileSync,unlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {observeLocalMergeInventory} from '../src/local-merge-inventory.mjs';
@@ -58,11 +58,14 @@ test('base refresh preserves an identical change inventory and rejects divergent
 });
 
 test('rejects symbolic object IDs and non-file tree entries',t=>{
- const {cwd,file,commit}=repo(t);
+ const {cwd,git,file,commit}=repo(t);
  file('base.txt','before');
  const baseSha=commit('base');
- symlinkSync('base.txt',join(cwd,'link.txt'));
- const headSha=commit('unsupported tree entry');
+ // Build an actual symlink-mode Git object without requiring OS symlink privilege.
+ const linkBlob=execFileSync('git',['-C',cwd,'hash-object','-w','--stdin'],{input:'base.txt',encoding:'utf8'}).trim();
+ git('update-index','--add','--cacheinfo','120000,'+linkBlob+',link.txt');
+ git('commit','-qm','unsupported tree entry');
+ const headSha=git('rev-parse','HEAD');
  assert.throws(()=>observeLocalMergeInventory({cwd,baseSha:'main',headSha}),/merge-inventory-commit-invalid/);
  assert.throws(()=>observeLocalMergeInventory({cwd,baseSha,headSha}),/merge-inventory-invalid/);
 });
