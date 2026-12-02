@@ -83,7 +83,7 @@ test('v3 expired leases are reclaimed and stale fences never acknowledge',async 
  const message_id='grok-expired';
  await call(env,'relay','ChatGPT',{message_id,recipient:'Grok',event_type:'canary'});
  const first=await (await call(env,'claim','Grok',{message_id})).json();
- db.prepare('UPDATE agent_relay_v3_events SET lease_expires_at=? WHERE message_id=?').run(Date.now()-1,message_id);
+ db.prepare('UPDATE agent_relay_v3_events SET lease_expires_at=? WHERE message_id=?').run(Date.now()-5000,message_id);
  const old={message_id,lease_token:first.lease_token,fencing_generation:first.fencing_generation};
  assert.equal((await call(env,'ack','Grok',old)).status,409);
  const second=await (await call(env,'claim','Grok',{message_id})).json();
