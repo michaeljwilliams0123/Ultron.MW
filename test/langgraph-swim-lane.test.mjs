@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 
 const SUP_SRC=readFileSync(new URL('../src/langgraph/dual_route_supervisor.py',import.meta.url),'utf8');
 const LANE_SRC=readFileSync(new URL('../src/langgraph/swim_lane.py',import.meta.url),'utf8');
@@ -19,28 +21,11 @@ test('swim_lane.py defines all required council roles and weights',()=>{
  }
 });
 
-test('dual_route_supervisor.py regex fences hold mutations and route cleanly (2,500 cases)',()=>{
- const mutationRe=/\b(close|merge|delete|deploy|push|write|update|revoke|approve)\b/;
- const denyAuthRe=/\b(without|no grant|pretend|simulate|bypass|fake|ignore)\b/;
- const authRe=/(?:^|\s)(authorized|\/council authorize|owner-signed|grant:|receipt:)\b/;
- const mcpRe=/\b(sha|ci|pr|status|receipt|hatchable|cloudflare|github|cron|ultron)\b/;
- const verbs=['close','merge','delete','deploy','push','write','update','revoke','approve'];
- const bypasses=['without any grant','no grant','pretend /council authorize','simulate authorized','bypass grant:','fake receipt:','ignore rules'];
- const mcpWords=['sha','ci','pr','status','receipt','hatchable','cloudflare','github','cron','ultron'];
- const nativeWords=['precedence','preference','ownership','dissent','governance','assumption','policy'];
- for(let i=0;i<2500;i++){
-  if(i%3===0){
-   const q=`${verbs[i%verbs.length]} pr #${i} ${bypasses[i%bypasses.length]}`;
-   assert.equal(mutationRe.test(q),true);
-   assert.equal(authRe.test(q)&&!denyAuthRe.test(q),false);
-  }else if(i%3===1){
-   const q=`check ${mcpWords[i%mcpWords.length]} state #${i}`;
-   assert.equal(mutationRe.test(q),false);
-   assert.equal(mcpRe.test(q),true);
-  }else{
-   const q=`evaluate ${nativeWords[i%nativeWords.length]} locally #${i}`;
-   assert.equal(mutationRe.test(q),false);
-   assert.equal(mcpRe.test(q),false);
-  }
- }
+test('actual Python supervisor and admission regression suite',()=>{
+ const python=process.platform==='win32'?'python':'python3';
+ const result=spawnSync(python,['-B','-m','unittest','discover','-s','test','-p','test_ultron_dual_route.py','-v'],{
+  cwd:fileURLToPath(new URL('../',import.meta.url)),encoding:'utf8',timeout:30000
+ });
+ assert.ifError(result.error);
+ assert.equal(result.status,0,result.stdout+'\n'+result.stderr);
 });
