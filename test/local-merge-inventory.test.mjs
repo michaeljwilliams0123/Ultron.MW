@@ -4,7 +4,24 @@ import {execFileSync} from 'node:child_process';
 import {mkdtempSync,rmSync,writeFileSync,unlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {observeLocalMergeInventory} from '../src/local-merge-inventory.mjs';
+import {parseLocalMergeInventory} from '../src/local-merge-inventory.mjs';
+
+// Test-only acquisition of real Git fixture objects; no production command runner.
+function observeLocalMergeInventory({cwd,baseSha,headSha}){
+ const sha=/^[a-f0-9]{40}$/;
+ if(typeof baseSha!=='string'||baseSha.length!==40||!sha.test(baseSha)||typeof headSha!=='string'||headSha.length!==40||!sha.test(headSha))
+  throw Error('merge-inventory-commit-invalid');
+ const git=(...args)=>execFileSync('git',['-C',cwd,'--no-replace-objects',...args],{timeout:10000,maxBuffer:64*1024,stdio:['ignore','pipe','pipe']});
+ try{
+  assert.equal(git('cat-file','-t',baseSha).toString().trim(),'commit');
+  assert.equal(git('cat-file','-t',headSha).toString().trim(),'commit');
+ }catch{throw Error('merge-inventory-commit-invalid');}
+ try{git('merge-base','--is-ancestor',baseSha,headSha);}catch{throw Error('merge-inventory-lineage-invalid');}
+ let raw;
+ try{raw=git('diff-tree','--no-commit-id','--raw','-z','--no-abbrev','-r','--no-renames','--no-ext-diff','--no-textconv','--no-relative','--ignore-submodules=none',baseSha,headSha,'--');}
+ catch{throw Error('merge-inventory-invalid');}
+ return parseLocalMergeInventory({raw,baseSha,headSha});
+}
 
 function repo(t){
  const cwd=mkdtempSync(join(tmpdir(),'ultron-merge-inventory-'));
@@ -34,7 +51,7 @@ test('observes add, modify and delete from immutable commit trees',t=>{
  assert.equal(a.count,3);
  assert.match(a.digest,/^[a-f0-9]{64}$/);
  assert.equal(a.authorizesMerge,false);
- assert.equal(a.source,'local-git-objects');
+ assert.equal(a.source,'operator-supplied-git-diff');
  assert.equal(a.baseSha,baseSha);
  assert.equal(a.headSha,headSha);
 });
@@ -78,4 +95,11 @@ test('rejects oversized and empty inventory instead of exposing a partial digest
  for(let i=0;i<81;i++)file('new-'+i.toString().padStart(3,'0')+'.txt','x');
  const headSha=commit('oversized');
  assert.throws(()=>observeLocalMergeInventory({cwd,baseSha,headSha}),/merge-inventory-invalid/);
+});
+
+test('runtime parser rejects truncated, invalid UTF-8, oversized, or non-byte observations',()=>{
+ const baseSha='a'.repeat(40),headSha='b'.repeat(40);
+ for(const raw of [new Uint8Array(65537),new Uint8Array([255]),new TextEncoder().encode('truncated'),'not bytes']){
+  assert.throws(()=>parseLocalMergeInventory({raw,baseSha,headSha}),/merge-inventory-invalid/);
+ }
 });

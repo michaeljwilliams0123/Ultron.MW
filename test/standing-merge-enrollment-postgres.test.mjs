@@ -15,7 +15,7 @@ async function setup(t){
  const db=new PGlite();t.after(()=>db.close());
  await db.exec('CREATE TABLE brain_owner_passkeys(credential_id text PRIMARY KEY,public_key_spki text NOT NULL,revoked_at timestamptz,sign_count bigint NOT NULL DEFAULT 0,last_used_at timestamptz); CREATE TABLE brain_runtime_control(id integer PRIMARY KEY,paused boolean,version integer); INSERT INTO brain_runtime_control VALUES(1,false,7)');
  await db.query('INSERT INTO brain_owner_passkeys(credential_id,public_key_spki,revoked_at) VALUES($1,$2,NULL)',[credentialId,pub]);
- await db.exec(await readFile(new URL('../cloud/hatchable/migrations/0057_disabled_merge_enrollment.sql',import.meta.url),'utf8'));
+ await db.exec(await readFile(new URL('../cloud/hatchable/migrations/0058_disabled_merge_enrollment.sql',import.meta.url),'utf8'));
  return db;
 }
 function proof(challenge,{origin='https://ultron-mw-cloud.hatchable.site',flags=5,counter=0}={}){

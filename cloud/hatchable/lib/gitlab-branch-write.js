@@ -9,7 +9,9 @@ const GITHUB_COMMIT='https://api.github.com/repos/michaeljwilliams0123/Ultron.MW
 // Reviewed GitLab CI workflow at GitHub/GitLab exact commit 531544828c4e...
 // Only push events on verify/* branches can run jobs. No ultron/task-* branch
 // may dispatch while this byte-for-byte CI contract is not observed.
+// Exact byte identities only. The second revision changes 10m to 20m, not triggers.
 const SAFE_CI_SHA256='b0499aea45936fe683aa91147fcc9cab8eac8b7bb4912adf7160c4d2ce77f965';
+const SAFE_CI_20M_SHA256='052c5fc3e24288d36ae82812d5dcf7e084df324d185a1d76cdd33c1806255602';
 const SHA=/^[a-f0-9]{40}$/;
 const KEY=/^[a-z0-9-]{8,48}$/;
 const held=reason=>({ok:false,status:'held',reason});
@@ -77,7 +79,7 @@ async function preflight({api,transport,branch,sourceSha}){
  const digestBytes=new Uint8Array(await crypto.subtle.digest('SHA-256',
   new TextEncoder().encode(ci.body)));
  const digest=[...digestBytes].map(b=>b.toString(16).padStart(2,'0')).join('');
- if(digest!==SAFE_CI_SHA256)return held('gitlab-ci-policy-unverified');
+ if(digest!==SAFE_CI_SHA256&&digest!==SAFE_CI_20M_SHA256)return held('gitlab-ci-policy-unverified');
  let response;
  try{response=await transport(GITHUB_COMMIT+sourceSha,{
   method:'GET',redirect:'error',headers:{
