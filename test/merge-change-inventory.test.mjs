@@ -33,3 +33,14 @@ test('inventory size is bounded to the existing eighty-file screening cap',()=>{
  const many=Array.from({length:81},(_,i)=>({...row,path:'src/file'+i+'.mjs'}));
  assert.throws(()=>mergeChangeInventory(many),/merge-inventory-invalid/);
 });
+
+
+test('inventory rejects accessor, extra fields and paths outside the gate grammar',()=>{
+ let reads=0;
+ const accessor={...row};
+ Object.defineProperty(accessor,'path',{enumerable:true,get(){reads++;return row.path;}});
+ assert.throws(()=>mergeChangeInventory([accessor]),/merge-inventory-invalid/);
+ assert.equal(reads,0);
+ assert.throws(()=>mergeChangeInventory([{...row,override:true}]),/merge-inventory-invalid/);
+ assert.throws(()=>mergeChangeInventory([{...row,path:'src/a+b.mjs'}]),/merge-inventory-invalid/);
+});

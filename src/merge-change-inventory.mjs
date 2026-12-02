@@ -6,8 +6,23 @@ const MAX_FILES=80;
 const SCHEMA='ultron.merge-change-inventory.v1';
 
 function validPath(path){
- return typeof path==='string' && path.length<=240 && /^[A-Za-z0-9_.@+/-]+$/.test(path) &&
-  !path.split('/').some(part=>part===''||part==='.'||part==='..');
+ return typeof path==='string' && path.length<=240 && /^[A-Za-z0-9_./-]+$/.test(path) &&
+  validSegments(path);
+}
+function validSegments(path){
+ for(const part of path.split('/'))if(part===''||part==='.'||part==='..')return false;
+ return true;
+}
+function validRecord(value){
+ if(value===null||typeof value!=='object'||Array.isArray(value))return false;
+ const proto=Object.getPrototypeOf(value);
+ if(proto!==Object.prototype&&proto!==null)return false;
+ if(Reflect.ownKeys(value).length!==5)return false;
+ for(const key of ['path','oldMode','newMode','oldSha','newSha']){
+  const descriptor=Object.getOwnPropertyDescriptor(value,key);
+  if(!descriptor||descriptor.enumerable!==true||!Object.hasOwn(descriptor,'value'))return false;
+ }
+ return true;
 }
 function validSide(mode,sha){
  return typeof sha==='string' && SHA.test(sha) &&
@@ -20,7 +35,7 @@ export function mergeChangeInventory(entries){
  if(!Array.isArray(entries)||entries.length===0||entries.length>MAX_FILES)throw Error('merge-inventory-invalid');
  const seen=new Set(), rows=[];
  for(const entry of entries){
-  if(!entry||!validPath(entry.path)||seen.has(entry.path)||
+  if(!validRecord(entry)||!validPath(entry.path)||seen.has(entry.path)||
    !validSide(entry.oldMode,entry.oldSha)||!validSide(entry.newMode,entry.newSha)||
    (entry.oldMode===entry.newMode&&entry.oldSha===entry.newSha))throw Error('merge-inventory-invalid');
   seen.add(entry.path);

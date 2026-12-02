@@ -42,3 +42,15 @@ test('policy identifiers must be strings rather than coercible objects',()=>{
  const r=prepareMergePolicyProposal({...policy,policyId:{toString(){return policy.policyId;}}},{now});
  assert.equal(r.ok,false);
 });
+
+
+test('policy proposals reject accessor and hidden fields before reading them',()=>{
+ let reads=0;
+ const accessor={...policy};
+ Object.defineProperty(accessor,'policyId',{enumerable:true,get(){reads++;return policy.policyId;}});
+ assert.equal(prepareMergePolicyProposal(accessor,{now}).ok,false);
+ assert.equal(reads,0);
+ const hidden={...policy,override:true};
+ Object.defineProperty(hidden,'policyId',{enumerable:false});
+ assert.equal(prepareMergePolicyProposal(hidden,{now}).ok,false);
+});

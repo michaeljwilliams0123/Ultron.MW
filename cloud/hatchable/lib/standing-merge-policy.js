@@ -10,7 +10,15 @@ const positive=n=>Number.isSafeInteger(n)&&n>0;
 const denied=reason=>Object.freeze({ok:false,reason,authorizesMerge:false});
 const fields=['schema','policyId','policyVersion','ownerCredentialId','repository','repositoryId','branchRef','operation','delegateAppId','gateAppId','notBefore','expiresAt','stopVersion','maxCostUsd','batch'];
 function exactFields(value,keys){
- return value!==null&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(k=>Object.hasOwn(value,k));
+ if(value===null||typeof value!=='object'||Array.isArray(value))return false;
+ const proto=Object.getPrototypeOf(value);
+ if(proto!==Object.prototype&&proto!==null)return false;
+ if(Reflect.ownKeys(value).length!==keys.length)return false;
+ for(const key of keys){
+  const descriptor=Object.getOwnPropertyDescriptor(value,key);
+  if(!descriptor||descriptor.enumerable!==true||!Object.hasOwn(descriptor,'value'))return false;
+ }
+ return true;
 }
 function timestamp(value){
  if(typeof value!=='string')return NaN;
