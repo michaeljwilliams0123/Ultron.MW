@@ -21,9 +21,9 @@ function exactHeadPayload({head=HEAD}={}){
    base:{sha:BASE,ref:'main',repo:{id:1424939667,full_name:'michaeljwilliams0123/Ultron.MW'}}
   },
   comparison:{status:'ahead',behind_by:0,merge_base_commit:{sha:BASE}},
-  checkRuns:{check_runs:['test','fixed-comparison','attested-receipt'].map((name,index)=>({
+  checkRuns:{total_count:4,check_runs:['test','fixed-comparison','reef-runtime-probe','attested-receipt'].map((name,index)=>({
    id:index+1,name,head_sha:head,status:'completed',conclusion:'success',
-   app:{id:15368,slug:'github-actions'}
+   started_at:'2026-11-26T12:00:00Z',completed_at:'2026-11-26T12:01:00Z',app:{id:15368,slug:'github-actions'}
   }))}
  };
 }
@@ -102,4 +102,25 @@ test('trusted workflow scopes the same SHA across CI and file readbacks',()=>{
  assert.ok(declaration>=0&&declaration<readbackTry,
    'sourceSha must be defined outside both independently caught readbacks');
  assert.equal((slice.match(/const sha = targetSourceSha;/g)||[]).length,1);
+});
+
+test('sandbox writes a held Council receipt when a single required check lacks completion proof',()=>{
+ const evidence=exactHeadPayload();
+ delete evidence.checkRuns.check_runs.find(check=>check.name==='reef-runtime-probe').completed_at;
+ const {receipt,members}=runDebate({evidence});
+ assert.equal(receipt.decision,'hold');
+ assert.equal(receipt.metacognition.evidenceCoverage,0.45);
+ assert.equal(members.hold,true);
+});
+
+test('sandbox writes a held Council receipt when a prior attempt overlaps the selected green check',()=>{
+ const evidence=exactHeadPayload();
+ const check=evidence.checkRuns.check_runs.find(c=>c.name==='test');
+ check.id=500;
+ evidence.checkRuns.check_runs.push({...check,id:100,conclusion:'failure',
+  started_at:'2026-11-26T11:59:30Z',completed_at:'2026-11-26T12:00:45Z'});
+ evidence.checkRuns.total_count++;
+ const {receipt,members}=runDebate({evidence});
+ assert.equal(receipt.decision,'hold');
+ assert.equal(members.hold,true);
 });

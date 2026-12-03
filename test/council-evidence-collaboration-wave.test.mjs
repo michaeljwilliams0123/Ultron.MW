@@ -44,3 +44,13 @@ test('conversation-first page puts advanced actions in settings',()=>{
  const js=readFileSync(new URL('../cloud/hatchable/public/ultron-chat.js',import.meta.url),'utf8');
  assert.match(js,/settings\.content\.append\(bar\)/);assert.doesNotMatch(js,/top\.insertAdjacentElement\('afterend',bar\)/);
 });
+
+
+test('verified engineering CI and full file inventory remain accurately reported when patch excerpts are clipped',()=>{
+ const v=buildCouncilAssessmentView({...args,fileEvidence:{...fileEvidence,complete:false,inventoryComplete:true}});
+ assert.equal(v.ci,'verified');assert.equal(v.scanComplete,true);assert.equal(v.scan,'unknown');assert.equal(v.authorizesMerge,false);
+});
+test('an incomplete inventory does not establish scan coverage or clean screening',()=>{
+ const v=buildCouncilAssessmentView({...args,fileEvidence:{...fileEvidence,complete:false,inventoryComplete:false}});
+ assert.equal(v.scanComplete,false);assert.equal(v.ci,'unverified');assert.equal(v.authorizesMerge,false);
+});

@@ -14,7 +14,7 @@ import {buildCouncilExactHeadEvidence} from '../src/council-exact-head-evidence.
 import {scoreCouncilEvidenceCoverage} from '../src/council-evidence-coverage.mjs';
 import {summarizeCouncilIdentityEvidence} from '../src/council-app-identities.mjs';
 import {runReasoningRound,buildCouncilReasoningInput} from '../src/council-reasoning.mjs';
-import {buildCouncilPrContext,formatCouncilPrContext} from '../src/council-pr-context.mjs';
+import {buildCouncilPrContext,formatCouncilPrContext,displayCouncilPath} from '../src/council-pr-context.mjs';
 import {signCouncilRoleVerdict,deriveCouncilRolePublicKeys} from '../src/council-role-attestation.mjs';
 import {formatCouncilTaintEvidence} from '../src/council-taint-evidence.mjs';
 import {buildCouncilAssessmentView,formatCouncilAssessmentView} from '../src/council-assessment-view.mjs';
@@ -184,7 +184,7 @@ const selves = (receipt.participants || []).map((p) => {
 const actions = [];
 if (isPr) {
   actions.push('Review exact-head Verify on this PR before merge.');
-  actions.push('If Verify is green and scope matches intent, squash-merge when ready.');
+  actions.push('Green Verify is engineering evidence only. Check the dedicated exact-head Council decision and satisfy the applicable owner authorization before protected squash.');
 }
 if(!isPr)actions.push('For implementation, use the existing owner-authorized \u0060@ultron implement …\u0060 issue router.');
 else if(prContext)actions.push('Review the exact-head changed-file analysis below: '+prContext.filesRendered+'/'+prContext.filesObserved+' file excerpts; coverage '+(prContext.complete?'complete':'partial')+'.');
@@ -195,17 +195,19 @@ if (flags.infra) {
   actions.push('Keep workflow actions SHA-pinned; do not float major tags.');
 }
 if (flags.security) {
-  actions.push('Strip secrets/credentials from the proposal body; re-run council after sanitizing.');
+  actions.push('Security-sensitive paths or incomplete trusted evidence require owner review; resolve concrete findings and preserve the existing authority boundary.');
 }
 if (ownerMode) {
   actions.push('Owner autonomy active: council prioritizes execution planning over gatekeeping.');
 }
 actions.push('Promote durable outcomes into docs/council_precedents.md via a reviewed PR (workflow does not push main).');
 
-const inferenceAllowed=!isPr||(reviewEvidence?.verified===true&&reviewEvidence.sourceSha===sourceSha&&reviewEvidence.prNumber===itemNumber&&fileEvidence?.complete===true&&fileEvidence.baseSha===reviewEvidence.baseSha);
+const exactCiVerified=reviewEvidence?.verified===true&&reviewEvidence.sourceSha===sourceSha&&reviewEvidence.prNumber===itemNumber;
+const inferenceAllowed=!isPr||(exactCiVerified&&fileEvidence?.complete===true&&fileEvidence.baseSha===reviewEvidence.baseSha);
 const reasoning = await runReasoningRound({
   input: buildCouncilReasoningInput({title,body,sourceSha,prNumber:itemNumber,reviewEvidence,prContext,taintEvidence}),
   inferenceAllowed,
+  inferenceBlockedReason:exactCiVerified?'file-context-incomplete':'ci-not-verified',
   order: ['google', 'groq', 'cloudflare-workers-ai'],
   policyContext: isPr ? {
     sourceSha,
@@ -216,7 +218,7 @@ const reasoning = await runReasoningRound({
     ambiguousTimeout: false
   } : null
 });
-const assessmentView=buildCouncilAssessmentView({sourceSha,prNumber:itemNumber,isPr,reviewEvidence,fileEvidence,taintEvidence,input:buildCouncilReasoningInput({title,body,sourceSha,prNumber:itemNumber,reviewEvidence,prContext,taintEvidence}),reasoning,securitySensitive:flags.security});
+const assessmentView=buildCouncilAssessmentView({sourceSha,prNumber:itemNumber,isPr,reviewEvidence,fileEvidence,prContext,taintEvidence,input:buildCouncilReasoningInput({title,body,sourceSha,prNumber:itemNumber,reviewEvidence,prContext,taintEvidence}),reasoning,securitySensitive:flags.security});
 // A shared-root signature proves record integrity, not independent GitHub
 // reviewer identity. Only the trusted main-only gate receives the root seed.
 let roleAttestations=[],rolePublicKeys={};
@@ -270,11 +272,29 @@ ${body || '(empty body)'}
 - Flags: ${Object.entries(flags).filter(([, v]) => v).map(([k]) => k).join(', ') || 'none'}
 `;
 
+const observedPaths=prContext?.observedFiles??[];
+const categories=[...new Set(observedPaths.map(f=>f.tag))];
+const pathPriority=['security-path','database','workflow','source','test','docs'];
+const signalPaths=[...observedPaths].sort((a,b)=>pathPriority.indexOf(a.tag)-pathPriority.indexOf(b.tag))
+ .slice(0,5).map(f=>displayCouncilPath(f.path)+' ['+f.tag+']').join(', ');
+const tests=observedPaths.filter(f=>f.tag==='test');
+const suggestedTests=tests.slice(0,8).map(f=>displayCouncilPath(f.path)+(f.status==='removed'?' (removed)':'')).join(', ');
+const testInventory=suggestedTests?
+ suggestedTests+(!prContext.visibleInventoryComplete?'; test inventory incomplete':'')+
+  (tests.length>8?'; showing 8 of '+tests.length+' visible test paths':''):
+ prContext?.visibleInventoryComplete?'No changed test path in the complete visible inventory; check existing coverage':
+  'Test inventory incomplete or unavailable; no absence claim';
+const coverageDescription=prContext?
+ prContext.inventoryVisible+'/'+prContext.filesObserved+' supplied paths visible; upstream inventory '+
+ (prContext.upstreamInventoryComplete?'complete':'partial/unverified')+'; '+
+ prContext.filesRendered+' patch entries displayed; patch coverage '+(prContext.complete?'complete':'partial'):
+ 'unavailable';
+
 const stage2 = `# Stage 2 — Crucible (Red Team + Pragmatist)
 
 ### Red Team
-1. Changed-file coverage: ${prContext ? prContext.filesRendered+'/'+prContext.filesObserved : 'unavailable'}. Source: ${sourceSha || '(issue)'}. No claim of AST taint proof without an AST analyzer.
-2. Highest-signal changed paths: ${prContext?.files.slice(0,5).map(f=>f.path+' ['+f.tag+']').join(', ') || 'none available'}. Model inputs are bounded; unsafe patches are omitted.
+1. Changed-file coverage: ${coverageDescription}. Source: ${sourceSha || '(issue)'}. No claim of AST taint proof without an AST analyzer.
+2. Highest-signal changed paths: ${signalPaths || 'none visible'}. Model inputs are bounded; unsafe patches are omitted.
 3. No automatic push to protected main; do not replay uncertain external writes or treat role signatures as separate App approvals.
 ${flags.security ? '4. Sensitive changed files or missing trusted file evidence — mandatory owner review.' : ''}
 ${flags.autonomy ? '5. Autonomy-expansion language present — confirm owner intent.' : ''}
@@ -286,8 +306,8 @@ ${flags.autonomy ? '5. Autonomy-expansion language present — confirm owner int
 `;
 
 const stage3 = `# Stage 3 — Architect rebuttal / refinement
-1. Suggested test targets: ${prContext?.files.filter(f=>f.tag==='test').slice(0,5).map(f=>f.path).join(', ') || 'No changed test file observed; existing test coverage must be checked explicitly'}.
-2. Reviewed file categories: ${[...new Set(prContext?.files.map(f=>f.tag)||[])].join(', ') || 'not observed'}; require exact-head tests for code changes.
+1. Suggested test targets: ${testInventory}.
+2. Observed file categories: ${categories.join(', ') || 'none visible'}; require exact-head tests for code changes.
 3. Release status remains distinct from advisory findings, authenticated App execution and owner-only signing.
 `;
 

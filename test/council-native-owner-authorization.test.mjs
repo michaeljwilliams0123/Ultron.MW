@@ -11,7 +11,7 @@ function facts(){
  const pr={number:PR,state:'open',user:OWNER,head:{sha:HEAD,repo},base:{sha:BASE,ref:'main',repo}};
  const report={isPr:true,itemNumber:PR,sourceSha:HEAD,hold:true,memberAssessments:roles.map((role,i)=>({identity:{role},verdict:i===0?'hold':'proceed'}))};
  const receipt={decision:'hold',publication:{members:roles.map((role,i)=>({roleId:'ultron-'+role.toLowerCase(),conclusion:i===0?'hold':'proceed',unknowns:[],dissentTags:[],evidenceRefs:['test:fixture']}))},modelReview:{results:Object.fromEntries(['Builder','Skeptic','Sentinel'].map(role=>[role,{source:'model',modelInvoked:true,verdict:'proceed',disagreements:[]}]))}};
- const ci={pr,comparison:{behind_by:0},checkRuns:{total_count:4,check_runs:['test','fixed-comparison','reef-runtime-probe','attested-receipt'].map(name=>({name,head_sha:HEAD,app:{id:15368},status:'completed',conclusion:'success',started_at:'2026-11-29T15:00:00Z'}))}};
+ const ci={pr,comparison:{behind_by:0},checkRuns:{total_count:4,check_runs:['test','fixed-comparison','reef-runtime-probe','attested-receipt'].map((name,i)=>({id:i+1,name,head_sha:HEAD,app:{id:15368},status:'completed',conclusion:'success',started_at:'2026-11-29T15:00:00Z',completed_at:'2026-11-29T15:01:00Z'}))}};
  const comment={id:77,user:OWNER,created_at:'2026-11-29T15:45:00Z',updated_at:'2026-11-29T15:45:00Z',body:'/council authorize '+PR+' '+HEAD+' '+BASE+' -- Owner reviewed the change and authorizes the protected merge.'};
  return {pr,report,receipt,files:[{filename:'config/council-adaptive-policy.json'}],filesComplete:true,overrideComment:comment,ownerPublicJwk:null,ci,now:NOW};
 }

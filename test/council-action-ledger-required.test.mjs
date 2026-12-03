@@ -4,7 +4,7 @@ import {spawnSync} from 'node:child_process';
 import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 
 const entry=fileURLToPath(new URL('../scripts/council-act.mjs',import.meta.url));
 
@@ -28,7 +28,7 @@ function invoke(t,{ledgerStatus,sourceSha='a'.repeat(40)}){
    return Response.json({ok:false,error:'stub-stops-before-credentials'},{status:403});
   };
  `);
- const {status,stderr}=spawnSync(process.execPath,['--import',preload,entry],{
+ const {status,stderr}=spawnSync(process.execPath,['--import',pathToFileURL(preload).href,entry],{
   cwd,encoding:'utf8',timeout:5000,
   env:{ACTIONS_ID_TOKEN_REQUEST_URL:'https://test.invalid/oidc',
    ACTIONS_ID_TOKEN_REQUEST_TOKEN:'test-request',COUNCIL_LEDGER_REQUIRED:'false'}

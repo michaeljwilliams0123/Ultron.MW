@@ -331,14 +331,14 @@ function rateLimits(h){
 /** One role invocation. Returns a record whose `source` says what really ran. */
 export async function reasonAsRole({
  role,input,env=process.env,fetchImpl=fetch,order=['google','groq'],deterministic,
- chatgptPlan=null,inferenceAllowed=true,neuronTracker=null,budgetService=null,policyContext=null
+ chatgptPlan=null,inferenceAllowed=true,inferenceBlockedReason='ci-not-verified',neuronTracker=null,budgetService=null,policyContext=null
 }){
  if(!REASONING_ROLES[role])throw Error('reasoning-role-invalid');
  const inputDigest=createHash('sha256').update(String(input)).digest('hex');
  const gate=checkExternalInput(input);
  const base={schema:'ultron.council-reasoning.v1',role,inputDigest,paidInference:false,attempts:[]};
  if(!gate.ok)return fallback(base,'input-blocked:'+gate.reason,deterministic);
- if(inferenceAllowed!==true)return fallback(base,'ci-not-verified');
+ if(inferenceAllowed!==true)return fallback(base,inferenceBlockedReason==='file-context-incomplete'?'file-context-incomplete':'ci-not-verified');
  for(const id of order){
   if(id==='openai-chatgpt'){
    if(!chatgptPlan?.credential||!chatgptPlan?.model){

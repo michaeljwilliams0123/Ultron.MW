@@ -12,7 +12,7 @@ const owner={login:'michaeljwilliams0123',id:308995719,type:'User'};
 const delegate={login:'michaeljwilliams0123ultron',id:354634860,type:'User'};
 const head='a'.repeat(40),base='b'.repeat(40),other='c'.repeat(40);
 const now='2026-10-31T17:00:00Z';
-const checks=()=>({total_count:4,check_runs:['test','fixed-comparison','reef-runtime-probe','attested-receipt'].map(name=>({name,head_sha:head,app:{id:15368},status:'completed',conclusion:'success',started_at:'2026-11-24T11:00:00Z'}))});
+const checks=()=>({total_count:4,check_runs:['test','fixed-comparison','reef-runtime-probe','attested-receipt'].map((name,i)=>({id:101+i,name,head_sha:head,app:{id:15368},status:'completed',conclusion:'success',started_at:'2026-11-24T11:00:00Z',completed_at:'2026-11-24T11:10:00Z'}))});
 const approval=()=>({id:1,user:owner,state:'APPROVED',commit_id:head,submitted_at:'2026-11-24T12:00:00Z'});
 const pr=(user=delegate)=>({number:544,state:'open',draft:false,user,head:{sha:head,repo},base:{sha:base,ref:'main',repo}});
 const args=user=>({principal:owner,pr:pr(user),expectedHead:head,expectedBase:base,reviews:[approval()],checks:checks()});
@@ -34,7 +34,7 @@ for(const name of ['test','fixed-comparison','reef-runtime-probe','attested-rece
  for(const [label,conclusion,offset,expected] of [['newer failure','failure','12',false],['older failure','failure','10',true],['newer success','success','12',true]]){
   test('Council CI '+name+' / '+label,()=>{
    const inv=checks();const original=inv.check_runs.find(c=>c.name===name);
-   inv.check_runs.push({...original,conclusion,started_at:'2026-11-24T'+offset+':00:00Z'});inv.total_count++;
+   inv.check_runs.push({...original,id:offset==='10'?original.id-100:original.id+100,conclusion,started_at:'2026-11-24T'+offset+':00:00Z',completed_at:'2026-11-24T'+offset+':10:00Z'});inv.total_count++;
    assert.equal(councilExactHeadCiReady(inv,head),expected);
   });
  }
