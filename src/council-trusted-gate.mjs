@@ -21,6 +21,7 @@ import {createHash} from 'node:crypto';
 import {selectCouncilCheckAttempts} from './council-check-attempts.mjs';
 import {evaluateCouncilAcceptance,validateOwnerOverride} from './council-release-gate.mjs';
 
+import {canPresentRoutineCouncilAdvisory} from './council-advisory-pilot.mjs';
 export const GATE_CHECK_NAME='ultron/council-7of7';
 export const OWNER=Object.freeze({login:'michaeljwilliams0123',id:308995719});
 const REPO='michaeljwilliams0123/Ultron.MW';
@@ -35,7 +36,7 @@ const SECURITY_PATHS=Object.freeze([
  /^cloud\/hatchable\/lib\/(?:standing-merge-[^/]+|chat-executor|gitlab-branch-write)\.js$/,
  /^cloud\/hatchable\/migrations\/[^/]*merge_enrollment[^/]*\.sql$/,
  /^\.github\//,
- /^src\/council-(?:release-gate|trusted-gate|members|publication(?:-snapshot)?|check-attempts|exact-head-evidence|reasoning|governance-repair-admission)\.mjs$/,
+ /^src\/council-(?:release-gate|trusted-gate|members|publication(?:-snapshot)?|check-attempts|exact-head-evidence|reasoning|governance-repair-admission|advisory-pilot)\.mjs$/,
  /^scripts\/(?:enforce-council-acceptance|council-debate|council-act)\.mjs$/,
  /^config\//,
  /^src\/security\//,
@@ -275,11 +276,12 @@ function shadowLines(result,sha,prNumber){
  return ['**Adaptive shadow:** '+payload,'**Adaptive shadow SHA-256:** '+createHash('sha256').update(payload).digest('hex')];
 }
 
-/** Check-run body for the dedicated gate App. Anything not proven passes as failure. */
-export function buildGateCheckRun(result,{sha,prNumber,detailsUrl}={}){
+/** Check-run body for the dedicated gate App. A verified pilot advisory remains distinct from a pass. */
+export function buildGateCheckRun(result,{sha,baseSha,prNumber,detailsUrl}={}){
  if(!SHA.test(sha||''))throw Error('Council gate check target invalid');
  const pass=gatePasses(result,sha,prNumber);
- const title=pass?(result.status==='accepted-adaptive'?
+ const advisory=!pass&&canPresentRoutineCouncilAdvisory(result,{sha,baseSha,prNumber});
+ const title=advisory?'Council advisory (documentation pilot; no authority)':pass?(result.status==='accepted-adaptive'?
    'Adaptive Council v3 decision on exact head':
    result.status==='accepted'?
    '7/7 Council roles and model reviews on exact head':
@@ -299,10 +301,11 @@ export function buildGateCheckRun(result,{sha,prNumber,detailsUrl}={}){
   '**Security-sensitive paths:** '+((result?.securityPaths||[]).join(', ')||'none'),
   ...shadowLines(result,sha,prNumber),
   ...activeLines(result,sha,prNumber),
+  ...(advisory?['Documentation pilot: '+result.routineAdvisory.reason+'. Not merge or release authorization.']:[]),
   'Evaluated by main-branch code only. Green CI never lifts a security hold.'
  ];
  return Object.freeze({name:GATE_CHECK_NAME,head_sha:sha,status:'completed',
-  conclusion:pass?'success':'failure',
+  conclusion:pass?'success':advisory?'neutral':'failure',
   ...(detailsUrl?{details_url:detailsUrl}:{}),
   output:{title:title.slice(0,240),summary:lines.join('\n').slice(0,60000)}});
 }
