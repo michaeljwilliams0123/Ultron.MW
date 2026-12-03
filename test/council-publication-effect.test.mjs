@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,readFile,readdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {ownerCouncilDecisionStillCurrent} from '../src/council-trusted-gate.mjs';
 import {publishBoundCouncilDecision} from '../src/council-publication-snapshot.mjs';
 
 const head='a'.repeat(40),base='b'.repeat(40);
@@ -41,4 +42,35 @@ test('gate publication creates exactly one sandbox receipt only for the original
  assert.deepEqual(artifact.checks.map(check=>check.id),[1,2,3,4]);
  assert.equal(artifact.target.baseRef,'main');
  assert.equal(artifact.target.headRepoId,1424939667);
+});
+
+
+test('sandbox publication writes an owner-exception receipt only while its directive is current',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'ultron-owner-publication-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const time='2026-12-02T10:01:00Z', now='2026-12-02T10:04:00Z';
+ const original={id:123,user:{login:'michaeljwilliams0123',id:308995719,type:'User'},
+  created_at:time,updated_at:time,body:'/council authorize 674 '+head+' '+base+' -- Exact candidate reviewed for testing'};
+ const selected={...decision,status:'owner-authorized-native',ownerNativeCommentId:original.id,overrideUsed:true};
+ const run=async (name,comments,at,selectedDecision=selected)=>{
+  const ok=ownerCouncilDecisionStillCurrent(selectedDecision,{evaluated:original,comments,now:at});
+  return publishBoundCouncilDecision({observed:expected,snapshot:{pr,checkRuns:inventory(rows)},
+   decision:selectedDecision,ownerDecisionCurrent:ok,
+   publish:receipt=>writeFile(join(dir,name+'.json'),JSON.stringify(receipt),{flag:'wx'})});
+ };
+ const blocked=[
+  ['deleted',[],now],['read-unavailable',undefined,now],
+  ['edited',[{...original,updated_at:now}],now],
+  ['superseded',[original,{...original,id:124}],now],
+  ['expired',[original],'2026-12-04T10:00:00Z'],
+  ['not-owner',[{...original,user:{...original.user,id:8}}],now],
+  ['other-comment',[original],now,{...selected,ownerNativeCommentId:124}],
+  ['signed-mismatch',[original],now,{...selected,status:'owner-overridden',overrideCommentId:123}]
+ ];
+ for(const [name,comments,at,result] of blocked)
+  assert.deepEqual(await run(name,comments,at,result),{published:false,reason:'owner-authorization-stale'});
+ assert.equal((await run('accepted',[original],now)).published,true);
+ assert.deepEqual(await readdir(dir),['accepted.json']);
+ const written=JSON.parse(await readFile(join(dir,'accepted.json'),'utf8'));
+ assert.equal(written.target.headSha,head);
+ assert.equal(written.target.baseSha,base);
 });

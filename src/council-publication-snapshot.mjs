@@ -15,7 +15,7 @@ const same=(a,b)=>!!a&&!!b&&JSON.stringify(a)===JSON.stringify(b);
 
 // Gate App token, re-read transport, and check publisher remain in trusted CI.
 // No publication callback is called for a changed target or selected attempt.
-export async function publishBoundCouncilDecision({observed,snapshot,decision,publish}={}){
+export async function publishBoundCouncilDecision({observed,snapshot,decision,ownerDecisionCurrent,publish}={}){
  const before=target(observed?.pr),after=target(snapshot?.pr);
  if(!same(before,after))return {published:false,reason:'pr-snapshot-superseded'};
  if(observed.comparison?.behind_by!==0||
@@ -26,6 +26,8 @@ export async function publishBoundCouncilDecision({observed,snapshot,decision,pu
  const used=selectCouncilCheckAttempts(observed.checkRuns,before.headSha);
  const current=selectCouncilCheckAttempts(snapshot.checkRuns,after.headSha);
  if(!same(used,current))return {published:false,reason:'ci-snapshot-superseded'};
+ if((decision.overrideUsed===true||['owner-authorized-native','owner-overridden'].includes(decision.status))&&
+    ownerDecisionCurrent!==true)return {published:false,reason:'owner-authorization-stale'};
  if(typeof publish!=='function')return {published:false,reason:'publisher-unavailable'};
  await publish(Object.freeze({target:after,checks:current}));
  return {published:true,reason:'exact-snapshot'};

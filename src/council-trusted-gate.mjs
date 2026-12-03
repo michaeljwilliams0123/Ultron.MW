@@ -79,6 +79,29 @@ export function validateNativeOwnerAuthorization(comment,{sourceSha,baseSha,prNu
  return Object.freeze({commentId:comment.id,sourceSha,baseSha,prNumber});
 }
 
+
+// Use the same owner-directive selection for evaluation and publication.
+export function latestOwnerCouncilDirective(comments){
+ return Array.isArray(comments)?[...comments].reverse().find(c=>
+  isOwnerAccount(c?.user)&&typeof c.body==='string'&&
+  (c.body.startsWith('/council authorize ')||c.body.startsWith('/council override ')))??null:null;
+}
+export function ownerCouncilDecisionStillCurrent(result,{evaluated,comments,ownerPublicJwk,now}={}){
+ const live=latestOwnerCouncilDirective(comments);
+ if(!live||!evaluated||result?.overrideUsed!==true||
+  live.id!==evaluated.id||live.body!==evaluated.body||
+  live.created_at!==evaluated.created_at||live.updated_at!==evaluated.updated_at)
+  return false;
+ const target={sourceSha:result.sourceSha,baseSha:result.baseSha,prNumber:result.prNumber,now};
+ if(result.status==='owner-authorized-native')
+  return validateNativeOwnerAuthorization(live,target)?.commentId===result.ownerNativeCommentId&&
+   Number.isSafeInteger(result.ownerNativeCommentId);
+ if(result.status==='owner-overridden')
+  return validateOwnerOverride(live,{...target,ownerPublicJwk})?.commentId===result.overrideCommentId&&
+   Number.isSafeInteger(result.overrideCommentId);
+ return false;
+}
+
 /** Classify risk from the trusted GitHub changed-file list only. */
 export function classifyTrustedRisk({files,filesComplete}={}){
  if(filesComplete!==true||!Array.isArray(files)||files.length<1||files.length>=MAX_FILES)
