@@ -18,7 +18,7 @@ const GRANT={actor:'worker:builder',objectiveId:'ultron-task-'+PREPARED.taskId,
   ':sha256:'+PREPARED.planSha256,
  administrativeChange:false,policySha:'b'.repeat(64),
  profileVersion:7,stopVersion:5};
-function fixture({allowed=true,passkeys=1,ci=true,submitOutcome='success',receipt=null,receiptUnavailable=false}={}){
+function fixture({allowed=true,passkeys=1,ci=true,submitOutcome='success',receipt=null,receiptUnavailable=false,storage=new Map()}={}){
  const elements=new Map(),requests=[],reads=[];
  function element(id){
   if(!elements.has(id))elements.set(id,{
@@ -59,6 +59,7 @@ function fixture({allowed=true,passkeys=1,ci=true,submitOutcome='success',receip
   document:{getElementById:element},
   navigator:{clipboard:{readText:async()=>clipboard,writeText:async t=>{clipboard=t}}},
   window:{},Date:Clock,console,
+  localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
   confirm:()=>{confirmed++;return true},
   fetch
  };
@@ -66,10 +67,11 @@ function fixture({allowed=true,passkeys=1,ci=true,submitOutcome='success',receip
  return {element,requests,reads,confirmations:()=>confirmed,
   clipboard:()=>clipboard,setClipboard:value=>{clipboard=value},
   setManualEnvelope:value=>{element('gh-envelope').value=value},
-  signed:({seconds=290,request=GRANT}={})=>JSON.stringify({
+  signed:({seconds=290,request=GRANT,once=false}={})=>JSON.stringify({
    payload:JSON.stringify({...request,authorizedBy:'michaeljwilliams0123',
     grantId:'owner-test-approval-1234',notBefore:new Date(TIME-30000).toISOString(),
-    expiresAt:new Date(TIME+seconds*1000).toISOString()}),
+    ...(once?{schema:'ultron.security-branch-grant.v2',expiresAt:null}:
+     {expiresAt:new Date(TIME+seconds*1000).toISOString()})}),
    signature:'A'.repeat(86)}),
   click:async id=>{
    const click=element(id).handlers.click;
@@ -158,4 +160,39 @@ test('reload displays the exact stored receipt without a write or a grant',async
  await new Promise(resolve=>setImmediate(resolve));
  assert.match(unavailable.element('gh-receipt-status').textContent,/unavailable/i);
  assert.equal(unavailable.requests.length,0);
+});
+
+test('#527: a branch-once signature has no countdown and preserves explicit one-shot submission',async()=>{
+ const h=fixture();
+ await h.click('gh-check');await h.click('gh-prepare');
+ h.setClipboard(h.signed({once:true}));await h.click('gh-paste');
+ assert.match(h.element('gh-status-text').textContent,/no time limit/);
+ assert.equal(h.element('gh-submit').disabled,false);
+ await Promise.all([h.click('gh-submit'),h.click('gh-submit')]);
+ assert.equal(h.requests.filter(x=>x.body.mode==='submit').length,1);
+ assert.equal(h.confirmations(),1);
+});
+
+test('#527: reload restores unsigned request, never stores envelope or resubmits an ambiguous write',async()=>{
+ const storage=new Map(),first=fixture({storage});
+ await first.click('gh-check');await first.click('gh-prepare');
+ const envelope=first.signed({once:true});
+ first.setClipboard(envelope);await first.click('gh-paste');
+ assert.equal([...storage.values()].join('').includes('owner-test-approval-1234'),false);
+ assert.equal([...storage.values()].join('').includes('A'.repeat(86)),false);
+ const second=fixture({storage,submitOutcome:'ambiguous'});
+ assert.equal(second.element('gh-branch').value,PREPARED.branch);
+ assert.equal(second.element('gh-paste').disabled,false);
+ assert.equal(second.element('gh-submit').disabled,true);
+ assert.equal(second.element('gh-envelope').value,'');
+ second.setClipboard(envelope);await second.click('gh-paste');await second.click('gh-submit');
+ assert.equal(second.requests.filter(x=>x.body.mode==='submit').length,1);
+ const third=fixture({storage});
+ assert.equal(third.element('gh-submit').disabled,true);
+ assert.equal(third.element('gh-reconcile').disabled,false);
+ await third.click('gh-submit');
+ await third.click('gh-reconcile');
+ assert.equal(third.requests.filter(x=>x.body.mode==='submit').length,0);
+ assert.equal(third.requests.filter(x=>x.body.mode==='reconcile').length,1);
+ assert.equal([...storage.values()].join('').includes('A'.repeat(86)),false);
 });
