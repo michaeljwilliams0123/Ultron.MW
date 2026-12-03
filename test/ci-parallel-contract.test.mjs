@@ -34,7 +34,13 @@ test('exact-head source scans run once before regression or integration installs
   assert.ok(p.includes(command),command);
   assert.equal(workflow.split(command).length,2,command);
  }
- assert.doesNotMatch(p,/continue-on-error|id-token: write|npm ci/);
+ assert.doesNotMatch(p,/continue-on-error|id-token: write/);
+ assert.match(p,/npm ci --ignore-scripts --no-audit --no-fund[\s\S]*node scripts\/verify-audited-lockfile\.mjs/);
+ for(const mode of ['omit=dev','include=dev']){
+  const command='npm audit --'+mode+' --audit-level=high';
+  assert.ok(p.includes(command),command);
+  assert.equal(workflow.split(command).length,2,command);
+ }
  for(const name of ['regression-a','regression-b','integration']){
   assert.match(jobs[name],/needs: source-preflight/);
   assert.doesNotMatch(jobs[name],/continue-on-error|if:.*always\(\)/);
@@ -43,7 +49,7 @@ test('exact-head source scans run once before regression or integration installs
 test('integration preserves original acceptance, audits, and smoke commands',()=>{
  const s=jobs.integration;
  assert.ok(s);
- for(const command of ['node scripts/verify-audited-lockfile.mjs','npm audit --omit=dev --audit-level=high','npm audit --include=dev --audit-level=high','npm run verify:fast','node --test --test-concurrency=1','npm test --prefix integrations/composio','node integrations/composio/verify-live-primary.mjs --dry-run'])assert.ok(s.includes(command),command);
+ for(const command of ['node scripts/verify-audited-lockfile.mjs','npm run verify:fast','node --test --test-concurrency=1','npm test --prefix integrations/composio','node integrations/composio/verify-live-primary.mjs --dry-run'])assert.ok(s.includes(command),command);
  assert.match(s,/postgres:16-alpine/);
  assert.doesNotMatch(s,/continue-on-error|id-token: write/);
 });

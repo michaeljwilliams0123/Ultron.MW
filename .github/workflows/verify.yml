@@ -20,7 +20,7 @@ permissions:
 jobs:
   source-preflight:
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
       - name: Configure Git bare-repository policy
         run: git config --global safe.bareRepository explicit
@@ -39,6 +39,13 @@ jobs:
         run: node scripts/check-workflow-references.mjs
       - name: Lint all workflows
         run: bash scripts/lint-workflows.sh
+      - name: Audit the exact locked root dependency graph once
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          node scripts/verify-audited-lockfile.mjs
+          npm audit --omit=dev --audit-level=high
+          npm audit --include=dev --audit-level=high
 
   regression-a:
     needs: source-preflight
@@ -54,12 +61,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
-      - name: Install audited locked model runtime
+      - name: Install the preflight-audited locked model runtime
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           node scripts/verify-audited-lockfile.mjs
-          npm audit --omit=dev --audit-level=high
-          npm audit --include=dev --audit-level=high
           node --input-type=module -e "await import('@huggingface/transformers')"
       - name: Install test-only PostgreSQL engine (not saved, not shipped)
         run: npm install --no-save --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.5.15
@@ -80,12 +85,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
-      - name: Install audited locked model runtime
+      - name: Install the preflight-audited locked model runtime
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           node scripts/verify-audited-lockfile.mjs
-          npm audit --omit=dev --audit-level=high
-          npm audit --include=dev --audit-level=high
           node --input-type=module -e "await import('@huggingface/transformers')"
       - name: Install test-only PostgreSQL engine (not saved, not shipped)
         run: npm install --no-save --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.5.15
@@ -121,12 +124,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
-      - name: Install audited locked model runtime
+      - name: Install the preflight-audited locked model runtime
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           node scripts/verify-audited-lockfile.mjs
-          npm audit --omit=dev --audit-level=high
-          npm audit --include=dev --audit-level=high
           node --input-type=module -e "await import('@huggingface/transformers')"
       - name: Install test-only PostgreSQL engine (not saved, not shipped)
         run: npm install --no-save --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.5.15
