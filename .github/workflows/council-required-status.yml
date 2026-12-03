@@ -127,7 +127,7 @@ jobs:
             let observed={};
             try {
               const [checks,comparison]=await Promise.all([
-                github.rest.checks.listForRef({owner,repo,ref:pr.head.sha,per_page:100}),
+                github.rest.checks.listForRef({owner,repo,ref:pr.head.sha,per_page:100,filter:'all'}),
                 github.rest.repos.compareCommits({owner,repo,base:pr.base.sha,head:pr.head.sha})
               ]);
               if(!gate.councilExactHeadCiReady(checks.data,pr.head.sha)){
@@ -156,7 +156,7 @@ jobs:
             const patchComplete=complete&&files.length<=80&&
               files.every(f=>!f.patch||f.patch.length<=12000);
             core.exportVariable('COUNCIL_PR_FILES_FILE',write('exact-head-pr-files.json',{
-              sourceSha:pr.head.sha,baseSha:pr.base.sha,prNumber:pr.number,complete:patchComplete,
+              sourceSha:pr.head.sha,baseSha:pr.base.sha,prNumber:pr.number,complete:patchComplete,inventoryComplete:complete&&files.length<=80,
               files:files.slice(0,80).map(f=>({
                 filename:f.filename,status:f.status,
                 additions:f.additions,deletions:f.deletions,
@@ -321,13 +321,21 @@ jobs:
             }
             let result=null;
             try{result=JSON.parse(fs.readFileSync('council-release-gate.json','utf8'));}catch{result=null;}
+            // CI may have restarted while the debate was running. Never publish
+            // acceptance based on a superseded engineering snapshot.
+            try{
+              const freshChecks=await github.rest.checks.listForRef({owner,repo,ref:sha,per_page:100,filter:'all'});
+              if(!gate.councilExactHeadCiReady(freshChecks.data,sha))result=null;
+            }catch{result=null;}
+            const finalPr=(await github.rest.pulls.get({owner,repo,pull_number:number})).data;
+            if(gate.exactHeadReadState(expected,finalPr)==='superseded')return;
             const body=gate.buildGateCheckRun(result,{sha,prNumber:number,
               detailsUrl:'https://github.com/'+owner+'/'+repo+'/actions/runs/'+context.runId});
             // Only main-generated, exact-head diagnostic metadata; not a release grant.
             let remediation=null;
             try{remediation=JSON.parse(fs.readFileSync('council-hold-remediation.json','utf8'));}catch{}
             const output={...body.output};
-            if(remediation?.authorization==='held'&&remediation.sourceSha===sha&&
+            if(result&&remediation?.authorization==='held'&&remediation.sourceSha===sha&&
                remediation.baseSha===expected.base.sha&&remediation.prNumber===number)
               output.text=JSON.stringify(remediation);
             await github.rest.checks.create({owner,repo,...body,output});

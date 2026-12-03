@@ -9,6 +9,12 @@ test('PR reasoning defers before verified CI without any inference calls',async(
  assert.equal(calls,0);assert.equal(r.modelInvocations,0);
  assert.ok(Object.values(r.results).every(v=>v.source==='deterministic-fallback'&&v.fallbackReason==='ci-not-verified'));
 });
+test('verified CI with incomplete file context defers inference without misreporting CI',async()=>{
+ let calls=0;
+ const r=await runReasoningRound({input:'public source',inferenceAllowed:false,inferenceBlockedReason:'file-context-incomplete',env:{GEMINI_API_KEY:'test',GROQ_API_KEY:'test'},fetchImpl:async()=>{calls++;throw Error('unexpected call')}});
+ assert.equal(calls,0);assert.equal(r.modelInvocations,0);
+ assert.ok(Object.values(r.results).every(v=>v.source==='deterministic-fallback'&&v.fallbackReason==='file-context-incomplete'));
+});
 const compare=(oldSource,newSource)=>compareCouncilUnknowns({baseSha:base,sourceSha:sha,filename:'src/example.mjs',baseSource:oldSource,headSource:newSource});
 test('line moves retain fingerprints, changed callback context is not waived',()=>{
  const old='function run(){ invoke(x=>x+1); }';

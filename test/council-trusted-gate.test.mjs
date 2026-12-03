@@ -201,8 +201,8 @@ test('trusted workflow loads only main, never runs PR code, and cannot forge via
  assert.match(y,/github-token: \$\{\{ steps\.app\.outputs\.token \}\}/);
  assert.match(y,/core\.exportVariable\('ORIGINAL_SECURITY_SIGNAL',risk\.security/);
  assert.match(y,/core\.exportVariable\('OWNER_MODE',intent\.owner/);
- assert.equal((y.match(/gate\.exactHeadReadState\(/g)||[]).length,3,
-  'prepare, bounded-source read and final publication each reject superseded snapshots');
+ assert.equal((y.match(/gate\.exactHeadReadState\(/g)||[]).length,4,
+  'prepare, bounded-source read and both publication checks reject superseded snapshots');
  assert.doesNotMatch(y,/throw Error\('Council PR (?:head\/base changed during readback|changed before publish)/);
  assert.doesNotMatch(y,/354634860|michaeljwilliams0123ultron/);
  assert.doesNotMatch(y,/\$\{\{\s*github\.event\.(?:pull_request|issue)\.(?:title|body)/);
@@ -212,7 +212,7 @@ test('trusted workflow loads only main, never runs PR code, and cannot forge via
 
 test('trusted gate supplies live exact-head CI evidence to its own debate',()=>{
  const y=readFileSync(new URL('../.github/workflows/council-required-status.yml',import.meta.url),'utf8');
- assert.match(y,/checks\.listForRef\(\{owner,repo,ref:pr\.head\.sha,per_page:100\}\)/);
+ assert.match(y,/checks\.listForRef\(\{owner,repo,ref:pr\.head\.sha,per_page:100,filter:'all'\}\)/);
  assert.match(y,/compareCommits\(\{owner,repo,base:pr\.base\.sha,head:pr\.head\.sha\}\)/);
  assert.match(y,/gate\.councilExactHeadCiReady\(checks\.data,pr\.head\.sha\)/);
  assert.match(readFileSync(new URL('../src/council-trusted-gate.mjs',import.meta.url),'utf8'),

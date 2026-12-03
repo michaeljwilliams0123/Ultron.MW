@@ -31,7 +31,7 @@ async function extract({actor='michaeljwilliams0123',comment='/council',state='o
   const requireMock=(name)=>name==='fs'
     ? {mkdirSync(){},writeFileSync:(path,value)=>files.set(path,value)}
     : name==='path'||name==='node:path' ? {join:(...parts)=>parts.join('/')}
-    : name==='node:url' ? {pathToFileURL:()=>({href:'file:///unavailable-test-module.mjs'})}
+    : name==='node:url' ? {pathToFileURL:p=>({href:p.endsWith('council-trusted-gate.mjs')?new URL('../src/council-trusted-gate.mjs',import.meta.url).href:'file:///unavailable-test-module.mjs'})}
     : (()=>{throw Error('Unexpected require: '+name)})();
   const core={exportVariable:(name,value)=>exports.set(name,value),
     warning:(msg)=>warnings.push(msg),info(){}};

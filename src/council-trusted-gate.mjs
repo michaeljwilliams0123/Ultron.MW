@@ -299,9 +299,10 @@ export function councilExactHeadCiReady(inventory,sourceSha){
   return false;
  for(const name of REQUIRED_EXACT_CI){
   const matches=inventory.check_runs.filter(c=>c?.name===name);
-  if(matches.length<1)return false;
-  const ordered=matches.sort((a,b)=>Date.parse(b.started_at)-Date.parse(a.started_at));
-  const latest=ordered[0];
+  if(matches.length<1||matches.some(c=>!Number.isSafeInteger(c.id)||c.id<1||
+   c.head_sha!==sourceSha||c.app?.id!==ACTIONS_APP_ID)||
+   new Set(matches.map(c=>c.id)).size!==matches.length)return false;
+  const latest=matches.reduce((newest,c)=>c.id>newest.id?c:newest);
   if(!Number.isFinite(Date.parse(latest?.started_at))||
    latest.head_sha!==sourceSha||latest.app?.id!==ACTIONS_APP_ID||
    latest.status!=='completed'||latest.conclusion!=='success')

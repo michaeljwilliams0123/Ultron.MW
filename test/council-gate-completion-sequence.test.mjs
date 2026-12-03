@@ -23,3 +23,19 @@ test('trusted workflow listens for all pinned prerequisite completions, without 
  assert.match(y,/ref: main/);
  assert.match(y,/gate\.councilExactHeadCiReady\(checks\.data,pr\.head\.sha\)/);
 });
+
+
+test('advisory Council uses trusted changed-file risk, not PR prose, and reports the actual scan population',()=>{
+ const y=readFileSync(new URL('../.github/workflows/council-debate.yml',import.meta.url),'utf8');
+ assert.match(y,/classifyTrustedRisk\(\{files:observedFiles,filesComplete:/);
+ assert.match(y,/ORIGINAL_SECURITY_SIGNAL',risk\.security\?'1':'0'/);
+ assert.match(y,/scanCouncilChangedFilesInBatches\(/);
+ assert.match(y,/candidateTotal:allCandidates\.length/);
+});
+test('trusted gate publishes only after fresh CI verification and reads all attempts',()=>{
+ const y=readFileSync(new URL('../.github/workflows/council-required-status.yml',import.meta.url),'utf8');
+ assert.match(y,/filter:'all'/);
+ const publication=y.split('- name: Publish check run as the Council Gate App')[1];
+ assert.match(publication,/councilExactHeadCiReady\(/);
+ assert.ok(publication.indexOf('councilExactHeadCiReady(')<publication.indexOf('github.rest.checks.create('));
+});
