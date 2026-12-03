@@ -1,6 +1,6 @@
 # Ultron workflow prune audit · 2026-12-03 UTC
 
-**Inspected main:** `5cfe17f8bbcda9e5d0a47c23ffe225f9f7ece121`. Source inventory: 15 checked-in workflows. The [GitHub Actions inventory](https://github.com/michaeljwilliams0123/Ultron.MW/actions) also contains generated Pages activity, separate from the checked-in YAML.
+**Inspected main:** `5cfe17f8bbcda9e5d0a47c23ffe225f9f7ece121`. Source inventory: 15 checked-in workflows. The [GitHub Actions inventory](https://github.com/michaeljwilliams0123/Ultron.MW/actions) reports 20 registered workflows: the 15 main YAML files, three GitHub-managed Pages/Copilot entries, and two branch-only canary records. GitHub reports one historical run each for the [Antigravity bootstrap](https://github.com/michaeljwilliams0123/Ultron.MW/actions/runs/46103465605) and [artifact compatibility](https://github.com/michaeljwilliams0123/Ultron.MW/actions/runs/44095699026) canaries. Both YAML paths are absent from main. Do not treat a registered active label as a second active main workflow.
 
 ## Pruned: double handling of owner Council comments
 
