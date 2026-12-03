@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {bindCouncilReadSequence} from './council-observation-attempt.mjs';
 
 const REPO='michaeljwilliams0123/Ultron.MW', REPO_ID=1424939667;
 const SHA=/^[a-f0-9]{40}$/, KEY=/^[a-f0-9]{64}$/;
@@ -37,7 +38,8 @@ const exactScope=(snapshot,scope)=>sameRepo(snapshot)&&
 /**
  * Pure verification over already scoped/authenticated, complete, ordered reads.
  * Status or data provided by an untrusted author is not evidence. The caller
- * must validate source and chronology of both reads separately before storage.
+ * must authenticate the lease and independently collect these reads. This
+ * helper rejects out-of-order or cross-attempt read metadata but does not sign it.
  * A matching visible transition does not identify who caused it.
  */
 export function buildEffectObservation(intent,{before,after}={}){
@@ -45,6 +47,8 @@ export function buildEffectObservation(intent,{before,after}={}){
  if(!scope)return {ok:false,reason:'intent-out-of-scope'};
  if(!exactScope(before,scope)||!exactScope(after,scope))
   return {ok:false,reason:'readback-scope-incomplete'};
+ const sequence=bindCouncilReadSequence(intent.attempt,[before,after]);
+ if(!sequence)return {ok:false,reason:'readback-attempt-or-order-unverified'};
  let evidence, observation;
  if(scope.operation==='branch.create'){
   if(before.status!==404||before.body!==null||after.status!==200||
@@ -64,11 +68,11 @@ export function buildEffectObservation(intent,{before,after}={}){
   observation='additive-label-presence';
   evidence={beforeLabels:prior,afterLabels:current,addedLabels:added};
  }
- const metadata={schema:'ultron.council.effect-observation.v1',observation,role:scope.role,
+ const metadata={schema:'ultron.council.effect-observation.v2',attemptId:sequence.attemptId,observation,role:scope.role,
   operation:scope.operation,repository:scope.repository,repositoryId:scope.repositoryId,
   objectiveId:scope.objectiveId,executionKey:scope.executionKey,resource:scope.resource,
-  intentDigest:hash('ultron.council.effect-intent.v1',scope),
-  observationDigest:hash('ultron.council.effect-evidence.v1',{scope,evidence}),
+  intentDigest:hash('ultron.council.effect-intent.v2',{scope,attemptId:sequence.attemptId,startedAt:sequence.startedAt,expiresAt:sequence.expiresAt}),
+  observationDigest:hash('ultron.council.effect-evidence.v2',{scope,evidence,sequence}),
   actorAttributionVerified:false,appReceipt:false,authorizesExecution:false,repairsHistoricalRecord:false};
  return {ok:true,observation:Object.freeze(metadata)};
 }
