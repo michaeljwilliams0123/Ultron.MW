@@ -328,7 +328,8 @@ jobs:
             try{remediation=JSON.parse(fs.readFileSync('council-hold-remediation.json','utf8'));}catch{}
             // Read both sources just before publishing. A different green retry
             // is not the evidence the decision used and must not publish it.
-            let ownerDecisionCurrent=false;
+            const freshChecks=await github.rest.checks.listForRef({owner,repo,ref:sha,per_page:100,filter:'all'});
+            let ownerEvidence;
             if(result.overrideUsed===true||['owner-authorized-native','owner-overridden'].includes(result.status)){
               try{
                 const evaluated=JSON.parse(fs.readFileSync(process.env.COUNCIL_OVERRIDE_FILE,'utf8'));
@@ -336,17 +337,24 @@ jobs:
                   {owner,repo,issue_number:number,per_page:100});
                 const ownerPublicJwk=result.status==='owner-overridden'
                   ?JSON.parse(fs.readFileSync('config/council-owner-signing-key.json','utf8'))?.publicJwk:null;
-                ownerDecisionCurrent=gate.ownerCouncilDecisionStillCurrent(result,
-                  {evaluated,comments,ownerPublicJwk,now:new Date().toISOString()});
+                ownerEvidence={evaluated,comments,ownerPublicJwk,readAt:Date.now()};
               }catch{
                 core.notice('Could not independently refresh the owner authorization.');
               }
             }
-            const freshChecks=await github.rest.checks.listForRef({owner,repo,ref:sha,per_page:100,filter:'all'});
             const finalPr=(await github.rest.pulls.get({owner,repo,pull_number:number})).data;
             const outcome=await publishBoundCouncilDecision({observed,
               snapshot:{pr:finalPr,checkRuns:freshChecks.data},decision:result,
-              ownerDecisionCurrent,
+              verifyOwnerAtPublish:()=>gate.ownerCouncilPublicationWindow(result,ownerEvidence),
+              publishHold:async({target,reason})=>{
+                await github.rest.checks.create({owner,repo,name:gate.GATE_CHECK_NAME,
+                  head_sha:target.headSha,status:'completed',conclusion:'failure',
+                  details_url:'https://github.com/'+owner+'/'+repo+'/actions/runs/'+context.runId,
+                  output:{title:'Council HOLD: '+reason,
+                    summary:'Exact PR #'+target.number+' at '+target.headSha+
+                      ' and base '+target.baseSha+' must be evaluated again. Earlier passing evidence is not current.'}});
+                core.notice('Published an exact-head Council hold: '+reason);
+              },
               publish:async({target})=>{
                 const body=gate.buildGateCheckRun(result,{sha,prNumber:number,
                   detailsUrl:'https://github.com/'+owner+'/'+repo+'/actions/runs/'+context.runId});
@@ -357,7 +365,7 @@ jobs:
                 await github.rest.checks.create({owner,repo,...body,output});
                 core.info('Published '+body.conclusion+' '+body.name+' on '+sha);
               }});
-            if(!outcome.published)core.notice('Council publication deferred: '+outcome.reason);
+            if(!outcome.published&&!outcome.holdPublished)core.notice('Council publication deferred: '+outcome.reason);
       - name: Fail closed when the Council Gate App is not configured
         if: steps.prepare.outputs.skip == 'false' && steps.app.outputs.token == ''
         run: |

@@ -14,8 +14,9 @@ function target(pr){
 const same=(a,b)=>!!a&&!!b&&JSON.stringify(a)===JSON.stringify(b);
 
 // Gate App token, re-read transport, and check publisher remain in trusted CI.
-// No publication callback is called for a changed target or selected attempt.
-export async function publishBoundCouncilDecision({observed,snapshot,decision,ownerDecisionCurrent,publish}={}){
+// A changed target is never written. On the identical target, stale evidence
+// may publish a HOLD, never the earlier decision.
+export async function publishBoundCouncilDecision({observed,snapshot,decision,verifyOwnerAtPublish,publish,publishHold}={}){
  const before=target(observed?.pr),after=target(snapshot?.pr);
  if(!same(before,after))return {published:false,reason:'pr-snapshot-superseded'};
  if(observed.comparison?.behind_by!==0||
@@ -25,9 +26,17 @@ export async function publishBoundCouncilDecision({observed,snapshot,decision,ow
   return {published:false,reason:'decision-target-unverified'};
  const used=selectCouncilCheckAttempts(observed.checkRuns,before.headSha);
  const current=selectCouncilCheckAttempts(snapshot.checkRuns,after.headSha);
- if(!same(used,current))return {published:false,reason:'ci-snapshot-superseded'};
- if((decision.overrideUsed===true||['owner-authorized-native','owner-overridden'].includes(decision.status))&&
-    ownerDecisionCurrent!==true)return {published:false,reason:'owner-authorization-stale'};
+ async function hold(reason){
+  if(typeof publishHold!=='function')return {published:false,reason};
+  await publishHold(Object.freeze({target:after,reason}));
+  return {published:false,holdPublished:true,reason};
+ }
+ if(!same(used,current))return hold('ci-snapshot-superseded');
+ if(decision.overrideUsed===true||['owner-authorized-native','owner-overridden'].includes(decision.status)){
+  let ownerCurrent=false;
+  try{ownerCurrent=verifyOwnerAtPublish?.()===true;}catch{}
+  if(!ownerCurrent)return hold('owner-authorization-stale');
+ }
  if(typeof publish!=='function')return {published:false,reason:'publisher-unavailable'};
  await publish(Object.freeze({target:after,checks:current}));
  return {published:true,reason:'exact-snapshot'};

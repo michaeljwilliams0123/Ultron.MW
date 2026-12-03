@@ -102,6 +102,16 @@ export function ownerCouncilDecisionStillCurrent(result,{evaluated,comments,owne
  return false;
 }
 
+// Leave a short safety margin for the final GitHub write. This is not an
+// atomic cross-API guarantee; it prevents knowingly publishing near expiry.
+export function ownerCouncilPublicationWindow(result,evidence,nowMs=Date.now()){
+ const margin=15000;
+ if(!Number.isSafeInteger(nowMs)||!Number.isSafeInteger(evidence?.readAt)||
+  nowMs<evidence.readAt||nowMs-evidence.readAt>margin)return false;
+ return ownerCouncilDecisionStillCurrent(result,{...evidence,now:new Date(nowMs).toISOString()})&&
+  ownerCouncilDecisionStillCurrent(result,{...evidence,now:new Date(nowMs+margin).toISOString()});
+}
+
 /** Classify risk from the trusted GitHub changed-file list only. */
 export function classifyTrustedRisk({files,filesComplete}={}){
  if(filesComplete!==true||!Array.isArray(files)||files.length<1||files.length>=MAX_FILES)

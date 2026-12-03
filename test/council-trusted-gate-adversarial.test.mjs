@@ -82,8 +82,9 @@ test('trusted workflow retains dedicated App publication and immutable PR readba
   const step=y.slice(y.indexOf('name: Publish check run as the Council Gate App'));
   assert.match(step,/await github\.rest\.checks\.listForRef\(\{owner,repo,ref:sha,per_page:100,filter:'all'\}\)[\s\S]*await github\.rest\.pulls\.get\(\{owner,repo,pull_number:number\}\)[\s\S]*await publishBoundCouncilDecision\(/);
   assert.match(step,/publish:async\(\{target\}\)=>\{[\s\S]*await github\.rest\.checks\.create\(/);
-  assert.equal((step.match(/github\.rest\.checks\.create\(/g)||[]).length,1);
-  assert.match(step,/if\(!outcome\.published\)core\.notice\('Council publication deferred:/);
+  assert.match(step,/publishHold:async\(\{target,reason\}\)=>\{[\s\S]*?checks\.create\(\{owner,repo,name:gate\.GATE_CHECK_NAME,[\s\S]*?head_sha:target\.headSha,status:'completed',conclusion:'failure'/);
+  assert.equal((step.match(/github\.rest\.checks\.create\(/g)||[]).length,2);
+  assert.match(step,/if\(!outcome\.published&&!outcome\.holdPublished\)core\.notice\('Council publication deferred:/);
   assert.doesNotMatch(y,/Council PR changed before publish|Council PR head\/base changed during readback/);
   assert.match(y,/permission-checks: write/);
   assert.match(y,/github-token: \$\{\{ steps\.app\.outputs\.token \}\}/);
