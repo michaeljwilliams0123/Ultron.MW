@@ -29,6 +29,10 @@ const MAX_FILES=3000; // GitHub's PR files API hard limit.
 
 // Paths whose change can alter governance, CI, credentials or supply chain.
 const SECURITY_PATHS=Object.freeze([
+ /^\.gitlab-ci\.yml$/,
+ /^src\/(?:merge-change-inventory|merge-inventory-provider|local-merge-inventory|merge-inventory-admission)\.mjs$/,
+ /^cloud\/hatchable\/lib\/(?:standing-merge-[^/]+|chat-executor|gitlab-branch-write)\.js$/,
+ /^cloud\/hatchable\/migrations\/[^/]*merge_enrollment[^/]*\.sql$/,
  /^\.github\//,
  /^src\/council-(?:release-gate|trusted-gate|members|publication|reasoning|governance-repair-admission)\.mjs$/,
  /^scripts\/(?:enforce-council-acceptance|council-debate|council-act)\.mjs$/,

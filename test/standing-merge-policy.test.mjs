@@ -54,3 +54,15 @@ test('policy proposals reject accessor and hidden fields before reading them',()
  Object.defineProperty(hidden,'policyId',{enumerable:false});
  assert.equal(prepareMergePolicyProposal(hidden,{now}).ok,false);
 });
+
+
+test('proposal rejects custom iteration, accessors and array metadata without invoking them',()=>{
+ let reads=0;
+ const custom=[batch[0]];
+ Object.defineProperty(custom,Symbol.iterator,{value:function*(){reads++;yield batch[0];}});
+ const accessor=[batch[0]];
+ Object.defineProperty(accessor,'0',{enumerable:true,get(){reads++;return batch[0];}});
+ const extra=[batch[0]];extra.metadata=true;
+ for(const items of [custom,accessor,extra])assert.equal(prepareMergePolicyProposal({...policy,batch:items},{now}).ok,false);
+ assert.equal(reads,0);
+});
