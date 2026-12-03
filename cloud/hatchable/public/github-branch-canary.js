@@ -5,14 +5,54 @@ const status=text=>{el('gh-status-text').textContent=text;};
 const receiptStatus=text=>{const node=el('gh-receipt-status');if(node)node.textContent=text;};
 const SHA=/^[a-f0-9]{40}$/,SIG=/^[A-Za-z0-9_-]{86}$/;
 const MARGIN_MS=150000;
+const BRANCH_ONCE_SCHEMA='ultron.security-branch-grant.v2';
+const STORAGE_KEY='ultron.github-branch-canary.prepared.v1';
+const GRANT_ID=/^[A-Za-z0-9_.:-]{8,128}$/;
 const OWNER='michaeljwilliams0123';
 let ready=false,reason='not-checked',sourceSha=null,prepared=null,grantRequest=null;
 let signedEnvelope=null,grantId=null,submitted=false,completed=false,submitting=false;
 const disabled=(id,value)=>{el(id).disabled=value;};
+// The unsigned plan and (only after submit) the grant identifier are safe
+// to restore for manual submission/reconciliation. Never store an envelope,
+// signature, private key, session token or other signing material.
+function persistPrepared(){
+ try{
+  if(!prepared||!grantRequest)globalThis.localStorage?.removeItem(STORAGE_KEY);
+  else globalThis.localStorage?.setItem(STORAGE_KEY,JSON.stringify({
+   prepared,grantRequest,submitted,grantId:submitted?grantId:null,completed
+  }));
+ }catch{/* Storage is optional; the server ledger remains authoritative. */}
+}
+function restorePrepared(){
+ try{
+  const saved=JSON.parse(globalThis.localStorage?.getItem(STORAGE_KEY)||'null');
+  const p=saved?.prepared,g=saved?.grantRequest;
+  if(!p||!g||!/^hb-[a-f0-9]{24}$/.test(p.taskId||'')||
+    p.branch!=='ultron/canary-'+p.taskId||!SHA.test(p.sourceSha||'')||
+    !/^[a-f0-9]{64}$/.test(p.planSha256||'')||g.actor!=='worker:builder'||
+    g.objectiveId!=='ultron-task-'+p.taskId||g.operation!=='repair.branch.create'||
+    g.resource!=='github:branch:michaeljwilliams0123/Ultron.MW:'+p.branch+':sha256:'+p.planSha256||
+    g.administrativeChange!==false||!/^[a-f0-9]{64}$/.test(g.policySha||'')||
+    !Number.isSafeInteger(g.profileVersion)||g.profileVersion<1||
+    !Number.isSafeInteger(g.stopVersion)||g.stopVersion<1||
+    typeof saved.submitted!=='boolean'||typeof saved.completed!=='boolean'||
+    (saved.submitted?!GRANT_ID.test(saved.grantId||''):saved.grantId!==null)||
+    (saved.completed&&!saved.submitted))return;
+  prepared=p;grantRequest=g;submitted=saved.submitted;
+  completed=saved.completed;grantId=saved.grantId;
+  el('gh-source').value=p.sourceSha;el('gh-branch').value=p.branch;
+  el('gh-grant').value=JSON.stringify(g,null,2);
+  disabled('gh-copy',submitted);disabled('gh-paste',submitted);
+  disabled('gh-reconcile',!submitted||completed);
+  status(submitted?'Previous submission restored; reconcile the existing attempt, never re-submit.':
+   'Prepared signing request restored. Paste your signed envelope when ready; no deadline for branch-once grants.');
+ }catch{/* Missing or damaged local state must never trigger a submission. */}
+}
 function resetPrepared(){
  prepared=null;grantRequest=null;signedEnvelope=null;grantId=null;submitted=false;completed=false;
  el('gh-branch').value='';el('gh-grant').value='';el('gh-envelope').value='';
  for(const id of ['gh-copy','gh-paste','gh-submit','gh-reconcile'])disabled(id,true);
+ persistPrepared();
 }
 async function call(path,body){
  const r=await fetch(path,{
@@ -88,15 +128,21 @@ function checkEnvelope(text){
   claims.policySha!==g.policySha||claims.profileVersion!==g.profileVersion||
   claims.stopVersion!==g.stopVersion||claims.authorizedBy!==OWNER)
   throw Error('signed-branch-grant-mismatch');
- const remaining=Date.parse(claims.expiresAt)-Date.now();
+ const once=claims.schema===BRANCH_ONCE_SCHEMA;
  const notBefore=Date.parse(claims.notBefore);
- if(!Number.isFinite(remaining)||!Number.isFinite(notBefore))
-  throw Error('signed-branch-grant-time-invalid');
+ if(!Number.isFinite(notBefore))throw Error('signed-branch-grant-time-invalid');
  if(notBefore>Date.now()+5000)throw Error('signed-branch-grant-not-yet-valid');
- if(remaining<MARGIN_MS)throw Error('signed-branch-grant-expiry-insufficient');
- if(typeof claims.grantId!=='string'||!/^[A-Za-z0-9_.:-]{8,128}$/.test(claims.grantId))
+ let remaining=null;
+ if(once){
+  if(claims.expiresAt!==null)throw Error('signed-branch-grant-time-invalid');
+ }else{
+  remaining=Date.parse(claims.expiresAt)-Date.now();
+  if(!Number.isFinite(remaining))throw Error('signed-branch-grant-time-invalid');
+  if(remaining<MARGIN_MS)throw Error('signed-branch-grant-expiry-insufficient');
+ }
+ if(typeof claims.grantId!=='string'||!GRANT_ID.test(claims.grantId))
   throw Error('signed-branch-grant-id-invalid');
- return {envelope,grantId:claims.grantId,seconds:Math.floor(remaining/1000)};
+ return {envelope,grantId:claims.grantId,seconds:once?null:Math.floor(remaining/1000)};
 }
 async function prepare(){
  if(submitting){status('Submission in progress; do not prepare another grant.');return;}
@@ -109,11 +155,12 @@ async function prepare(){
   data.prepared.sourceSha!==sourceSha||!/^ultron\/canary-hb-[a-f0-9]{24}$/.test(data.prepared.branch||''))
   throw Error('branch-preparation-response-invalid');
  prepared=data.prepared;grantRequest=data.ownerGrantRequest;
+ persistPrepared();
  el('gh-branch').value=prepared.branch;
  el('gh-grant').value=JSON.stringify(grantRequest,null,2);
  disabled('gh-copy',false);disabled('gh-paste',false);
  status('One exact GitHub branch prepared: '+prepared.branch+
-  '. Sign the displayed request locally with your owner P-256 key; never upload that key.');
+  '. Sign locally using owner-grant.mjs sign-branch-once (no countdown); never upload your owner key.');
 }
 async function copy(){
  if(!prepared)throw Error('prepare-GitHub-branch-first');
@@ -130,7 +177,8 @@ async function paste(){
  el('gh-envelope').value=raw;
  signedEnvelope=valid.envelope;grantId=valid.grantId;
  disabled('gh-submit',false);
- status('Branch grant matched ('+valid.seconds+' seconds remain). One GitHub branch write can be authorized.');
+ status(valid.seconds===null?'Branch grant matched (no time limit; one use only, subject to live owner policy). Submit when ready.':
+  'Branch grant matched ('+valid.seconds+' seconds remain). One GitHub branch write can be authorized.');
 }
 async function submit(){
  if(submitted||submitting){
@@ -150,11 +198,12 @@ async function submit(){
   if(!confirm('Create exactly ONE GitHub branch '+prepared.branch+
    ' at '+prepared.sourceSha+' using this owner-signed authorization?'))return;
   submitted=true;disabled('gh-submit',true);disabled('gh-reconcile',false);
+  persistPrepared();
   const res=await call('/api/brain/github-branch-canary',{
    mode:'submit',prepared,envelope:valid.envelope
   });
   if(res.ok&&res.data.status==='success'){
-   completed=true;
+   completed=true;persistPrepared();
    await loadReceipt().catch(()=>receiptStatus('Persisted GitHub branch receipt unavailable.'));
    status('GitHub branch write reported: '+String(res.data.branch)+
     '. Independently verify provider readback and PostgreSQL receipt before production acceptance.');
@@ -178,7 +227,7 @@ async function reconcile(){
   status('Reconciled existing GitHub attempt: '+s+
    '. Verify the branch and durable PostgreSQL receipt before marking production accepted.');
   if(['reconciled_success','recovered_success','failed_before_write','abandoned'].includes(s)){
-   completed=true;disabled('gh-reconcile',true);
+   completed=true;disabled('gh-reconcile',true);persistPrepared();
   }
  }else status('Reconciliation '+String(res.data?.status||res.data?.error||'unavailable')+
   '. No repeat GitHub write was sent.');
@@ -191,5 +240,6 @@ function wire(id,fn){
 for(const id of ['gh-prepare','gh-copy','gh-paste','gh-submit','gh-reconcile'])disabled(id,true);
 wire('gh-check',check);wire('gh-prepare',prepare);wire('gh-copy',copy);
 wire('gh-paste',paste);wire('gh-submit',submit);wire('gh-reconcile',reconcile);
+restorePrepared();
 loadReceipt().catch(()=>receiptStatus('Persisted GitHub branch receipt unavailable.'));
 })();
