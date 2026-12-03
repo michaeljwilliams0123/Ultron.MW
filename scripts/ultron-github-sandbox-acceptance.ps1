@@ -8,7 +8,11 @@ Use an already authenticated GitHub CLI. Run the phases separately in order.
 Supply a fresh canary/ branch and the full current sandbox main SHA as Base.
 Apply prints the new commit SHA. Before proceeding, independently read the
 branch ref, commit and marker with the GitHub REST API or a separate connector.
-Pass that SHA as Applied for reject-stale and rollback. After reject-stale,
+If apply gives no acknowledgment, use recover-apply with the same Branch and
+Base. It never reissues the write and only confirms the intended marker commit.
+If it cannot confirm the commit, stop. SimulateLostApplyAck is an opt-in switch
+that deliberately withholds a successful response in this sandbox only.
+Pass the confirmed SHA as Applied for reject-stale and rollback. After reject-stale,
 verify the ref is still at Applied; after rollback verify the new commit's
 parent is Applied, its tree equals Base, the marker is absent, and main is
 unchanged. The isolated branch is retained as evidence; never force-push it.
@@ -18,12 +22,16 @@ production release, or Ultron grant proof. No workflow dispatch is required.
 #>
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory)][ValidateSet('apply','reject-stale','rollback')][string]$Phase,
+  [Parameter(Mandatory)][ValidateSet('apply','recover-apply','reject-stale','rollback')][string]$Phase,
   [Parameter(Mandatory)][ValidatePattern('^canary/[a-z0-9][a-z0-9-]{10,65}$')][string]$Branch,
   [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')][string]$Base,
-  [ValidatePattern('^[0-9a-f]{40}$')][string]$Applied
+  [ValidatePattern('^[0-9a-f]{40}$')][string]$Applied,
+  [switch]$SimulateLostApplyAck
 )
 $ErrorActionPreference = 'Stop'
+if ($SimulateLostApplyAck -and $Phase -cne 'apply') {
+  throw 'SimulateLostApplyAck is only valid with apply.'
+}
 $env:GH_PROMPT_DISABLED = '1'
 $repo = 'michaeljwilliams0123/Ultron.MW-Admin-Sandbox'
 $prefix = "repos/$repo"
@@ -77,6 +85,22 @@ if ((Get-GhJson "$prefix/actions/workflows").total_count -ne 0) { throw 'Sandbox
 if ((Get-GhJson "$prefix/git/ref/heads/main").object.sha -cne $Base) { throw 'Sandbox main moved. No write attempted.' }
 $marker = "ultron-sandbox-acceptance-v1:$Branch"
 $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($marker))
+function Assert-MarkerCommit([string]$Candidate) {
+  if ($Candidate -cnotmatch '^[0-9a-f]{40}$' -or $Candidate -ceq $Base) {
+    throw 'No confirmed marker commit. Stop and reconcile; no write attempted.'
+  }
+  $commit = Get-GhJson "$prefix/commits/$Candidate"
+  if (@($commit.parents).Count -ne 1 -or $commit.parents[0].sha -cne $Base) { throw 'Unexpected ancestry. No write attempted.' }
+  $markerFile = Get-GhJson "$prefix/contents/${path}?ref=$Candidate"
+  if ($markerFile.encoding -ne 'base64' -or ($markerFile.content -replace '\s','') -cne $encoded) {
+    throw 'Marker does not match this attempt. No write attempted.'
+  }
+  $delta = @($commit.files)
+  if ($delta.Count -ne 1 -or $delta[0].filename -cne $path -or $delta[0].status -cne 'added' -or
+      $delta[0].sha -cne $markerFile.sha) {
+    throw 'Applied commit changed more than this marker. No write attempted.'
+  }
+}
 switch ($Phase) {
   'apply' {
     $baseTree = (Get-GhJson "$prefix/git/commits/$Base").tree.sha
@@ -89,7 +113,19 @@ switch ($Phase) {
     if ($LASTEXITCODE -ne 0 -or -not $created -or ($created | ConvertFrom-Json).object.sha -cne $Base) {
       throw 'Branch creation not confirmed; independently reconcile before continuing.'
     }
-    Invoke-Commit $Base @{ additions = @(@{ path = $path; contents = $encoded }) } 'test: apply isolated Ultron acceptance marker'
+    $acknowledged = Invoke-Commit $Base @{ additions = @(@{ path = $path; contents = $encoded }) } 'test: apply isolated Ultron acceptance marker'
+    if ($SimulateLostApplyAck) {
+      throw 'Simulated loss of the sandbox apply acknowledgment. Use recover-apply, not apply.'
+    }
+    $acknowledged
+  }
+  'recover-apply' {
+    $candidate = (Get-GhJson "$prefix/git/ref/heads/$Branch").object.sha
+    Assert-MarkerCommit $candidate
+    if ((Get-GhJson "$prefix/git/ref/heads/$Branch").object.sha -cne $candidate) {
+      throw 'Canary ref changed during recovery. Stop; no write attempted.'
+    }
+    $candidate
   }
   'reject-stale' {
     if (-not $Applied -or $Applied -ceq $Base -or (Get-GhJson "$prefix/git/ref/heads/$Branch").object.sha -cne $Applied) {
@@ -101,17 +137,7 @@ switch ($Phase) {
     if (-not $Applied -or (Get-GhJson "$prefix/git/ref/heads/$Branch").object.sha -cne $Applied) {
       throw 'Expected applied commit is not live. No write attempted.'
     }
-    $commit = Get-GhJson "$prefix/commits/$Applied"
-    if (@($commit.parents).Count -ne 1 -or $commit.parents[0].sha -cne $Base) { throw 'Unexpected ancestry. No write attempted.' }
-    $markerFile = Get-GhJson "$prefix/contents/${path}?ref=$Applied"
-    if ($markerFile.encoding -ne 'base64' -or ($markerFile.content -replace '\s','') -cne $encoded) {
-      throw 'Marker does not match this attempt. No write attempted.'
-    }
-    $delta = @($commit.files)
-    if ($delta.Count -ne 1 -or $delta[0].filename -cne $path -or $delta[0].status -cne 'added' -or
-        $delta[0].sha -cne $markerFile.sha) {
-      throw 'Applied commit changed more than this marker. No rollback write attempted.'
-    }
+    Assert-MarkerCommit $Applied
     Invoke-Commit $Applied @{ deletions = @(@{ path = $path }) } 'revert: restore sandbox tree after Ultron acceptance'
   }
 }
