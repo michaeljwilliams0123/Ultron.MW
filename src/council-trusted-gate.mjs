@@ -169,8 +169,9 @@ export function evaluateTrustedCouncilGate({report,receipt,pr,files,filesComplet
  const native=validateNativeOwnerAuthorization(overrideComment,{sourceSha,baseSha,prNumber,now});
  const ciReady=ci?.pr?.number===prNumber&&ci.pr.head?.sha===sourceSha&&ci.pr.base?.sha===baseSha&&
   ci.comparison?.behind_by===0&&councilExactHeadCiReady(ci.checkRuns,sourceSha);
- if(native&&risk.complete&&ciReady&&(base.status==='accepted'||
-  (base.status==='held'&&base.reason==='council-not-unanimous'))){
+ const nativeEvidenceReady=risk.complete&&ciReady&&(base.status==='accepted'||
+  (base.status==='held'&&base.reason==='council-not-unanimous'));
+ if(native&&nativeEvidenceReady){
   return Object.freeze({...base,...common,schema:'ultron.council-trusted-gate.v2',
    status:'owner-authorized-native',reason:'explicit-github-owner-merge-authorization',
    overrideUsed:true,ownerNativeCommentId:native.commentId,ownerNativeAuthorizationVerified:true});
@@ -180,7 +181,7 @@ export function evaluateTrustedCouncilGate({report,receipt,pr,files,filesComplet
    ownerPublicJwk,now});
   if(!override)return held(risk.complete?
     'security-sensitive-change-requires-owner-authorization':risk.reason,
-   {...common,approvedCount:base.approvedCount});
+   {...common,approvedCount:base.approvedCount,ownerReviewReady:nativeEvidenceReady});
   return Object.freeze({...base,...common,schema:'ultron.council-trusted-gate.v2',
    status:'owner-overridden',reason:'signed-owner-exception-for-security-change',
    overrideUsed:true,overrideCommentId:override.commentId,
@@ -206,7 +207,8 @@ export function evaluateTrustedCouncilGate({report,receipt,pr,files,filesComplet
     ownerRoutineVia:intent.via});
   }
  }
- return Object.freeze({...base,...common,schema:'ultron.council-trusted-gate.v2'});
+ return Object.freeze({...base,...common,schema:'ultron.council-trusted-gate.v2',
+  ownerReviewReady:risk.security&&nativeEvidenceReady});
 }
 
 // Trusted main alone chooses activation; candidate content is never consulted.
@@ -281,6 +283,11 @@ export function buildGateCheckRun(result,{sha,baseSha,prNumber,detailsUrl}={}){
  if(!SHA.test(sha||''))throw Error('Council gate check target invalid');
  const pass=gatePasses(result,sha,prNumber);
  const advisory=!pass&&canPresentRoutineCouncilAdvisory(result,{sha,baseSha,prNumber});
+ // Presentation only. The Gate App still verifies the owner's real comment and its exact target.
+ const ownerHandoff=!pass&&result?.schema==='ultron.council-trusted-gate.v2'&&
+  result.status==='held'&&result.securitySensitive===true&&result.ownerReviewReady===true&&
+  Number.isSafeInteger(prNumber)&&prNumber>0&&result.prNumber===prNumber&&
+  result.sourceSha===sha&&SHA.test(baseSha||'')&&result.baseSha===baseSha;
  const title=advisory?'Council advisory (documentation pilot; no authority)':pass?(result.status==='accepted-adaptive'?
    'Adaptive Council v3 decision on exact head':
    result.status==='accepted'?
@@ -295,6 +302,11 @@ export function buildGateCheckRun(result,{sha,baseSha,prNumber,detailsUrl}={}){
   '**Decision:** '+String(result?.status||'held'),
   '**PR:** #'+String(prNumber),
   '**Head:** '+sha,
+  ...(ownerHandoff?[
+   '**Owner action:** After reviewing this exact revision, the repository owner may post this as a new PR comment with their reason after the separator:',
+   '`/council authorize '+prNumber+' '+sha+' '+baseSha+' --`',
+   'This is a draft instruction, not approval or deployment authorization.'
+  ]:[]),
   '**Role approvals:** '+String(result?.approvedCount??0)+'/7',
   '**Held roles:** '+((result?.holdRoles||[]).join(', ')||'none'),
   '**Model hold/unavailable:** '+((result?.modelHoldRoles||[]).join(', ')||'none'),
