@@ -313,33 +313,38 @@ jobs:
             if(!publisher)throw Error('Council Gate App identity mismatch; refusing to publish');
             const {owner,repo}=context.repo;
             const sha=process.env.TARGET_SOURCE_SHA,number=Number(process.env.ITEM_NUMBER);
-            const live=(await github.rest.pulls.get({owner,repo,pull_number:number})).data;
-            const expected={number,state:'open',head:{sha},base:{sha:process.env.TARGET_BASE_SHA}};
-            if(gate.exactHeadReadState(expected,live)==='superseded'){
-              core.notice('Council run superseded before publish; newer exact-head run owns the decision.');
+            const {publishBoundCouncilDecision}=await import(pathToFileURL(
+              path.join(process.env.GITHUB_WORKSPACE,'src/council-publication-snapshot.mjs')).href);
+            let observed,result;
+            try{
+              observed=JSON.parse(fs.readFileSync(process.env.COUNCIL_REVIEW_EVIDENCE_FILE,'utf8'));
+              result=JSON.parse(fs.readFileSync('council-release-gate.json','utf8'));
+            }catch{
+              core.notice('Council publication deferred: missing trusted decision snapshot.');
               return;
             }
-            let result=null;
-            try{result=JSON.parse(fs.readFileSync('council-release-gate.json','utf8'));}catch{result=null;}
-            // CI may have restarted while the debate was running. Never publish
-            // acceptance based on a superseded engineering snapshot.
-            try{
-              const freshChecks=await github.rest.checks.listForRef({owner,repo,ref:sha,per_page:100,filter:'all'});
-              if(!gate.councilExactHeadCiReady(freshChecks.data,sha))result=null;
-            }catch{result=null;}
-            const finalPr=(await github.rest.pulls.get({owner,repo,pull_number:number})).data;
-            if(gate.exactHeadReadState(expected,finalPr)==='superseded')return;
-            const body=gate.buildGateCheckRun(result,{sha,prNumber:number,
-              detailsUrl:'https://github.com/'+owner+'/'+repo+'/actions/runs/'+context.runId});
+            if(observed?.pr?.number!==number||observed.pr.head?.sha!==sha||
+               observed.pr.base?.sha!==process.env.TARGET_BASE_SHA)return;
             // Only main-generated, exact-head diagnostic metadata; not a release grant.
             let remediation=null;
             try{remediation=JSON.parse(fs.readFileSync('council-hold-remediation.json','utf8'));}catch{}
-            const output={...body.output};
-            if(result&&remediation?.authorization==='held'&&remediation.sourceSha===sha&&
-               remediation.baseSha===expected.base.sha&&remediation.prNumber===number)
-              output.text=JSON.stringify(remediation);
-            await github.rest.checks.create({owner,repo,...body,output});
-            core.info('Published '+body.conclusion+' '+body.name+' on '+sha);
+            // Read both sources just before publishing. A different green retry
+            // is not the evidence the decision used and must not publish it.
+            const freshChecks=await github.rest.checks.listForRef({owner,repo,ref:sha,per_page:100,filter:'all'});
+            const finalPr=(await github.rest.pulls.get({owner,repo,pull_number:number})).data;
+            const outcome=await publishBoundCouncilDecision({observed,
+              snapshot:{pr:finalPr,checkRuns:freshChecks.data},decision:result,
+              publish:async({target})=>{
+                const body=gate.buildGateCheckRun(result,{sha,prNumber:number,
+                  detailsUrl:'https://github.com/'+owner+'/'+repo+'/actions/runs/'+context.runId});
+                const output={...body.output};
+                if(remediation?.authorization==='held'&&remediation.sourceSha===sha&&
+                   remediation.baseSha===target.baseSha&&remediation.prNumber===number)
+                  output.text=JSON.stringify(remediation);
+                await github.rest.checks.create({owner,repo,...body,output});
+                core.info('Published '+body.conclusion+' '+body.name+' on '+sha);
+              }});
+            if(!outcome.published)core.notice('Council publication deferred: '+outcome.reason);
       - name: Fail closed when the Council Gate App is not configured
         if: steps.prepare.outputs.skip == 'false' && steps.app.outputs.token == ''
         run: |

@@ -1,0 +1,32 @@
+import {selectCouncilCheckAttempts} from './council-check-attempts.mjs';
+const SHA=/^[a-f0-9]{40}$/;
+const REPO_ID=1424939667;
+const REPO='michaeljwilliams0123/Ultron.MW';
+const canonical=repo=>repo?.id===REPO_ID&&repo?.full_name===REPO;
+function target(pr){
+ if(pr?.state!=='open'||!Number.isSafeInteger(pr.number)||pr.number<1||
+    !canonical(pr.head?.repo)||!canonical(pr.base?.repo)||
+    !SHA.test(pr.head?.sha||'')||!SHA.test(pr.base?.sha||'')||
+    typeof pr.head?.ref!=='string'||!pr.head.ref||pr.base.ref!=='main')return null;
+ return Object.freeze({number:pr.number,headSha:pr.head.sha,baseSha:pr.base.sha,
+  headRef:pr.head.ref,baseRef:pr.base.ref,headRepoId:pr.head.repo.id,baseRepoId:pr.base.repo.id});
+}
+const same=(a,b)=>!!a&&!!b&&JSON.stringify(a)===JSON.stringify(b);
+
+// Gate App token, re-read transport, and check publisher remain in trusted CI.
+// No publication callback is called for a changed target or selected attempt.
+export async function publishBoundCouncilDecision({observed,snapshot,decision,publish}={}){
+ const before=target(observed?.pr),after=target(snapshot?.pr);
+ if(!same(before,after))return {published:false,reason:'pr-snapshot-superseded'};
+ if(observed.comparison?.behind_by!==0||
+    !['ahead','identical'].includes(observed.comparison.status)||
+    observed.comparison.merge_base_commit?.sha!==before.baseSha||
+    decision?.prNumber!==before.number||decision.sourceSha!==before.headSha||decision.baseSha!==before.baseSha)
+  return {published:false,reason:'decision-target-unverified'};
+ const used=selectCouncilCheckAttempts(observed.checkRuns,before.headSha);
+ const current=selectCouncilCheckAttempts(snapshot.checkRuns,after.headSha);
+ if(!same(used,current))return {published:false,reason:'ci-snapshot-superseded'};
+ if(typeof publish!=='function')return {published:false,reason:'publisher-unavailable'};
+ await publish(Object.freeze({target:after,checks:current}));
+ return {published:true,reason:'exact-snapshot'};
+}

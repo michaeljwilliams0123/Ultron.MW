@@ -36,6 +36,8 @@ test('trusted gate publishes only after fresh CI verification and reads all atte
  const y=readFileSync(new URL('../.github/workflows/council-required-status.yml',import.meta.url),'utf8');
  assert.match(y,/filter:'all'/);
  const publication=y.split('- name: Publish check run as the Council Gate App')[1];
- assert.match(publication,/councilExactHeadCiReady\(/);
- assert.ok(publication.indexOf('councilExactHeadCiReady(')<publication.indexOf('github.rest.checks.create('));
+ assert.match(publication,/COUNCIL_REVIEW_EVIDENCE_FILE/);
+ assert.match(publication,/publishBoundCouncilDecision\(\{observed,/);
+ assert.match(publication,/snapshot:\{pr:finalPr,checkRuns:freshChecks\.data\}/);
+ assert.ok(publication.indexOf('await publishBoundCouncilDecision(')<publication.indexOf('github.rest.checks.create('));
 });

@@ -18,6 +18,7 @@
  *   publishes nothing and stays closed.
  */
 import {createHash} from 'node:crypto';
+import {selectCouncilCheckAttempts} from './council-check-attempts.mjs';
 import {evaluateCouncilAcceptance,validateOwnerOverride} from './council-release-gate.mjs';
 
 export const GATE_CHECK_NAME='ultron/council-7of7';
@@ -30,7 +31,7 @@ const MAX_FILES=3000; // GitHub's PR files API hard limit.
 // Paths whose change can alter governance, CI, credentials or supply chain.
 const SECURITY_PATHS=Object.freeze([
  /^\.github\//,
- /^src\/council-(?:release-gate|trusted-gate|members|publication|reasoning|governance-repair-admission)\.mjs$/,
+ /^src\/council-(?:release-gate|trusted-gate|members|publication(?:-snapshot)?|check-attempts|exact-head-evidence|reasoning|governance-repair-admission)\.mjs$/,
  /^scripts\/(?:enforce-council-acceptance|council-debate|council-act)\.mjs$/,
  /^config\//,
  /^src\/security\//,
@@ -285,42 +286,8 @@ export function resolveGatePublisher({appId,expectedSlug,mintedSlug}={}){
 // Pin the existing trusted verify.yml workflow ID, not workflow_run.name:
 // run-name is intentionally the PR title and cannot identify its publisher.
 const CORE_CI_WORKFLOW_ID=388875616;
-const ACTIONS_APP_ID=15368;
-const REQUIRED_EXACT_CI=['test','fixed-comparison','reef-runtime-probe','attested-receipt'];
-/** A Council verdict is meaningful only after the newest check run in each
- * required CI context has completed successfully on the same PR head.
- * Missing, stale, skipped, failed or truncated evidence cannot admit a gate.
- * No GitHub App release check is included here (avoids circular dependency).
- */
 export function councilExactHeadCiReady(inventory,sourceSha){
- if(!SHA.test(sourceSha||'')||!Array.isArray(inventory?.check_runs)||
-  !Number.isSafeInteger(inventory.total_count)||inventory.total_count<4||
-  inventory.total_count>100||inventory.check_runs.length!==inventory.total_count)
-  return false;
- const required=inventory.check_runs.filter(c=>REQUIRED_EXACT_CI.includes(c?.name));
- if(required.some(c=>!Number.isSafeInteger(c.id)||c.id<1||
-  c.head_sha!==sourceSha||c.app?.id!==ACTIONS_APP_ID)||
-  new Set(required.map(c=>c.id)).size!==required.length)return false;
- for(const name of REQUIRED_EXACT_CI){
-  const matches=required.filter(c=>c.name===name);
-  if(matches.length<1)return false;
-  const timestamp=value=>typeof value==='string'?Date.parse(value):NaN;
-  const attempts=matches.map(check=>({check,started:timestamp(check.started_at),
-   completed:timestamp(check.completed_at)}));
-  if(attempts.some(a=>!Number.isFinite(a.started)))return false;
-  // The Checks API does not document IDs as attempt order. Without Actions
-  // attempt lineage, only strictly ordered, non-overlapping intervals are
-  // sufficient to supersede previous results. Equality and incomplete
-  // intervals are ambiguous and must not turn a conflicting check green.
-  attempts.sort((a,b)=>a.started-b.started);
-  if(attempts.length>1&&attempts.some((a,i)=>
-   a.check.status!=='completed'||!Number.isFinite(a.completed)||a.completed<a.started||
-   (i>0&&(attempts[i-1].started===a.started||attempts[i-1].completed>=a.started))))
-   return false;
-  const latest=attempts.at(-1).check;
-  if(latest.status!=='completed'||latest.conclusion!=='success')return false;
- }
- return true;
+ return selectCouncilCheckAttempts(inventory,sourceSha)!==null;
 }
 /** Only a completed successful same-repo run of a PINNED prerequisite workflow
  * can trigger a post-CI recheck. PR head/base are later independently

@@ -8,7 +8,7 @@ const repo={id:1424939667,full_name:'michaeljwilliams0123/Ultron.MW'};
 const head='a'.repeat(40),base='b'.repeat(40);
 const pr={number:544,state:'open',draft:false,user:delegate,head:{sha:head,repo},base:{sha:base,ref:'main',repo}};
 const approval={id:1,user:owner,state:'APPROVED',commit_id:head,submitted_at:'2026-11-24T12:00:00Z'};
-const checks={total_count:4,check_runs:['test','fixed-comparison','reef-runtime-probe','attested-receipt'].map((name,i)=>({id:i+1,name,head_sha:head,app:{id:15368},status:'completed',conclusion:'success',started_at:'2026-11-24T11:00:00Z'}))};
+const checks={total_count:4,check_runs:['test','fixed-comparison','reef-runtime-probe','attested-receipt'].map((name,i)=>({id:i+1,name,head_sha:head,app:{id:15368},status:'completed',conclusion:'success',started_at:'2026-11-24T11:00:00Z',completed_at:'2026-11-24T11:01:00Z'}))};
 const args={principal:owner,pr,expectedHead:head,expectedBase:base,reviews:[approval],checks};
 const verify=(overrides={})=>assertOwnerOverrideAdmission({...args,...overrides});
 test('delegated PR requires an exact-head genuine owner approval and pinned CI',()=>assert.equal(verify().via,'owner-approved-exact-head'));

@@ -7,8 +7,8 @@ const REPO={id:1424939667,full_name:'michaeljwilliams0123/Ultron.MW'};
 const pr=()=>({number:397,state:'open',head:{sha:SHA,repo:{...REPO}},
  base:{ref:'main',sha:BASE,repo:{...REPO}}});
 const compare=()=>({status:'ahead',behind_by:0,merge_base_commit:{sha:BASE}});
-const checks=()=>({check_runs:['test','fixed-comparison','attested-receipt'].map((name,i)=>({
- id:100+i,name,head_sha:SHA,status:'completed',conclusion:'success',app:{id:APP,slug:'github-actions'}
+const checks=()=>({total_count:4,check_runs:['test','fixed-comparison','reef-runtime-probe','attested-receipt'].map((name,i)=>({
+ id:100+i,name,head_sha:SHA,status:'completed',conclusion:'success',started_at:'2026-11-26T12:00:00Z',completed_at:'2026-11-26T12:01:00Z',app:{id:APP,slug:'github-actions'}
 }))});
 function run(p=pr(),c=compare(),v=checks()){
  return buildCouncilExactHeadEvidence({pr:p,comparison:c,checkRuns:v});
@@ -20,7 +20,7 @@ test('valid GitHub Actions exact-head checks produce advisory evidence, not rele
  assert.equal(evidence.baseSha,BASE);
  assert.equal(evidence.prNumber,397);
  assert.equal(evidence.providerAppId,APP);
- assert.deepEqual(evidence.checks,['test','fixed-comparison','attested-receipt']);
+ assert.deepEqual(evidence.checks,['test','fixed-comparison','reef-runtime-probe','attested-receipt']);
  assert.equal(evidence.releaseAuthorized,false);
 });
 test('missing, failed, pending, stale or non-Actions check is never verified',()=>{
@@ -57,13 +57,13 @@ test('a missing or fabricated check array does not pass',()=>{
 
 test('repeated legitimate CI executions use the newest verified same-App check',()=>{
  const c=checks();
- c.check_runs.push({...c.check_runs[0],id:1,conclusion:'failure'});
+ c.check_runs.push({...c.check_runs[0],id:500,conclusion:'failure',started_at:'2026-11-26T11:00:00Z',completed_at:'2026-11-26T11:01:00Z'});c.total_count++;
  // A prior failed run must not permanently poison the same exact SHA.
  assert.equal(run(pr(),compare(),c).verified,true);
  const newest=checks();
- newest.check_runs.push({...newest.check_runs[0],id:500,conclusion:'failure'});
+ newest.check_runs.push({...newest.check_runs[0],id:1,conclusion:'failure',started_at:'2026-11-26T13:00:00Z',completed_at:'2026-11-26T13:01:00Z'});newest.total_count++;
  assert.equal(run(pr(),compare(),newest).verified,false);
  const pending=checks();
- pending.check_runs.push({...pending.check_runs[0],id:501,status:'in_progress',conclusion:null});
+ pending.check_runs.push({...pending.check_runs[0],id:501,status:'in_progress',conclusion:null});pending.total_count++;
  assert.equal(run(pr(),compare(),pending).verified,false);
 });

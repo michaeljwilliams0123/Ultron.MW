@@ -215,7 +215,7 @@ test('trusted gate supplies live exact-head CI evidence to its own debate',()=>{
  assert.match(y,/checks\.listForRef\(\{owner,repo,ref:pr\.head\.sha,per_page:100,filter:'all'\}\)/);
  assert.match(y,/compareCommits\(\{owner,repo,base:pr\.base\.sha,head:pr\.head\.sha\}\)/);
  assert.match(y,/gate\.councilExactHeadCiReady\(checks\.data,pr\.head\.sha\)/);
- assert.match(readFileSync(new URL('../src/council-trusted-gate.mjs',import.meta.url),'utf8'),
+ assert.match(readFileSync(new URL('../src/council-check-attempts.mjs',import.meta.url),'utf8'),
   /inventory\.total_count>100/);
  assert.match(y,/COUNCIL_REVIEW_EVIDENCE_FILE.*write\('exact-head-ci.json',observed\)/);
  assert.ok(y.indexOf("COUNCIL_REVIEW_EVIDENCE_FILE")<y.indexOf('name: Run Council debate'));
