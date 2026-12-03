@@ -66,21 +66,6 @@ jobs:
 
   pr-conversation:
     if: >-
-      (github.event_name == 'pull_request_review_comment' || (
-      github.repository == 'michaeljwilliams0123/Ultron.MW' &&
-      github.actor == 'michaeljwilliams0123' &&
-      github.event.comment.user.login == 'michaeljwilliams0123' &&
-      github.event.issue.pull_request != null &&
-      github.event.issue.state == 'open' &&
-      !startsWith(github.event.comment.body, '@coderabbitai') &&
-      !startsWith(github.event.comment.body, '/council') &&
-      !startsWith(github.event.comment.body, '/codex run ') &&
-      !startsWith(github.event.comment.body, '@ultron chat ') &&
-      github.event.comment.body != '@michaeljwilliams0123ultron' &&
-      github.event.comment.body != '@ultron-codex' &&
-      github.event.comment.body != '@destiny-codex'
-      )) &&
-      (
       github.repository == 'michaeljwilliams0123/Ultron.MW' &&
       github.actor == 'michaeljwilliams0123' &&
       github.event.comment.user.login == 'michaeljwilliams0123' &&
@@ -89,11 +74,15 @@ jobs:
       !startsWith(github.event.comment.body, '@ultron chat ') &&
       ((github.event_name == 'issue_comment' &&
         github.event.issue.pull_request != null &&
-        github.event.issue.state == 'open') ||
+        github.event.issue.state == 'open' &&
+        !startsWith(github.event.comment.body, '/council') &&
+        !startsWith(github.event.comment.body, '/codex run ') &&
+        github.event.comment.body != '@michaeljwilliams0123ultron' &&
+        github.event.comment.body != '@ultron-codex' &&
+        github.event.comment.body != '@destiny-codex') ||
        (github.event_name == 'pull_request_review_comment' &&
         github.event.pull_request.number > 0 &&
         github.event.pull_request.state == 'open'))
-      )
     concurrency:
       group: ultron-pr-brain-${{ github.event.issue.number || github.event.pull_request.number || github.run_id }}-pr-conversation
       cancel-in-progress: false
@@ -175,13 +164,19 @@ jobs:
     uses: ./.github/workflows/cloud-pr.yml
 
   council-command:
+    # The trusted Gate App workflow owns PR authorization, override and recheck.
+    # Its own debate produces gate evidence; a second advisory debate is not needed.
     if: >-
       (github.event_name == 'issue_comment') &&
       (
       github.repository == 'michaeljwilliams0123/Ultron.MW' &&
       github.actor == 'michaeljwilliams0123' &&
       github.event.comment.user.login == 'michaeljwilliams0123' &&
-      startsWith(github.event.comment.body, '/council')
+      startsWith(github.event.comment.body, '/council') &&
+      !(github.event.issue.pull_request != null &&
+        (startsWith(github.event.comment.body, '/council authorize ') ||
+         startsWith(github.event.comment.body, '/council override ') ||
+         startsWith(github.event.comment.body, '/council recheck')))
       )
     permissions:
       contents: read
