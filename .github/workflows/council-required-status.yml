@@ -326,9 +326,6 @@ jobs:
             // Only main-generated, exact-head diagnostic metadata; not a release grant.
             let remediation=null;
             try{remediation=JSON.parse(fs.readFileSync('council-hold-remediation.json','utf8'));}catch{}
-            // Read both sources just before publishing. A different green retry
-            // is not the evidence the decision used and must not publish it.
-            const freshChecks=await github.rest.checks.listForRef({owner,repo,ref:sha,per_page:100,filter:'all'});
             let ownerEvidence;
             if(result.overrideUsed===true||['owner-authorized-native','owner-overridden'].includes(result.status)){
               try{
@@ -342,9 +339,18 @@ jobs:
                 core.notice('Could not independently refresh the owner authorization.');
               }
             }
+            // Read checks after the potentially slow owner comment pagination.
+            // Age includes API latency and the subsequent exact-target read.
+            const ciReadStartedAt=Date.now();
+            let freshChecks;
+            try{
+              freshChecks=(await github.rest.checks.listForRef({owner,repo,ref:sha,per_page:100,filter:'all'})).data;
+            }catch{
+              core.notice('Could not independently refresh the exact-head CI inventory.');
+            }
             const finalPr=(await github.rest.pulls.get({owner,repo,pull_number:number})).data;
             const outcome=await publishBoundCouncilDecision({observed,
-              snapshot:{pr:finalPr,checkRuns:freshChecks.data},decision:result,
+              snapshot:{pr:finalPr,checkRuns:freshChecks,ciReadStartedAt},decision:result,
               verifyOwnerAtPublish:()=>gate.ownerCouncilPublicationWindow(result,ownerEvidence),
               publishHold:async({target,reason})=>{
                 await github.rest.checks.create({owner,repo,name:gate.GATE_CHECK_NAME,

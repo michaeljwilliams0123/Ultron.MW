@@ -34,7 +34,7 @@ test('gate publication creates exactly one sandbox receipt only for the original
   assert.equal(outcome.published,false,key);
  }
  assert.deepEqual(await readdir(dir),[]);
- const success=await publishBoundCouncilDecision({observed:expected,snapshot:{pr,checkRuns:inventory([...rows].reverse())},
+ const success=await publishBoundCouncilDecision({observed:expected,snapshot:{pr,checkRuns:inventory([...rows].reverse()),ciReadStartedAt:20000},clock:()=>20000,
     decision,publish:receipt=>writeFile(join(dir,'published.json'),JSON.stringify(receipt),{flag:'wx'})});
  assert.equal(success.published,true);
  assert.deepEqual(await readdir(dir),['published.json']);
@@ -53,7 +53,7 @@ test('sandbox publication writes an owner-exception receipt only while its direc
  const selected={...decision,status:'owner-authorized-native',ownerNativeCommentId:original.id,overrideUsed:true};
  const run=async (name,comments,at,selectedDecision=selected)=>{
   const ok=ownerCouncilDecisionStillCurrent(selectedDecision,{evaluated:original,comments,now:at});
-  return publishBoundCouncilDecision({observed:expected,snapshot:{pr,checkRuns:inventory(rows)},
+  return publishBoundCouncilDecision({observed:expected,snapshot:{pr,checkRuns:inventory(rows),ciReadStartedAt:20000},clock:()=>20000,
    decision:selectedDecision,verifyOwnerAtPublish:()=>ok,
    publish:receipt=>writeFile(join(dir,name+'.json'),JSON.stringify(receipt),{flag:'wx'})});
  };
@@ -78,13 +78,13 @@ test('sandbox publication writes an owner-exception receipt only while its direc
 
 test('sandbox writes a replacement hold on stale evidence, never on a changed target',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'ultron-gate-hold-'));t.after(()=>rm(dir,{recursive:true,force:true}));
- async function run(label,readback,admission=decision,verifyOwnerAtPublish){
+ async function run(label,readback,admission=decision,verifyOwnerAtPublish,clock=()=>20000){
   return publishBoundCouncilDecision({observed:expected,snapshot:readback,decision:admission,
-   verifyOwnerAtPublish,
+   verifyOwnerAtPublish,clock,
    publish:record=>writeFile(join(dir,label+'-pass.json'),JSON.stringify(record),{flag:'wx'}),
    publishHold:record=>writeFile(join(dir,label+'-hold.json'),JSON.stringify(record),{flag:'wx'})});
  }
- const unchanged={pr,checkRuns:inventory(rows)};
+ const unchanged={pr,checkRuns:inventory(rows),ciReadStartedAt:20000};
  const ciChanged={...unchanged,checkRuns:inventory([...rows,{...rows[0],id:99,status:'in_progress',conclusion:null}])};
  assert.deepEqual(await run('ci',ciChanged),{published:false,holdPublished:true,reason:'ci-snapshot-superseded'});
  let checksAtPublication=0;
@@ -99,13 +99,23 @@ test('sandbox writes a replacement hold on stale evidence, never on a changed ta
  assert.equal(ownerCouncilDecisionStillCurrent(owner,{...proof,now:new Date(now).toISOString()}),true);
  assert.deepEqual(await run('margin',unchanged,owner,()=>ownerCouncilPublicationWindow(owner,proof,now)),
   {published:false,holdPublished:true,reason:'owner-authorization-stale'});
+ assert.deepEqual(await run('ci-stale',unchanged,owner,()=>true,()=>35001),
+  {published:false,holdPublished:true,reason:'ci-snapshot-stale'});
+ assert.deepEqual(await run('ci-missing',{...unchanged,ciReadStartedAt:undefined}),
+  {published:false,holdPublished:true,reason:'ci-snapshot-stale'});
+ assert.deepEqual(await run('ci-read-failed',{...unchanged,checkRuns:undefined}),
+  {published:false,holdPublished:true,reason:'ci-snapshot-superseded'});
+ assert.deepEqual(await run('ci-clock-rollback',unchanged,decision,undefined,()=>19999),
+  {published:false,holdPublished:true,reason:'ci-snapshot-stale'});
  const moved={...unchanged,pr:{...pr,head:{...pr.head,sha:'c'.repeat(40)}}};
  assert.deepEqual(await run('moved',moved,owner,()=>assert.fail('moved PR called owner verifier')),
   {published:false,reason:'pr-snapshot-superseded'});
- assert.deepEqual((await readdir(dir)).sort(),['ci-hold.json','margin-hold.json','owner-hold.json']);
- for(const label of ['ci','margin','owner']){
+ const holds=['ci','ci-clock-rollback','ci-missing','ci-read-failed','ci-stale','margin','owner'];
+ assert.deepEqual((await readdir(dir)).sort(),holds.map(label=>label+'-hold.json').sort());
+ for(const label of holds){
   const out=JSON.parse(await readFile(join(dir,label+'-hold.json'),'utf8'));
   assert.equal(out.target.headSha,head);
   assert.equal(out.target.baseSha,base);
+  if(['ci-clock-rollback','ci-missing','ci-stale'].includes(label))assert.equal(out.reason,'ci-snapshot-stale');
  }
 });

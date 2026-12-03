@@ -1,4 +1,5 @@
 import {selectCouncilCheckAttempts} from './council-check-attempts.mjs';
+const MAX_CI_READ_AGE_MS=15000;
 const SHA=/^[a-f0-9]{40}$/;
 const REPO_ID=1424939667;
 const REPO='michaeljwilliams0123/Ultron.MW';
@@ -16,7 +17,7 @@ const same=(a,b)=>!!a&&!!b&&JSON.stringify(a)===JSON.stringify(b);
 // Gate App token, re-read transport, and check publisher remain in trusted CI.
 // A changed target is never written. On the identical target, stale evidence
 // may publish a HOLD, never the earlier decision.
-export async function publishBoundCouncilDecision({observed,snapshot,decision,verifyOwnerAtPublish,publish,publishHold}={}){
+export async function publishBoundCouncilDecision({observed,snapshot,decision,verifyOwnerAtPublish,publish,publishHold,clock=Date.now}={}){
  const before=target(observed?.pr),after=target(snapshot?.pr);
  if(!same(before,after))return {published:false,reason:'pr-snapshot-superseded'};
  if(observed.comparison?.behind_by!==0||
@@ -37,6 +38,10 @@ export async function publishBoundCouncilDecision({observed,snapshot,decision,ve
   try{ownerCurrent=verifyOwnerAtPublish?.()===true;}catch{}
   if(!ownerCurrent)return hold('owner-authorization-stale');
  }
+ const now=clock(),readStartedAt=snapshot.ciReadStartedAt;
+ if(!Number.isSafeInteger(readStartedAt)||!Number.isSafeInteger(now)||
+    readStartedAt<0||now<readStartedAt||now-readStartedAt>MAX_CI_READ_AGE_MS)
+  return hold('ci-snapshot-stale');
  if(typeof publish!=='function')return {published:false,reason:'publisher-unavailable'};
  await publish(Object.freeze({target:after,checks:current}));
  return {published:true,reason:'exact-snapshot'};
