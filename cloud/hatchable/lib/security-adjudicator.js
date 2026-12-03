@@ -13,6 +13,7 @@ const OPERATIONS=new Set([
  'owner.passkey.enroll','repair.branch.create','relay.v3.notify','relay.v3.ack'
 ]);
 const GRANT_SCHEMA='ultron.security-grant.v1';
+export const BRANCH_ONCE_SCHEMA='ultron.security-branch-grant.v2';
 const ISSUER='ultron-owner-authority';
 const OWNER='michaeljwilliams0123';
 const AUDIENCE='ultron-cloud-brain';
@@ -95,7 +96,7 @@ export function verifyOwnerSignatureWithProvider({
 
 export async function verifyDelegatedGrant({
  envelope,publicJwk,request,now=new Date().toISOString(),
- subtle=globalThis.crypto?.subtle
+ subtle=globalThis.crypto?.subtle,allowBranchOnce=false
 }={}){
  if(!subtle||!publicJwk||publicJwk.kty!=='EC'||publicJwk.crv!=='P-256')
   refuse('trusted-adjudicator-key-unavailable');
@@ -109,7 +110,7 @@ export async function verifyDelegatedGrant({
  try{grant=JSON.parse(envelope.payload);}
  catch{refuse('invalid-grant-payload');}
  if(!grant||typeof grant!=='object'||Array.isArray(grant)||
-    grant.schema!==GRANT_SCHEMA||grant.issuer!==ISSUER||
+    ![GRANT_SCHEMA,BRANCH_ONCE_SCHEMA].includes(grant.schema)||grant.issuer!==ISSUER||
     grant.authorizedBy!==OWNER||
     grant.audience!==AUDIENCE||!GRANT_ID.test(grant.grantId||'')||
     !SHA256.test(grant.policySha||'')||
@@ -136,14 +137,24 @@ export async function verifyDelegatedGrant({
  if(versioned&&(!Number.isSafeInteger(grant.profileVersion)||
   grant.profileVersion<1||!Number.isSafeInteger(grant.stopVersion)||
   grant.stopVersion<1))refuse('invalid-grant-versions');
- const begin=parseTime(grant.notBefore),end=parseTime(grant.expiresAt);
- if(end<=begin||end-begin>MAX_TTL_MS||
-   (grant.operation==='pr.comment'&&end-begin>5*60*1000)||
-   (grant.operation==='repair.branch.create'&&end-begin>5*60*1000))
-  refuse('grant-ttl-exceeded');
- const current=parseTime(now);
+ const once=grant.schema===BRANCH_ONCE_SCHEMA;
+ const begin=parseTime(grant.notBefore),current=parseTime(now);
+ if(once){
+  // No wall-clock expiry ONLY for this exact, single-use canary.
+  // The signed profile and stop versions still fence every write.
+  const task=/^github:branch:michaeljwilliams0123\/Ultron\.MW:ultron\/canary-(hb-[a-f0-9]{24}):sha256:[a-f0-9]{64}$/.exec(grant.resource);
+  if(allowBranchOnce!==true||grant.operation!=='repair.branch.create'||grant.actor!=='worker:builder'||
+    !task||grant.objectiveId!=='ultron-task-'+task[1]||!versioned||
+    grant.expiresAt!==null)refuse('invalid-branch-once-grant');
+ }else{
+  const end=parseTime(grant.expiresAt);
+  if(end<=begin||end-begin>MAX_TTL_MS||
+    (grant.operation==='pr.comment'&&end-begin>5*60*1000)||
+    (grant.operation==='repair.branch.create'&&end-begin>5*60*1000))
+   refuse('grant-ttl-exceeded');
+  if(current>=end)refuse('grant-expired');
+ }
  if(current<begin)refuse('grant-not-yet-valid');
- if(current>=end)refuse('grant-expired');
  if(!request||!['actor','objectiveId','operation','resource'].every(key=>
     typeof request[key]==='string'&&request[key].length>0)||
     grant.actor!==request.actor||grant.objectiveId!==request.objectiveId||
@@ -326,7 +337,8 @@ export async function reserveBranchExecution({
    !/^ultron-task-[A-Za-z0-9][A-Za-z0-9_-]{0,90}$/.test(idempotencyKey||'')||
    !/^ultron\/canary-[a-z0-9][a-z0-9-]{2,63}$/.test(targetBranch||'')||
    !SHA256.test(operationDigest||'')||
-   verifiedGrant.resource!==`github:branch:michaeljwilliams0123/Ultron.MW:${targetBranch}:sha256:${operationDigest}`)
+   verifiedGrant.resource!==`github:branch:michaeljwilliams0123/Ultron.MW:${targetBranch}:sha256:${operationDigest}`||
+  (verifiedGrant.expiresAt===null&&idempotencyKey!==verifiedGrant.objectiveId))
   refuse('invalid-branch-execution');
  if(!Number.isSafeInteger(verifiedGrant.profileVersion)||verifiedGrant.profileVersion<1||
    !Number.isSafeInteger(verifiedGrant.stopVersion)||verifiedGrant.stopVersion<1)
@@ -387,7 +399,7 @@ export async function reserveBranchExecution({
  SELECT 'denied',NULL,NULL,NULL,EXISTS(SELECT 1 FROM (TABLE passkey) AS passkey)
  WHERE NOT EXISTS(SELECT 1 FROM (TABLE execution) AS execution) AND NOT EXISTS(SELECT 1 FROM (TABLE existing) AS existing)`;
  const result=await db.query(sql,[idempotencyKey,verifiedGrant.grantId,
-  verifiedGrant.resource,verifiedGrant.notBefore,verifiedGrant.expiresAt,
+  verifiedGrant.resource,verifiedGrant.notBefore,verifiedGrant.expiresAt??'infinity',
   verifiedGrant.objectiveId,verifiedGrant.actor,verifiedGrant.policySha,
   operationDigest,verifiedGrant.profileVersion,verifiedGrant.stopVersion,
   targetBranch]);
@@ -397,7 +409,7 @@ export async function reserveBranchExecution({
  if(row?.outcome==='existing')return {ok:false,error:'execution-already-reserved',
   status:row.state};
  if(row?.passkey_enrolled===false)return {ok:false,error:'owner-passkey-required'};
- return {ok:false,error:Date.parse(verifiedGrant.expiresAt)<=Date.now()
+ return {ok:false,error:verifiedGrant.expiresAt!==null&&Date.parse(verifiedGrant.expiresAt)<=Date.now()
   ?'grant-expired':'authority-or-replay-denied'};
 }
 

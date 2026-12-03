@@ -316,3 +316,33 @@ test('Task 5 audit reports providerReadbackStatus mismatch or unavailable and fa
  const ok=await canary.createBranchAuditRecorder({db,sourceSha:SOURCE,readback:async()=>({})})(receipt);
  assert.equal(ok.providerReadbackStatus,'matched');
 });
+
+test('#527: branch-once grant stays valid after long delay, is consumed once and independently audited',async t=>{
+ const h=await prepared(t),gh=github(),envelope=await sign(h.ownerGrantRequest,{
+  now:Date.now()-365*86400000,overrides:{schema:'ultron.security-branch-grant.v2',expiresAt:null}});
+ const result=await run(h,envelope,gh);
+ assert.equal(result.ok,true,JSON.stringify(result));
+ assert.equal(result.providerReadbackStatus,'matched');
+ const stored=(await h.db.query(`SELECT expires_at='infinity'::timestamptz AS forever
+  FROM brain_authority_grants WHERE operation='repair.branch.create'`)).rows[0];
+ assert.equal(stored.forever,true);
+ const replay=await run(h,envelope,gh);
+ assert.equal(replay.http,409);
+ assert.equal(gh.posts('/git/refs'),1);
+});
+test('#527: a branch-once grant cannot survive stop-version changes before or during execution',async t=>{
+ const h=await prepared(t),gh=github(),envelope=await sign(h.ownerGrantRequest,{
+  overrides:{schema:'ultron.security-branch-grant.v2',expiresAt:null}});
+ await h.db.query(`UPDATE brain_runtime_control SET version=version+1 WHERE id=1`);
+ assert.equal((await run(h,envelope,gh)).http,403);
+ assert.equal(gh.calls.length,0);
+ const h2=await prepared(t);
+ const delayed=github({onToken:async permissions=>{
+  if(permissions.contents==='write')
+   await h2.db.query(`UPDATE brain_runtime_control SET version=version+1 WHERE id=1`);
+ }});
+ const e2=await sign(h2.ownerGrantRequest,{overrides:{schema:'ultron.security-branch-grant.v2',expiresAt:null}});
+ const stopped=await run(h2,e2,delayed);
+ assert.equal(stopped.ok,false);
+ assert.equal(delayed.posts('/git/commits')+delayed.posts('/git/refs'),0);
+});

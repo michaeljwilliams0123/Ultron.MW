@@ -58,7 +58,7 @@ header{display:flex;justify-content:space-between;gap:20px;align-items:center;fl
 </section>
 <section id="github-branch-canary" aria-labelledby="gh-canary-title">
 <h2 id="gh-canary-title">3. GitHub branch canary (separate owner-signed grant)</h2>
-<p class="muted">This tests the GitHub branch executor from PR #416; it is separate from the GitLab branch action above. First enroll an owner passkey, then explicitly enable <code>repair.branch.create</code> in the owner autonomy profile. This page will not bypass either gate. A new P-256 owner signature authorizes one exact branch at the verified main SHA.</p>
+<p class="muted">This tests the GitHub branch executor from PR #416; it is separate from the GitLab branch action above. First enroll an owner passkey, then explicitly enable <code>repair.branch.create</code> in the owner autonomy profile. This page will not bypass either gate. A new P-256 owner signature authorizes one exact branch at the verified main SHA. Use <code>owner-grant.mjs sign-branch-once</code> to sign without a countdown; the grant is still single-use and invalidated by owner policy or stop-version changes.</p>
 <button id="gh-check">Check GitHub release readiness</button>
 <label for="gh-source">Verified GitHub main SHA</label><input id="gh-source" readonly>
 <button id="gh-prepare" disabled>Prepare one GitHub branch</button>
