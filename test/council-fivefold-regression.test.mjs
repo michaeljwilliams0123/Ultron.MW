@@ -58,7 +58,8 @@ test('fivefold Council: staged patches allow 12k but never authorize unbounded p
 test('fivefold Council: trusted changed-file evidence pins exact base and head together',()=>{
  const y=workflow();
  assert.match(y,/sourceSha:pr\.head\.sha,baseSha:pr\.base\.sha,prNumber:pr\.number,complete:patchComplete/);
- assert.match(y,/if\(!gate\.councilExactHeadCiReady\(checks\.data,pr\.head\.sha\)\)/);
+ assert.match(y,/verifiedCouncilCheckInventory\(checks\.data,pr\.head\.sha/);
+ assert.match(y,/if\(!checked\)/);
 });
 test('fivefold Council: verified exact head, same base and full file inventory score 0.90',()=>{
  assert.equal(score(),0.9);

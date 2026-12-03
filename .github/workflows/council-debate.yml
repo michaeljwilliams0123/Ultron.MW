@@ -68,6 +68,7 @@ jobs:
     permissions:
       contents: read
       checks: read
+      actions: read
       issues: write
       pull-requests: write
       id-token: write
@@ -250,7 +251,12 @@ jobs:
                 if (checks.data?.total_count>100)
                   throw Error('check-inventory-truncated');
                 ciBaseSha = current.base.sha;
-                observed={pr:current,comparison:comparison.data,checkRuns:checks.data};
+                const {pathToFileURL}=require('node:url');
+                const {verifiedCouncilCheckInventory}=await import(pathToFileURL(
+                  path.join(process.env.GITHUB_WORKSPACE,'src/council-check-attempts.mjs')).href);
+                const checked=await verifiedCouncilCheckInventory(checks.data,sha,
+                  async endpoint=>(await github.request('GET '+endpoint)).data);
+                observed={pr:current,comparison:comparison.data,checkRuns:checked};
               } catch (error) {
                 core.warning?.('Council CI evidence remains unverified: '+error.message);
               }

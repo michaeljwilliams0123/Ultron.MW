@@ -44,3 +44,47 @@ export function selectCouncilCheckAttempts(inventory,sourceSha){
  }
  return Object.freeze(selected);
 }
+
+const COUNCIL_REPO='michaeljwilliams0123/Ultron.MW';
+const COUNCIL_REPO_ID=1424939667;
+const VERIFY_WORKFLOW=388875616;
+const REEF_WORKFLOW=414195978;
+const RUN_URL=/^https:\/\/github\.com\/michaeljwilliams0123\/Ultron\.MW\/actions\/runs\/([1-9]\d*)\/job\/([1-9]\d*)$/;
+
+// Run/job lineage is read from GitHub Actions, not inferred from check names.
+export async function verifiedCouncilCheckInventory(inventory,sourceSha,read){
+ const selected=selectCouncilCheckAttempts(inventory,sourceSha);
+ if(!selected||typeof read!=='function')return null;
+ const groups=new Map();
+ for(const check of selected){
+  const row=inventory.check_runs.find(c=>c?.id===check.id);
+  const match=RUN_URL.exec(row?.details_url||'');
+  const runId=Number(match?.[1]),jobId=Number(match?.[2]);
+  if(!Number.isSafeInteger(runId)||runId<1||jobId!==check.id)return null;
+  const workflow=check.name==='reef-runtime-probe'?REEF_WORKFLOW:VERIFY_WORKFLOW;
+  const group=groups.get(workflow)||{runId,checks:[]};
+  if(group.runId!==runId)return null;
+  group.checks.push(check);
+  groups.set(workflow,group);
+ }
+ const expectedRoot='/repos/'+COUNCIL_REPO;
+ const proof=await Promise.all([...groups].map(async ([workflow,{runId,checks}])=>{
+  const root=expectedRoot+'/actions/runs/'+runId;
+  const run=await read(root);
+  if(run?.id!==runId||run.workflow_id!==workflow||run.repository?.id!==COUNCIL_REPO_ID||
+     run.head_repository?.id!==COUNCIL_REPO_ID||run.head_sha!==sourceSha||
+     run.event!=='pull_request'||run.status!=='completed'||run.conclusion!=='success'||
+     !Number.isSafeInteger(run.run_attempt)||run.run_attempt<1)return false;
+  const detail=await read(root+'/attempts/'+run.run_attempt+'/jobs?per_page=100');
+  if(!Array.isArray(detail?.jobs)||detail.total_count!==detail.jobs.length||detail.jobs.length>100)return false;
+  return checks.every(check=>{
+   const matches=detail.jobs.filter(job=>job?.name===check.name);
+   if(matches.length!==1)return false;
+   const [job]=matches;
+   return job.id===check.id&&job.run_id===runId&&job.run_attempt===run.run_attempt&&
+    job.head_sha===sourceSha&&job.check_run_url==='https://api.github.com'+expectedRoot+'/check-runs/'+check.id&&
+    job.status==='completed'&&job.conclusion==='success';
+  });
+ }));
+ return proof.length===2&&proof.every(Boolean)?inventory:null;
+}

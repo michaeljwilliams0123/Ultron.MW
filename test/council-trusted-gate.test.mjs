@@ -204,7 +204,7 @@ test('trusted workflow loads only main, never runs PR code, and cannot forge via
  assert.match(y,/gate\.exactHeadReadState\(pr,live\)==='superseded'/);
  assert.match(y,/gate\.exactHeadReadState\(pr,liveAgain\)==='superseded'/);
  const publishStep=y.slice(y.indexOf('name: Publish check run as the Council Gate App'));
- assert.match(publishStep,/await publishBoundCouncilDecision\(\{observed,\s*snapshot:\{pr:finalPr,checkRuns:freshChecks\.data\},decision:result,/);
+ assert.match(publishStep,/await publishBoundCouncilDecision\(\{observed,\s*snapshot:\{pr:finalPr,checkRuns:freshChecks,ciReadStartedAt\},decision:result,/);
  assert.doesNotMatch(y,/throw Error\('Council PR (?:head\/base changed during readback|changed before publish)/);
  assert.doesNotMatch(y,/354634860|michaeljwilliams0123ultron/);
  assert.doesNotMatch(y,/\$\{\{\s*github\.event\.(?:pull_request|issue)\.(?:title|body)/);
@@ -216,7 +216,7 @@ test('trusted gate supplies live exact-head CI evidence to its own debate',()=>{
  const y=readFileSync(new URL('../.github/workflows/council-required-status.yml',import.meta.url),'utf8');
  assert.match(y,/checks\.listForRef\(\{owner,repo,ref:pr\.head\.sha,per_page:100,filter:'all'\}\)/);
  assert.match(y,/compareCommits\(\{owner,repo,base:pr\.base\.sha,head:pr\.head\.sha\}\)/);
- assert.match(y,/gate\.councilExactHeadCiReady\(checks\.data,pr\.head\.sha\)/);
+ assert.match(y,/verifiedCouncilCheckInventory\(checks\.data,pr\.head\.sha/);
  assert.match(readFileSync(new URL('../src/council-check-attempts.mjs',import.meta.url),'utf8'),
   /inventory\.total_count>100/);
  assert.match(y,/COUNCIL_REVIEW_EVIDENCE_FILE.*write\('exact-head-ci.json',observed\)/);

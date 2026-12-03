@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ownerCouncilDecisionStillCurrent,ownerCouncilPublicationWindow} from '../src/council-trusted-gate.mjs';
 import {publishBoundCouncilDecision} from '../src/council-publication-snapshot.mjs';
+import {verifiedCouncilCheckInventory} from '../src/council-check-attempts.mjs';
 
 const head='a'.repeat(40),base='b'.repeat(40);
 const repo={id:1424939667,full_name:'michaeljwilliams0123/Ultron.MW'};
@@ -118,4 +119,49 @@ test('sandbox writes a replacement hold on stale evidence, never on a changed ta
   assert.equal(out.target.baseSha,base);
   if(['ci-clock-rollback','ci-missing','ci-stale'].includes(label))assert.equal(out.reason,'ci-snapshot-stale');
  }
+});
+
+test('trusted workflow lineage writes a verified receipt or a same-target hold',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'ultron-lineage-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const root='/repos/michaeljwilliams0123/Ultron.MW';
+ const records=rows.map(row=>({...row,details_url:'https://github.com/michaeljwilliams0123/Ultron.MW/actions/runs/'+(row.name==='reef-runtime-probe'?701:700)+'/job/'+row.id}));
+ const input=inventory(records);
+ const buildReader=({wrongAttempt=false,wrongWorkflow=false,running=false,truncated=false}={})=>async endpoint=>{
+  const match=new RegExp('^'+root+'/actions/runs/(700|701)(/attempts/2/jobs\\?per_page=100)?$').exec(endpoint);
+  assert.ok(match,'only canonical Actions reads');
+  const id=Number(match[1]);
+  const reef=id===701;
+  if(!match[2])return {id,workflow_id:reef?414195978:wrongWorkflow?414195978:388875616,
+   repository:repo,head_repository:repo,head_sha:head,event:'pull_request',run_attempt:2,
+   status:!reef&&running?'in_progress':'completed',conclusion:!reef&&running?null:'success'};
+  const jobs=records.filter(row=>(row.name==='reef-runtime-probe')===reef).map(row=>({
+   id:row.id,name:row.name,run_id:id,run_attempt:!reef&&wrongAttempt?1:2,
+   head_sha:head,check_run_url:'https://api.github.com'+root+'/check-runs/'+row.id,
+   status:'completed',conclusion:'success'
+  }));
+  return {total_count:jobs.length+(!reef&&truncated?1:0),jobs};
+ };
+ const observed={...expected,checkRuns:await verifiedCouncilCheckInventory(input,head,buildReader())};
+ assert.ok(observed.checkRuns);
+ const cases=[
+  ['verified',input,{}],
+  ['active-verify',input,{running:true}],
+  ['wrong-attempt',input,{wrongAttempt:true}],
+  ['wrong-workflow',input,{wrongWorkflow:true}],
+  ['incomplete-jobs',input,{truncated:true}],
+  ['mixed-run',inventory(records.map(row=>row.name==='fixed-comparison'?
+    {...row,details_url:row.details_url.replace('/runs/700/','/runs/702/')}:row)),{}]
+ ];
+ for(const [label,inventoryToRead,options] of cases){
+  const checkRuns=await verifiedCouncilCheckInventory(inventoryToRead,head,buildReader(options));
+  const result=await publishBoundCouncilDecision({observed,
+   snapshot:{pr,checkRuns,ciReadStartedAt:20000},clock:()=>20000,decision,
+   publish:record=>writeFile(join(dir,label+'-pass.json'),JSON.stringify(record),{flag:'wx'}),
+   publishHold:record=>writeFile(join(dir,label+'-hold.json'),JSON.stringify(record),{flag:'wx'})});
+  assert.equal(result.published,label==='verified',label);
+  const receipt=JSON.parse(await readFile(join(dir,label+(result.published?'-pass.json':'-hold.json')),'utf8'));
+  assert.equal(receipt.target.headSha,head);
+  if(!result.published)assert.equal(receipt.reason,'ci-snapshot-superseded');
+ }
+ assert.deepEqual((await readdir(dir)).filter(name=>name.endsWith('-pass.json')),['verified-pass.json']);
 });
