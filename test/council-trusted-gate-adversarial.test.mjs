@@ -79,8 +79,11 @@ test('publisher cannot be impersonated by a generic Actions token or malformed i
 
 test('trusted workflow retains dedicated App publication and immutable PR readback',()=>{
   const y=readFileSync(new URL('../.github/workflows/council-required-status.yml',import.meta.url),'utf8');
-  assert.equal((y.match(/gate\.exactHeadReadState\(/g)||[]).length,4);
-  assert.match(y,/Council run superseded before publish; newer exact-head run owns the decision/);
+  const step=y.slice(y.indexOf('name: Publish check run as the Council Gate App'));
+  assert.match(step,/await github\.rest\.checks\.listForRef\(\{owner,repo,ref:sha,per_page:100,filter:'all'\}\)[\s\S]*await github\.rest\.pulls\.get\(\{owner,repo,pull_number:number\}\)[\s\S]*await publishBoundCouncilDecision\(/);
+  assert.match(step,/publish:async\(\{target\}\)=>\{[\s\S]*await github\.rest\.checks\.create\(/);
+  assert.equal((step.match(/github\.rest\.checks\.create\(/g)||[]).length,1);
+  assert.match(step,/if\(!outcome\.published\)core\.notice\('Council publication deferred:/);
   assert.doesNotMatch(y,/Council PR changed before publish|Council PR head\/base changed during readback/);
   assert.match(y,/permission-checks: write/);
   assert.match(y,/github-token: \$\{\{ steps\.app\.outputs\.token \}\}/);

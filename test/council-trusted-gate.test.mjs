@@ -201,8 +201,10 @@ test('trusted workflow loads only main, never runs PR code, and cannot forge via
  assert.match(y,/github-token: \$\{\{ steps\.app\.outputs\.token \}\}/);
  assert.match(y,/core\.exportVariable\('ORIGINAL_SECURITY_SIGNAL',risk\.security/);
  assert.match(y,/core\.exportVariable\('OWNER_MODE',intent\.owner/);
- assert.equal((y.match(/gate\.exactHeadReadState\(/g)||[]).length,4,
-  'prepare, bounded-source read and both publication checks reject superseded snapshots');
+ assert.match(y,/gate\.exactHeadReadState\(pr,live\)==='superseded'/);
+ assert.match(y,/gate\.exactHeadReadState\(pr,liveAgain\)==='superseded'/);
+ const publishStep=y.slice(y.indexOf('name: Publish check run as the Council Gate App'));
+ assert.match(publishStep,/await publishBoundCouncilDecision\(\{observed,\s*snapshot:\{pr:finalPr,checkRuns:freshChecks\.data\},decision:result,/);
  assert.doesNotMatch(y,/throw Error\('Council PR (?:head\/base changed during readback|changed before publish)/);
  assert.doesNotMatch(y,/354634860|michaeljwilliams0123ultron/);
  assert.doesNotMatch(y,/\$\{\{\s*github\.event\.(?:pull_request|issue)\.(?:title|body)/);

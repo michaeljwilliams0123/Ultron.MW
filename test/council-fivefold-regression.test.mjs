@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {buildCouncilPrContext,formatCouncilPrContext}
  from '../src/council-pr-context.mjs';
 import {scoreCouncilEvidenceCoverage} from '../src/council-evidence-coverage.mjs';
@@ -112,16 +115,23 @@ test('fivefold Council: plaintext GitHub tokens are not leaked to model evidence
  assert.equal(c.complete,false);
  assert.doesNotMatch(formatCouncilPrContext(c),new RegExp(secret));
 });
-test('fivefold Council: path traversal and too many changed files never become complete evidence',()=>{
+test('fivefold Council: unsafe paths and a capped report never become complete evidence',async t=>{
  const input=[changed('src/safe.mjs','@@ -1 +1 @@\n+ const safe=1;'),
   changed('../private.pem','@@ -1 +1 @@\n+ path escaped'),
   changed('/absolute/path','@@ -1 +1 @@\n+ absolute=true'),
   changed('src/another.mjs','@@ -1 +1 @@\n+ other=1')];
- const c=context(input,{maxFiles:3});
- const out=formatCouncilPrContext(c);
+ const c=context(input,{maxFiles:1});
+ const dir=await mkdtemp(join(tmpdir(),'ultron-fivefold-report-'));
+ t.after(()=>rm(dir,{recursive:true,force:true}));
+ const artifact=join(dir,'council-context.txt');
+ await writeFile(artifact,formatCouncilPrContext(c),{flag:'wx'});
+ const out=await readFile(artifact,'utf8');
  assert.equal(c.complete,false);
  assert.equal(c.filesObserved,4);
  assert.equal(c.filesRendered,1);
- assert.doesNotMatch(out,/path escaped|absolute=true|other=1/);
+ assert.equal(c.visibleInventoryComplete,false);
+ assert.deepEqual(c.observedFiles.map(file=>file.path),['src/safe.mjs','src/another.mjs']);
+ assert.match(out,/const safe=1/);
+ assert.doesNotMatch(out,/private\.pem|absolute\/path|path escaped|absolute=true|other=1/);
  assert.match(out,/partial\/unverified/);
 });
