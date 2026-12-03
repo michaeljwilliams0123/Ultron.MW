@@ -58,7 +58,7 @@ function Invoke-Commit([string]$Expected, [hashtable]$Changes, [string]$Message,
   if (-not $response) { throw 'No mutation acknowledgment. Independently reconcile the ref before any retry.' }
   $result = $response | ConvertFrom-Json
   if ($ExpectStale) {
-    if ($result.data.createCommitOnBranch.commit.oid -or
+    if ($status -eq 0 -or $result.data.createCommitOnBranch.commit.oid -or
         -not ($result.errors | Where-Object {
           $_.type -eq 'STALE_DATA' -or $_.message -match '^(Expected branch to point to|Expected head OID|The head of the branch)'
         })) { throw 'Did not observe a recognized stale-head rejection.' }
@@ -101,11 +101,16 @@ switch ($Phase) {
     if (-not $Applied -or (Get-GhJson "$prefix/git/ref/heads/$Branch").object.sha -cne $Applied) {
       throw 'Expected applied commit is not live. No write attempted.'
     }
-    $commit = Get-GhJson "$prefix/git/commits/$Applied"
+    $commit = Get-GhJson "$prefix/commits/$Applied"
     if (@($commit.parents).Count -ne 1 -or $commit.parents[0].sha -cne $Base) { throw 'Unexpected ancestry. No write attempted.' }
     $markerFile = Get-GhJson "$prefix/contents/${path}?ref=$Applied"
     if ($markerFile.encoding -ne 'base64' -or ($markerFile.content -replace '\s','') -cne $encoded) {
       throw 'Marker does not match this attempt. No write attempted.'
+    }
+    $delta = @($commit.files)
+    if ($delta.Count -ne 1 -or $delta[0].filename -cne $path -or $delta[0].status -cne 'added' -or
+        $delta[0].sha -cne $markerFile.sha) {
+      throw 'Applied commit changed more than this marker. No rollback write attempted.'
     }
     Invoke-Commit $Applied @{ deletions = @(@{ path = $path }) } 'revert: restore sandbox tree after Ultron acceptance'
   }
