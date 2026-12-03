@@ -228,7 +228,24 @@ export function memberCredentials(role,env=process.env){
   return appId&&installationId&&privateKey?{appId,installationId,privateKey}:null;
 }
 
-export async function mintInstallationToken(creds,fetchImpl=fetch){
+const ALLOWED_MINT_SCOPES=new Set(['metadata','issues','pull_requests','contents','checks']);
+function normalizeMintPermissions(permissions){
+  if(!permissions||typeof permissions!=='object'||Array.isArray(permissions))
+    throw Error('council-token-permissions-invalid');
+  const entries=Object.entries(permissions);
+  if(entries.length===0)throw Error('council-token-permissions-invalid');
+  const out={};
+  for(const [scope,level] of entries){
+    if(!ALLOWED_MINT_SCOPES.has(scope))throw Error('council-token-permissions-invalid');
+    if(scope==='metadata'?level!=='read':(level!=='read'&&level!=='write'))
+      throw Error('council-token-permissions-invalid');
+    out[scope]=level;
+  }
+  return out;
+}
+
+export async function mintInstallationToken(creds,fetchImpl=fetch,{permissions={metadata:'read'}}={}){
+  const requested=normalizeMintPermissions(permissions);
   const jwt=appJwt(creds);
   let installationId=creds.installationId;
   if(!installationId){
@@ -242,11 +259,18 @@ export async function mintInstallationToken(creds,fetchImpl=fetch){
   const r=await fetchImpl('https://api.github.com/app/installations/'+installationId+'/access_tokens',{
     method:'POST',
     headers:{authorization:'Bearer '+jwt,accept:'application/vnd.github+json','content-type':'application/json','user-agent':'ultron-council'},
-    body:JSON.stringify({repositories:['Ultron.MW']})});
+    body:JSON.stringify({repositories:['Ultron.MW'],permissions:requested})});
   if(!r.ok)throw Error('council-token-mint-failed:'+r.status);
   const data=await r.json(),repos=data.repositories||[];
   if(repos.length!==1||repos[0]?.full_name?.toLowerCase()!==REPO.toLowerCase())
     throw Error('council-installation-not-scoped-to-ultron-mw');
+  if(data.permissions&&typeof data.permissions==='object'){
+    for(const [scope,level] of Object.entries(data.permissions)){
+      const allowed=requested[scope];
+      if(!allowed||(allowed==='read'&&level!=='read')||(level!=='read'&&level!=='write'))
+        throw Error('council-token-permissions-escalated');
+    }
+  }
   return data.token;
 }
 
