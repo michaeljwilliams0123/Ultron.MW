@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { spec, runRelayRead } from '../src/relay-checkpoint.mjs';
 
 function adapter(overrides = {}) {
@@ -59,4 +62,39 @@ test('raw connector error messages do not leak into evidence', async () => {
   const r=await runRelayRead(adapter({metadata:async()=>{throw Object.assign(Error('HTTP 403 secret=PRIVATE_VALUE'),{code:'Forbidden',status:403});}}),'start');
   assert.equal(r.errors[0].diagnosticState,'CONNECTOR_AUTH_HOLD');
   assert.equal(JSON.stringify(r).includes('PRIVATE_VALUE'),false);
+});
+
+// Preserve the persisted diagnostic receipt coverage introduced by PR #691.
+test('diagnostic receipt can be persisted and reread without carrying raw connector data', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ultron-relay-receipt-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const marker = 'do-not-serialize-provider-detail';
+  const r = await runRelayRead(adapter({
+    metadata: async () => ({ isError: true, structuredContent: { error: 'Secondary rate limit: ' + marker } }),
+    document: async () => { throw { code: marker, name: marker, stage: marker, diagnosticState: marker, response: { status: 401 } }; },
+  }), 'start');
+  const path = join(dir, 'receipt.json');
+  await writeFile(path, JSON.stringify(r), { flag: 'wx' });
+  const bytes = await readFile(path, 'utf8');
+  const stored = JSON.parse(bytes);
+  assert.equal(stored.state, 'RELAY_READ_INCOMPLETE');
+  assert.deepEqual(stored.errors.map(error => error.diagnosticState), ['CONNECTOR_RATE_LIMITED', 'CONNECTOR_AUTH_HOLD']);
+  assert.equal(stored.errors[1].providerStatus, 401);
+  assert.equal(stored.writeVerified, false);
+  assert.equal(bytes.includes(marker), false);
+});
+
+test('structured provider error is rejected even when a valid-looking result is present', async () => {
+  const a = adapter();
+  const r = await runRelayRead(adapter({ metadata: async () => ({ ...(await a.metadata()), structuredContent: { error: { status: 403, message: 'Forbidden' } } }) }), 'start');
+  assert.equal(r.state, 'RELAY_READ_INCOMPLETE');
+  assert.equal(r.errors[0].diagnosticState, 'CONNECTOR_AUTH_HOLD');
+  assert.equal(r.errors[0].providerStatus, 403);
+  assert.equal(r.writeVerified, false);
+});
+
+test('MCP text-only 429 is classified before invalid response validation', async () => {
+  const r = await runRelayRead(adapter({ metadata: async () => ({ isError: true, content: [{ type: 'text', text: 'HTTP 429' }] }) }), 'start');
+  assert.equal(r.errors[0].diagnosticState, 'CONNECTOR_RATE_LIMITED');
+  assert.equal(r.errors[0].providerStatus, 429);
 });
