@@ -346,3 +346,42 @@ test('#527: a branch-once grant cannot survive stop-version changes before or du
  assert.equal(stopped.ok,false);
  assert.equal(delayed.posts('/git/commits')+delayed.posts('/git/refs'),0);
 });
+
+test('negative reconciliation preserves an active dispatch fence until the same sandbox worker completes', {timeout:15000}, async t=>{
+ const h=await prepared(t),gh=github(),envelope=await sign(h.ownerGrantRequest);
+ const grantId=JSON.parse(envelope.payload).grantId;
+ const reached=Promise.withResolvers(),resume=Promise.withResolvers();
+ const fetchImpl=async(url,options={})=>{
+  if(options.method==='POST'&&url.endsWith('/git/refs')){
+   reached.resolve();
+   await resume.promise;
+  }
+  return gh.fetchImpl(url,options);
+ };
+ const pending=run(h,envelope,gh,{fetchImpl});
+ try{
+  const result=await Promise.race([reached.promise.then(()=>null),pending]);
+  assert.equal(result,null,'worker must reach the isolated provider barrier');
+  assert.equal((await state(h.db))[0].state,'in_flight');
+  assert.equal(gh.refs.size,0);
+  const options={db:h.db,prepared:h.prepared,grantId,appCredentials:APP,
+   fetchImpl:gh.fetchImpl};
+  await assert.rejects(canary.reconcileBranchCanary(options),/readback-not-found/);
+  assert.equal((await state(h.db))[0].state,'in_flight');
+  await assert.rejects(canary.abandonBranchCanary(options),/abandon-state-in-flight/);
+  assert.equal(gh.posts('/git/refs'),0);
+ }finally{
+  resume.resolve();
+  await pending;
+ }
+ const completed=await pending;
+ assert.equal(completed.ok,true,JSON.stringify(completed));
+ assert.equal(gh.posts('/git/refs'),1);
+ assert.equal(gh.refs.get(h.prepared.branch),completed.commitSha);
+ const [row]=await state(h.db);
+ assert.equal(row.state,'completed');
+ assert.equal(row.receipt.details.remoteVerified,true);
+ const ledger=(await h.db.query("SELECT details FROM brain_events WHERE event_type='github-branch-canary-audited'")).rows;
+ assert.equal(ledger.length,1);
+ assert.equal(ledger[0].details.auditSha256,completed.auditSha256);
+});
