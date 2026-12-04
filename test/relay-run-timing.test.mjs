@@ -48,3 +48,35 @@ test('missing or invalid UTC timestamps are unknown, not on time', () => {
     assert.equal(r.result, 'unattributed');
   }
 });
+test('a stable receipt separates dispatch offset from duration and retries', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'relay-attempt-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const run = fixture('2026-12-04T12:20:00Z');
+  run.last_run.id = run.latest_result.run_id = 'private-run-id';
+  const path = join(dir, 'receipt.json');
+  await writeFile(path, cliOutput(run), { flag: 'wx' });
+  const raw = await readFile(path, 'utf8');
+  const first = JSON.parse(raw);
+  assert.equal(first.slotUtc, '2026-12-04T12:12:00.000Z');
+  assert.equal(first.startOffsetMs, 480000);
+  assert.equal(first.runDurationMs, 120000);
+  assert.match(first.attemptDigest, /^[a-f0-9]{64}$/);
+  assert.doesNotMatch(raw, /private-run-id/);
+
+  const equivalent = structuredClone(run);
+  equivalent.last_run.started_at = '2026-12-04T07:20:00-05:00';
+  assert.equal(JSON.parse(cliOutput(equivalent)).attemptDigest, first.attemptDigest);
+
+  run.last_run.started_at = '2026-12-04T12:21:30Z';
+  const retry = JSON.parse(cliOutput(run));
+  assert.equal(retry.slotUtc, first.slotUtc);
+  assert.notEqual(retry.attemptDigest, first.attemptDigest);
+  assert.equal(retry.result, 'unattributed');
+});
+test('a finish before start has no duration or trusted result', () => {
+  const input = fixture(slot);
+  input.last_run.completed_at = '2026-12-04T12:00:00Z';
+  const receipt = JSON.parse(cliOutput(input));
+  assert.equal(receipt.runDurationMs, null);
+  assert.equal(receipt.result, 'unattributed');
+});

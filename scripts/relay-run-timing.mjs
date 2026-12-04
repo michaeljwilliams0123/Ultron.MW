@@ -1,4 +1,5 @@
 // Read observed automation metadata only. No scheduler, connector or write authority.
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 function instant(value) {
@@ -17,12 +18,19 @@ const started = instant(run?.started_at);
 const finished = instant(run?.completed_at);
 const produced = instant(output?.created_at);
 const startOffsetMs = slot === null || started === null ? null : started - slot;
-const matched = typeof run?.id === 'string' && run.id.length > 0 && run.id === output?.run_id
+const hasIdentity = typeof run?.id === 'string' && run.id.length > 0;
+const attemptDigest = !hasIdentity || slot === null || started === null ? null
+  : createHash('sha256').update(JSON.stringify(['relay-run-attempt-v1', run.id, slot, started])).digest('hex');
+const runDurationMs = started === null || finished === null || finished < started ? null : finished - started;
+const matched = hasIdentity && run.id === output?.run_id
   && slot !== null && instant(output.scheduled_for) === slot
   && started !== null && finished !== null && produced !== null
   && started <= produced && produced <= finished;
 process.stdout.write(JSON.stringify({
+  slotUtc: slot === null ? null : new Date(slot).toISOString(),
+  attemptDigest,
   startOffsetMs,
+  runDurationMs,
   timing: startOffsetMs === null ? 'unknown' : startOffsetMs < 0 ? 'early' : startOffsetMs > 0 ? 'late' : 'on-target',
   result: matched ? 'matched' : 'unattributed',
   triggerVerified: false,
