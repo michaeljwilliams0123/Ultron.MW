@@ -4,6 +4,29 @@
 
 Start with [AskMatt / SetupMatt](hubs/skills/matt-engineering/SKILL.md). This repository-native playbook is shared by Core and the seven Council profiles. It routes engineering work; it is not a new executor.
 
+### Foundational support stack
+
+The following support capabilities are shared by Core and every Council profile, including interactive and scheduled lanes when their host actually exposes the tools. Discover and invoke only the tools needed for the bounded task; a listed plugin is not proof of installation, connectivity, independent identity, scheduled availability, or authority.
+
+| Support capability | Default responsibility |
+| --- | --- |
+| AskMatt | Route the issue into the existing engineering workflow; preserve the domain and acceptance contract. |
+| Debug | Reproduce the actual failure, isolate the root cause, and exercise RED/GREEN regression tests. |
+| Review | Examine exact-head standards, specification, correctness, security and performance; distinguish self-checks from independent review. |
+| Research | Verify uncertain facts using primary sources and explicitly record evidence limitations. |
+| Superpowers | Apply relevant execution discipline, test-first development and verification before completion; do not invent subagent execution. |
+| GitHub | Canonical issues, source, branches, PRs, required checks and merge evidence; read canonical refs first. |
+| Composio | Discover and execute bounded authorized connector workflows; select the correct existing account and schema; reconcile uncertain writes. |
+| Context7 | Resolve current library/API documentation when implementation depends on it; do not send confidential code or credentials. |
+| Browser Use | Use only for essential browser-only evidence or authorized actions when no suitable native route exists and zero incremental paid cost is established; never bypass login or authorization. |
+| Hugging Face | Isolated, licensed, source-pinned model and dataset research/evaluation; no paid jobs or automatic model promotion. |
+| Ultron MW Cloud | Use source-defined native capabilities and signed operation-scoped grants for cloud actions; separate capability discovery from an actual execution receipt. |
+| Cloudflare | Existing edge transport, relay and provider-side observations; retain established quotas, authorized scope, and origin-poll ownership. |
+| Hatchable | Canonical hosted execution, PostgreSQL task/lease/fence state, deployment manifests and runtime receipts; no parallel scheduler or ledger. |
+| Google Drive | Private coordination documents, sheet reconciliation and revision evidence; never publish private content or treat a spreadsheet row as an execution grant. |
+
+Follow the [operational verification contract](docs/agents/askmatt-operational-verification.md). In scheduled lanes, preserve the existing GitHub-first precedence, task ownership, deduplication, and bounded read budgets. A missing action or zero invocation is an explicit incomplete-execution result, not a successful no-change result. Do not invoke all support tools on every tick, add polling loops, transfer credentials, or duplicate a successful effect. Continue independent permitted work when one connector is unavailable; use alternative transport only if already authorized and compatible with the same canonical lease, idempotency and evidence contract. A provider-side authentication/rate-limit hold is not permission to route around that hold. Record observed tool, source/revision, result, and remaining gap; require actual external readback for claims of an effect. Maintain the existing $0 incremental paid budget.
+
 ### Issue tracker
 
 GitHub Issues in `michaeljwilliams0123/Ultron.MW`. See [issue tracker](docs/agents/issue-tracker.md).
