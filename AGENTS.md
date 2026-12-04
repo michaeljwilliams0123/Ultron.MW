@@ -27,6 +27,13 @@ The following support capabilities are shared by Core and every Council profile,
 
 Follow the [operational verification contract](docs/agents/askmatt-operational-verification.md). In scheduled lanes, preserve the existing GitHub-first precedence, task ownership, deduplication, and bounded read budgets. A missing action or zero invocation is an explicit incomplete-execution result, not a successful no-change result. Do not invoke all support tools on every tick, add polling loops, transfer credentials, or duplicate a successful effect. Continue independent permitted work when one connector is unavailable; use alternative transport only if already authorized and compatible with the same canonical lease, idempotency and evidence contract. A provider-side authentication/rate-limit hold is not permission to route around that hold. Record observed tool, source/revision, result, and remaining gap; require actual external readback for claims of an effect. Maintain the existing $0 incremental paid budget.
 
+### Quick fixes and support acceptance
+
+- For a small, authorized repair, first pin the affected issue/PR and exact baseline; reproduce the symptom at the relevant seam. Change only the necessary files, run the same regression and required checks, and verify the resulting effect at its authoritative source.
+- Record each repair in its existing PR/issue: symptom, cause (or explicit uncertainty), changed paths, before/after revisions, actual test results, provider readback or missing evidence, rollback and remaining owner/lane dependency. Never describe a proposal, fixture, or documentation-only change as a live repair.
+- When concurrent PRs change the same behavior, compare the exact-head diffs, consolidate nonduplicative tested improvements into the designated owning PR, and recheck the new head before integration. Do not merge overlapping candidates blindly or close another actor's work without reconciliation.
+- Acceptance for this foundational policy: all 14 named capabilities are present exactly once in the support table; original instructions remain intact; required exact-head CI passes. Runtime acceptance is separate: record actual skill/action execution per relevant host (interactive, scheduled, or Ultron runtime), not discovery alone; demonstrate one authorized bounded end-to-end effect with a correlated receipt and replay/denial coverage when write capability is required. Unavailable or inapplicable tools are reported explicitly. No blanket invocation or extra paid jobs.
+
 ### Issue tracker
 
 GitHub Issues in `michaeljwilliams0123/Ultron.MW`. See [issue tracker](docs/agents/issue-tracker.md).
