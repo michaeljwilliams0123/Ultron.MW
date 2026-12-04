@@ -1,0 +1,30 @@
+// Read observed automation metadata only. No scheduler, connector or write authority.
+import { readFileSync } from 'node:fs';
+
+function instant(value) {
+  if (typeof value !== 'string') return null;
+  const match = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.exec(value);
+  if (!match) return null;
+  const date = new Date(match[1] + 'T00:00:00Z');
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== match[1]) return null;
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? time : null;
+}
+
+const { last_run: run, latest_result: output } = JSON.parse(readFileSync(0, 'utf8')) ?? {};
+const slot = instant(run?.scheduled_for);
+const started = instant(run?.started_at);
+const finished = instant(run?.completed_at);
+const produced = instant(output?.created_at);
+const startOffsetMs = slot === null || started === null ? null : started - slot;
+const matched = typeof run?.id === 'string' && run.id.length > 0 && run.id === output?.run_id
+  && slot !== null && instant(output.scheduled_for) === slot
+  && started !== null && finished !== null && produced !== null
+  && started <= produced && produced <= finished;
+process.stdout.write(JSON.stringify({
+  startOffsetMs,
+  timing: startOffsetMs === null ? 'unknown' : startOffsetMs < 0 ? 'early' : startOffsetMs > 0 ? 'late' : 'on-target',
+  result: matched ? 'matched' : 'unattributed',
+  triggerVerified: false,
+  toolCallsVerified: false,
+}) + '\n');

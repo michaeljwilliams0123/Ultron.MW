@@ -89,3 +89,14 @@ Use a short redacted handoff; link canonical issues, PRs, commits and run receip
 - Source of authority: `docs/governance/ARCHITECTURE-GOVERNANCE.md`
 
 No document or engineering skill substitutes for independent reviewer identity, existing branch rules, signed owner authorization, or independently observed production effects.
+
+### Relay timing evidence
+
+For a saved Relay run record, feed only its `run_details` object into
+`node scripts/relay-run-timing.mjs` on stdin. The receipt reports the signed
+millisecond offset from the listed slot to actual start, and checks that the
+result belongs to the same run and attempt window. Negative means early;
+positive means late. Matching output does not authenticate the trigger or
+its connector calls. A missing timestamp is unknown, not on time. The tool
+does not change the schedule or replay a run. Keep raw output and private
+ledger data out of incident notes.
