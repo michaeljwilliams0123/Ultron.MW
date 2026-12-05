@@ -9,7 +9,7 @@ const cli = new URL('../scripts/relay-run-timing.mjs', import.meta.url);
 const slot = '2026-12-04T12:12:00Z';
 const fixture = (started, resultPatch = {}) => ({
   last_run: { id: 'test-run', scheduled_for: slot, started_at: started, completed_at: '2026-12-04T12:22:00Z', recorded_status: 'completed' },
-  latest_result: { run_id: 'test-run', scheduled_for: slot, created_at: '2026-12-04T12:21:00Z', content_text: 'DIAGNOSTIC_PASS. Do not copy private text.', ...resultPatch },
+  latest_result: { run_id: 'test-run', scheduled_for: slot, created_at: '2026-12-04T12:21:00Z', completed_at: '2026-12-04T12:22:00Z', content_text: 'DIAGNOSTIC_PASS. Do not copy private text.', ...resultPatch },
 });
 const cliOutput = input => execFileSync(process.execPath, [decodeURIComponent(cli.pathname)], { input: JSON.stringify(input), encoding: 'utf8' });
 
@@ -79,4 +79,24 @@ test('a finish before start has no duration or trusted result', () => {
   const receipt = JSON.parse(cliOutput(input));
   assert.equal(receipt.runDurationMs, null);
   assert.equal(receipt.result, 'unattributed');
+});
+
+test('persisted receipt refuses mismatched or noncompleted run metadata', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'relay-completion-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const good = fixture(slot);
+  good.latest_result.completed_at = '2026-12-04T07:22:00-05:00';
+  const failed = fixture(slot);
+  failed.last_run.recorded_status = 'failed';
+  const running = fixture(slot);
+  running.last_run.recorded_status = 'in_progress';
+  const stale = fixture(slot, { completed_at: '2026-12-04T12:21:59Z' });
+  const missing = fixture(slot, { completed_at: null });
+  const cases = [good, failed, running, stale, missing];
+  const out = join(dir, 'completion.ndjson');
+  await writeFile(out, cases.map(cliOutput).join(''), { flag: 'wx' });
+  const receipts = (await readFile(out, 'utf8')).trimEnd().split('\n').map(JSON.parse);
+  assert.deepEqual(receipts.map(r => r.result),
+    ['matched', 'unattributed', 'unattributed', 'unattributed', 'unattributed']);
+  assert.ok(receipts.every(r => r.toolCallsVerified === false && r.triggerVerified === false));
 });
