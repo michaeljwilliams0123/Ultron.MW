@@ -186,6 +186,7 @@ jobs:
     permissions:
       contents: read
       checks: read
+      actions: read
       issues: write
       pull-requests: write
       id-token: write
