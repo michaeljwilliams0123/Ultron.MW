@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {evaluateTrustedCouncilGate,gatePasses,applyAdaptivePolicy} from '../src/council-trusted-gate.mjs';
 
 import {planCouncilRemediation} from '../src/council-hold-remediation.mjs';
+import {routineCouncilAdvisory} from '../src/council-advisory-pilot.mjs';
 import {evaluateAdaptiveShadow} from '../src/council-adaptive-governance.mjs';
 import {classifyMergeInventoryEvidence} from '../src/merge-inventory-admission.mjs';
 
@@ -38,8 +39,10 @@ try{
 }
 const policy=read('config/council-adaptive-policy.json');
 const result=applyAdaptivePolicy(legacy,adaptiveShadow,policy);
+const routineAdvisory=routineCouncilAdvisory({result,shadow:adaptiveShadow,files:filesData?.files,
+ filesComplete:filesData?.complete===true,enabled:policy?.routineDocumentationAdvisory===true});
 const mergeInventoryDiagnostic=classifyMergeInventoryEvidence({pr,observation:read(process.env.COUNCIL_MERGE_INVENTORY_FILE),filesData});
-writeFileSync('council-release-gate.json',JSON.stringify({...result,adaptiveShadow,mergeInventoryDiagnostic},null,2)+'\n');
+writeFileSync('council-release-gate.json',JSON.stringify({...result,adaptiveShadow,mergeInventoryDiagnostic,routineAdvisory},null,2)+'\n');
 const pass=gatePasses(result,pr?.head?.sha,pr?.number);
 const remediation=planCouncilRemediation({result,receipt,taintEvidence:read(process.env.COUNCIL_TAINT_EVIDENCE_FILE)});
 writeFileSync('council-hold-remediation.json',JSON.stringify(remediation,null,2)+'\n');
@@ -59,6 +62,7 @@ const summary=[
   result.overrideUsed?'SIGNED OWNER EXCEPTION #'+result.overrideCommentId:'none'),
  '**Remediation route:** '+(remediation?.route||'unavailable'),
  '**Adaptive v3 shadow:** '+adaptiveShadow.decision+' ('+adaptiveShadow.reason+'); tier '+String(adaptiveShadow.riskTier??'unknown')+'; quorum '+String(adaptiveShadow.requiredCount??'unknown')+'/7; no merge authority',
+ '**Routine documentation pilot:** '+(routineAdvisory.enabled?'enabled':'shadow only')+'; '+routineAdvisory.reason+'; no merge or release authority',
  '**Merge inventory diagnostic:** '+mergeInventoryDiagnostic.status+' ('+mergeInventoryDiagnostic.reason+'); no merge authority',
  'Seven logical role votes are not seven independent authenticated GitHub accounts.',
  'No Council decision overrides required tests, branch rules or deployment gates.'
