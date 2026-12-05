@@ -138,3 +138,32 @@ test('deployed route is admin-only, POST-only and has no provider mutation metho
  assert.match(migration,/provider_writes=0/);
  assert.match(migration,/BEFORE UPDATE OR DELETE/);
 });
+
+
+test('unavailable governance evidence identifies its stage and never persists a receipt',async()=>{
+ const valid={owner:'michaeljwilliams0123',profileVersion:3,stopVersion:5,maxPaidCents:0,paused:false};
+ const cases=[
+  ['authority-read',true,valid,false,{sha:MAIN}],
+  ['authority-validation',false,{...valid,maxPaidCents:1},false,{sha:MAIN}],
+  ['github-main-read',false,valid,true,null],
+  ['github-main-validation',false,valid,false,{sha:'invalid'}]
+ ];
+ for(const [expected,dbFail,authority,mainFail,main] of cases){
+  let writes=0;
+  const db={query:async sql=>{
+   if(sql.includes('FROM governance_acceptance_receipts'))return {rows:[]};
+   if(sql.includes('FROM brain_owner_autonomy_profile')){
+    if(dbFail)throw Error('fixture database outage');
+    return {rows:[authority]};
+   }
+   writes++;throw Error('unexpected write');
+  }};
+  const result=await recordGovernanceAcceptance({db,request:request(),
+   observeMain:async()=>{if(mainFail)throw Error('fixture GitHub outage');return main;}});
+  assert.equal(result.status,'reconcile-required');
+  assert.equal(result.reason,'governance-evidence-unavailable');
+  assert.equal(result.evidenceStage,expected);
+  assert.equal(result.providerWrites,0);
+  assert.equal(writes,0);
+ }
+});
