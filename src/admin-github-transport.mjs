@@ -21,13 +21,28 @@ function routeAllowed(method,path){
  if(path!==ROOT&&!path.startsWith(ROOT+'/'))return false;
  return ROUTES.some(([m,re])=>m===method&&re.test(path));
 }
-export function createAdminGitHubTransport({getToken,fetchImpl=globalThis.fetch}={}){
+export function createAdminGitHubTransport(options={}){
+ return createTransport(options,routeAllowed,()=>true);
+}
+// Narrow dedicated path. No caller-controlled repository or generic admin route.
+const SANDBOX_ROOT='/repos/michaeljwilliams0123/Ultron.MW-Admin-Sandbox';
+export function createAdminSandboxGitHubTransport(options={}){
+ return createTransport(options,(method,path)=>path===SANDBOX_ROOT&&(method==='GET'||method==='PATCH'),
+  (method,body)=>{
+   if(method==='GET')return body===undefined;
+   if(body===undefined)return false;
+   const data=JSON.parse(body);
+   return data!==null&&typeof data==='object'&&!Array.isArray(data)&&
+    Object.keys(data).length===1&&typeof data.delete_branch_on_merge==='boolean';
+  });
+}
+function createTransport({getToken,fetchImpl=globalThis.fetch},allowed,bodyAllowed){
  if(typeof getToken!=='function'||typeof fetchImpl!=='function')
   throw Error('Admin transport credential provider required');
  return Object.freeze({
   request:async(method,path,data)=>{
    if(typeof method!=='string'||typeof path!=='string'||
-     !routeAllowed(method,path)||path.includes('?')||path.includes('#'))
+     !allowed(method,path)||path.includes('?')||path.includes('#'))
     throw Error('Admin transport path or method denied');
    // Capture the exact request bytes before any asynchronous credential
    // operation. Mutable caller objects must not change a reviewed action
@@ -42,6 +57,7 @@ export function createAdminGitHubTransport({getToken,fetchImpl=globalThis.fetch}
    }catch{
      throw Error('Admin transport request body invalid');
    }
+   if(!bodyAllowed(method,serializedBody))throw Error('Admin transport request body denied');
    const grant=await getToken();
    if(!grant||typeof grant.token!=='string'||grant.token.length<1)
     throw Error('Admin transport credential unavailable');

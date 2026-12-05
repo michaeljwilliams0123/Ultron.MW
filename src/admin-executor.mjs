@@ -14,7 +14,8 @@ import {createHash} from 'node:crypto';
 
 const REPO='michaeljwilliams0123/Ultron.MW';
 const REPO_ID=1424939667;
-const REST='/repos/michaeljwilliams0123/Ultron.MW';
+const PRIMARY=Object.freeze({repository:REPO,repositoryId:REPO_ID});
+const SANDBOX=Object.freeze({repository:'michaeljwilliams0123/Ultron.MW-Admin-Sandbox',repositoryId:1475989901});
 const SHA=/^[a-f0-9]{40}$/;
 const ID_KEY=/^admin:[a-z0-9][a-z0-9-]{7,90}$/;
 const ALLOWED_WORKFLOWS=new Set([
@@ -75,14 +76,15 @@ function requiredExpectedRun(plan,kind){
   (kind==='cancel'?plan.expected.status==='in_progress':
    plan.expected.conclusion==='failure');
 }
-export function validateAdminPlan(plan,now){
+export function validateAdminPlan(plan,now){return validatePlan(plan,now,PRIMARY);}
+function validatePlan(plan,now,scope){
  const time=instant(now),expires=instant(plan?.expiresAt);
  check(Number.isFinite(time),'Admin plan time invalid');
  check(plan&&typeof plan==='object'&&!Array.isArray(plan) &&
   Object.keys(plan).every(k=>PLAN_KEYS.has(k))&&
   Object.keys(plan).length===PLAN_KEYS.size &&
   plan.schema==='ultron.admin.plan.v1' &&
-  plan.owner==='michaeljwilliams0123' && plan.repository===REPO &&
+  plan.owner==='michaeljwilliams0123' && plan.repository===scope.repository &&
   Object.hasOwn(METHODS,plan.operation) &&
   ID_KEY.test(plan.idempotencyKey||'') &&
   plan.maxCostCents===0 &&
@@ -120,17 +122,18 @@ export function validateAdminPlan(plan,now){
    ok=exactKeys(p,['webhookId'])&&positiveId(p.webhookId)&&
     exactKeys(plan.expected,['active'])&&plan.expected.active===true;break;
  }
- check(ok,'Admin plan rejected: operation or scope mismatch');
+ check(ok && (scope!==SANDBOX || (plan.operation==='repository.settings.update' &&
+  p.setting==='delete_branch_on_merge')),'Admin plan rejected: operation or scope mismatch');
  return Object.freeze({planDigest:createHash('sha256')
   .update(JSON.stringify(plan)).digest('hex'),
   operation:plan.operation,
   requiresStepUp:METHODS[plan.operation].mode==='step-up'});
 }
-function assertIdentity(identity,operation,now){
+function assertIdentity(identity,operation,now,scope){
  const permission=METHODS[operation].permission;
  const valid=identity&&identity.source==='github-installation-token-readback'&&
   identity.verified===true&&identity.principal==='admin-app'&&
-  identity.repository===REPO&&identity.repositoryId===REPO_ID&&
+  identity.repository===scope.repository&&identity.repositoryId===scope.repositoryId&&
   positiveId(identity.installationId)&&
   /^github-app:[a-z0-9][a-z0-9-]{2,70}$/.test(identity.actorRef||'')&&
   instant(identity.expiresAt)>now&&
@@ -148,7 +151,8 @@ function assertApproval(approval,planDigest,requiresStepUp,now){
    (!requiresStepUp && approval.source==='owner-standing-authorization'));
  check(valid,'Admin authorization invalid or missing');
 }
-function getPreconditionPath(plan){
+function getPreconditionPath(plan,scope){
+ const REST='/repos/'+scope.repository;
  switch(plan.operation){
   case 'actions.dispatch':
   case 'actions.enable':
@@ -161,7 +165,9 @@ function getPreconditionPath(plan){
   case 'webhooks.ping':return REST+'/hooks/'+plan.params.webhookId;
  }
 }
-function assertPrecondition(plan,observed){
+function assertPrecondition(plan,observed,scope){
+ if(scope===SANDBOX)check(observed?.id===scope.repositoryId&&observed?.full_name===scope.repository,
+  'Admin precondition failed: sandbox repository identity mismatch');
  let ok=false;
  switch(plan.operation){
   case 'actions.dispatch':ok=observed?.state==='active';break;
@@ -183,7 +189,8 @@ function assertPrecondition(plan,observed){
  }
  check(ok,'Admin precondition failed: stale or changed GitHub state');
 }
-function mutation(plan){
+function mutation(plan,scope){
+ const REST='/repos/'+scope.repository;
  const p=plan.params;
  switch(plan.operation){
   case 'actions.dispatch':
@@ -204,7 +211,8 @@ function mutation(plan){
    return {method:'POST',path:REST+'/hooks/'+p.webhookId+'/pings'};
  }
 }
-function verifiedPostcondition(plan,observed){
+function verifiedPostcondition(plan,observed,scope){
+ if(scope===SANDBOX&&(observed?.id!==scope.repositoryId||observed?.full_name!==scope.repository))return false;
  switch(plan.operation){
   case 'actions.enable':return observed?.state==='active';
   case 'actions.disable':return observed?.state==='disabled_manually';
@@ -231,24 +239,28 @@ async function markOrResidual(services,record,response){
  *  ledger.reserve(record) -> {created:boolean}, ledger.mark(record),
  *  github.request(method,path,optionalJson) -> HTTP-like response.
  */
-export async function executeAdminOperation(plan,services){
+export async function executeAdminOperation(plan,services){return execute(plan,services,PRIMARY);}
+
+// Trusted composition only: a separate fixed target, never selected by plan data.
+export async function executeAdminSandboxOperation(plan,services){return execute(plan,services,SANDBOX);}
+async function execute(plan,services,scope){
  check(services?.clock&&services?.control?.read&&services?.identity?.read&&
   services?.authority?.verify&&services?.ledger?.reserve&&
   services?.ledger?.mark&&services?.github?.request,
   'Admin trusted service adapter missing');
  plan=snapshotPlan(plan);
  const now=services.clock(),time=instant(now);
- const validation=validateAdminPlan(plan,now);
+ const validation=validatePlan(plan,now,scope);
  const controls=await services.control.read();
  check(controls?.paused===false&&controls.revoked===false,
   'Admin stopped: paused or revoked');
  const identity=await services.identity.read();
- assertIdentity(identity,plan.operation,time);
+ assertIdentity(identity,plan.operation,time,scope);
  const approval=await services.authority.verify(plan,validation.planDigest);
  assertApproval(approval,validation.planDigest,validation.requiresStepUp,time);
- const path=getPreconditionPath(plan);
+ const path=getPreconditionPath(plan,scope);
  const before=await services.github.request('GET',path);
- assertPrecondition(plan,before);
+ assertPrecondition(plan,before,scope);
  const assertCurrentAuthority=async()=>{
   // An initial valid installation is not a permanent authorization. Refresh
   // the trusted identity after each asynchronous boundary, including reserve.
@@ -258,9 +270,9 @@ export async function executeAdminOperation(plan,services){
    'Admin stopped: paused or revoked');
   // Sample the clock after asynchronous reads so expired grants cannot race.
   const checkedAt=services.clock(),checkedTime=instant(checkedAt);
-  validateAdminPlan(plan,checkedAt);
-  assertIdentity(identity,plan.operation,checkedTime);
-  assertIdentity(currentIdentity,plan.operation,checkedTime);
+  validatePlan(plan,checkedAt,scope);
+  assertIdentity(identity,plan.operation,checkedTime,scope);
+  assertIdentity(currentIdentity,plan.operation,checkedTime,scope);
   check(currentIdentity.installationId===identity.installationId&&
    currentIdentity.actorRef===identity.actorRef,
    'Admin identity changed before dispatch');
@@ -270,7 +282,7 @@ export async function executeAdminOperation(plan,services){
  const beforeReserve=await assertCurrentAuthority();
  const intent={schema:'ultron.admin.attempt.v1',
   idempotencyKey:plan.idempotencyKey,planDigest:validation.planDigest,
-  repository:REPO,operation:plan.operation,installationId:identity.installationId,
+  repository:scope.repository,operation:plan.operation,installationId:identity.installationId,
   grantId:approval.grantId,precondition:plan.expected,
   state:'reserved',observedAt:beforeReserve};
  const claim=await services.ledger.reserve(intent);
@@ -285,7 +297,17 @@ export async function executeAdminOperation(plan,services){
    {state:'reconcile-required',reason:'authority-changed-before-dispatch',
     operation:plan.operation,idempotencyKey:plan.idempotencyKey});
  }
- const request=mutation(plan);
+ if(scope===SANDBOX){
+  try{
+   assertPrecondition(plan,await services.github.request('GET',path),scope);
+   await assertCurrentAuthority();
+  }catch{
+   return markOrResidual(services,{...intent,state:'reconcile-required'},
+    {state:'reconcile-required',reason:'sandbox-precondition-or-authority-changed-before-dispatch',
+     operation:plan.operation,idempotencyKey:plan.idempotencyKey});
+  }
+ }
+ const request=mutation(plan,scope);
  try{
   const result=await services.github.request(request.method,request.path,request.data);
   const code=Number(result?.status);
@@ -294,7 +316,7 @@ export async function executeAdminOperation(plan,services){
   let state='dispatched-unverified';
   if(['actions.enable','actions.disable','repository.settings.update'].includes(plan.operation)){
    const after=await services.github.request('GET',path);
-   if(verifiedPostcondition(plan,after))state='verified';
+   if(verifiedPostcondition(plan,after,scope))state='verified';
    else state='reconcile-required';
   }
   return markOrResidual(services,{...intent,state,dispatchStatus:code},
