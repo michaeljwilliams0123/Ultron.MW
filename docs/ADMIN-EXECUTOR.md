@@ -72,3 +72,52 @@ protected release. The administrator identity and live canary requirements in
 automation/council does not get these privileges from this PR.
 
 No paid services may be activated without separate permission; **$0/day paid spend**.
+
+### #629: isolated Admin Sandbox write acceptance candidate
+
+The trusted server may explicitly compose `executeAdminSandboxOperation` with
+`createAdminSandboxGitHubTransport` and the existing authenticated identity,
+owner-step-up, stop-state and durable reservation services. The entry point
+is restricted to repository `michaeljwilliams0123/Ultron.MW-Admin-Sandbox`
+(ID `1475989901`), operation `repository.settings.update`, and the single
+boolean setting `delete_branch_on_merge`. Neither user plans nor environment
+variables can select another repository. The primary executor remains unchanged
+in scope. Both sandbox precondition reads and the postcondition read require
+the exact numeric repository ID and full name.
+
+No automatic activation, HTTP route, ledger, owner verifier or credential
+service is supplied by this change. The deployment must independently verify
+that these services belong to the same sandbox installation and bind the
+credential to that verified identity. A caller-supplied simulated authority
+or in-memory ledger is not acceptable for production.
+
+From a trusted, authenticated environment with the existing Admin Operator
+App configuration, an operator may explicitly verify write permission:
+
+```sh
+node scripts/verify-admin-operator.mjs --write-permission
+```
+
+The default command remains read-only. The explicit probe requests a temporary
+token for exactly the sandbox repository ID with `administration:write` and
+implicit `metadata:read`, reads the current setting, and revokes that token.
+No repository mutation is performed; the probe is not a write receipt. A
+failed revocation prevents a success result. Keep private keys and tokens in
+the trusted environment; never paste them into a PR, issue, or chat.
+
+After deploying reviewed trusted composition, independently observe the
+initial setting, authorize an exact forward plan with a fresh owner step-up,
+execute once, independently read back the repository identity and setting,
+and capture its durable receipt. Then authorize a distinct inverse plan and
+idempotency key and verify restoration. If a write outcome is uncertain,
+reconcile instead of replaying or blindly compensating. Do not disable required
+workflows, change primary repository settings, or enable the pilot.
+
+Regression tests (offline doubles only):
+
+```sh
+node --test test/admin-sandbox-scope.test.mjs test/verify-admin-sandbox-write-permission.test.mjs
+```
+
+Production acceptance requires authenticated provider observations, durable
+receipts and independently verified compensation at the deployed source SHA.
