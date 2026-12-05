@@ -44,3 +44,15 @@ test('inventory rejects accessor, extra fields and paths outside the gate gramma
  assert.throws(()=>mergeChangeInventory([{...row,override:true}]),/merge-inventory-invalid/);
  assert.throws(()=>mergeChangeInventory([{...row,path:'src/a+b.mjs'}]),/merge-inventory-invalid/);
 });
+
+
+test('inventory rejects custom iteration, accessors and extra array metadata without invoking them',()=>{
+ let reads=0;
+ const custom=[row];
+ Object.defineProperty(custom,Symbol.iterator,{value:function*(){reads++;yield row;}});
+ const accessor=[row];
+ Object.defineProperty(accessor,'0',{enumerable:true,get(){reads++;return row;}});
+ const extra=[row];extra.metadata=true;
+ for(const entries of [custom,accessor,extra])assert.throws(()=>mergeChangeInventory(entries),/merge-inventory-invalid/);
+ assert.equal(reads,0);
+});

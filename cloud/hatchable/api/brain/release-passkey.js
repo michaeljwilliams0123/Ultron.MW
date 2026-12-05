@@ -1,5 +1,5 @@
 import {db,config,api} from 'hatchable';
-import {prepareReleasePasskey,submitReleasePasskey} from 'lib/release-passkey.js';
+import {discoverReleaseReceiptInput,prepareReleasePasskey,submitReleasePasskey} from 'lib/release-passkey.js';
 import {readDeploymentReleaseReceipt} from 'lib/deployment-release-receipt/read.js';
 import {createAuthenticatedGithubReleaseFetch} from 'lib/github-operator-release-fetch.js';
 export const access='admin';
@@ -15,7 +15,8 @@ export default async function(req,res){
  try{
   const fetchGithub=createAuthenticatedGithubReleaseFetch({call:(name,args)=>api.call(name,args)});
   let r;
-  if(b?.mode==='prepare'&&exact(b,['mode','request','credentialId']))r=await prepareReleasePasskey({db,config,fetchGithub,request:b.request,credentialId:b.credentialId});
+  if(b?.mode==='discover'&&exact(b,['mode']))r=await discoverReleaseReceiptInput({config,fetchGithub});
+  else if(b?.mode==='prepare'&&exact(b,['mode','request','credentialId']))r=await prepareReleasePasskey({db,config,fetchGithub,request:b.request,credentialId:b.credentialId});
   else if(b?.mode==='submit'&&exact(b,['mode','request','proof']))r=await submitReleasePasskey({db,config,fetchGithub,request:b.request,proof:b.proof});
   else if(b?.mode==='reconcile'&&exact(b,['mode','request','grantId']))r=await readDeploymentReleaseReceipt({db,request:b.request,grantId:b.grantId});
   else return res.status(422).json(held('command-invalid'));

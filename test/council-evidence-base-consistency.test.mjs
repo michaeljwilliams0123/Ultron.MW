@@ -10,9 +10,9 @@ const repo={id:1424939667,full_name:'michaeljwilliams0123/Ultron.MW'};
 const pr={number:PR,state:'open',head:{sha:SOURCE,repo},base:{sha:BASE,ref:'main',repo}};
 const ci=buildCouncilExactHeadEvidence({
  pr,comparison:{status:'ahead',behind_by:0,merge_base_commit:{sha:BASE}},
- checkRuns:{check_runs:['test','fixed-comparison','attested-receipt'].map((name,index)=>({
+ checkRuns:{total_count:4,check_runs:['test','fixed-comparison','reef-runtime-probe','attested-receipt'].map((name,index)=>({
    id:index+101,name,head_sha:SOURCE,status:'completed',conclusion:'success',
-   app:{id:15368,slug:'github-actions'}
+   started_at:'2026-11-26T12:00:00Z',completed_at:'2026-11-26T12:01:00Z',app:{id:15368,slug:'github-actions'}
  }))}});
 const fileInventory=(baseSha)=>({sourceSha:SOURCE,baseSha,prNumber:PR,complete:true,
  files:[{filename:'src/logic.mjs',status:'modified',additions:1,deletions:1,patch:'@@ -1 +1 @@\n-old\n+new'}]});

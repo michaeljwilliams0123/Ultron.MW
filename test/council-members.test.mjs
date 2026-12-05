@@ -387,3 +387,23 @@ test('Skeptic COMMENT action writes a real PR review and readback resolves the e
  assert.equal(calls[1].url.includes('/pulls/9/reviews?'),true);
  assert.equal(found?.receipt?.effect?.author,'ultron-mw-skeptic[bot]');
 });
+
+test('mintInstallationToken always requests explicit least-privilege permissions and rejects unscoped or escalated grants',async()=>{
+  const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+  const bodies=[];
+  const fetchImpl=async(url,init={})=>{
+    if(url.includes('/repos/'))return{ok:true,status:200,json:async()=>({id:123,app_id:7})};
+    bodies.push(JSON.parse(init.body));
+    return{ok:true,status:201,json:async()=>({token:'scoped-tok',repositories:[{full_name:'michaeljwilliams0123/Ultron.MW'}],permissions:bodies.at(-1).permissions})};
+  };
+  await mintInstallationToken({appId:7,privateKey},fetchImpl);
+  assert.deepEqual(bodies[0].permissions,{metadata:'read'});
+  await mintInstallationToken({appId:7,privateKey},fetchImpl,{permissions:{metadata:'read',issues:'write'}});
+  assert.deepEqual(bodies[1].permissions,{metadata:'read',issues:'write'});
+  await assert.rejects(mintInstallationToken({appId:7,privateKey},fetchImpl,{permissions:{}}),/council-token-permissions-invalid/);
+  await assert.rejects(mintInstallationToken({appId:7,privateKey},fetchImpl,{permissions:{administration:'write'}}),/council-token-permissions-invalid/);
+  await assert.rejects(mintInstallationToken({appId:7,privateKey},async url=>
+    url.includes('/repos/')?{ok:true,json:async()=>({id:123,app_id:7})}:
+      {ok:true,json:async()=>({token:'escalated',repositories:[{full_name:'michaeljwilliams0123/Ultron.MW'}],permissions:{metadata:'read',administration:'write'}})}),
+  /council-token-permissions-escalated/);
+});

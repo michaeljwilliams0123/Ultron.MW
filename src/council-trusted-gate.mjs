@@ -18,6 +18,7 @@
  *   publishes nothing and stays closed.
  */
 import {createHash} from 'node:crypto';
+import {selectCouncilCheckAttempts} from './council-check-attempts.mjs';
 import {evaluateCouncilAcceptance,validateOwnerOverride} from './council-release-gate.mjs';
 
 export const GATE_CHECK_NAME='ultron/council-7of7';
@@ -29,8 +30,12 @@ const MAX_FILES=3000; // GitHub's PR files API hard limit.
 
 // Paths whose change can alter governance, CI, credentials or supply chain.
 const SECURITY_PATHS=Object.freeze([
+ /^\.gitlab-ci\.yml$/,
+ /^src\/(?:merge-change-inventory|merge-inventory-provider|local-merge-inventory|merge-inventory-admission)\.mjs$/,
+ /^cloud\/hatchable\/lib\/(?:standing-merge-[^/]+|chat-executor|gitlab-branch-write)\.js$/,
+ /^cloud\/hatchable\/migrations\/[^/]*merge_enrollment[^/]*\.sql$/,
  /^\.github\//,
- /^src\/council-(?:release-gate|trusted-gate|members|publication|reasoning|governance-repair-admission)\.mjs$/,
+ /^src\/council-(?:release-gate|trusted-gate|members|publication(?:-snapshot)?|check-attempts|exact-head-evidence|reasoning|governance-repair-admission)\.mjs$/,
  /^scripts\/(?:enforce-council-acceptance|council-debate|council-act)\.mjs$/,
  /^config\//,
  /^src\/security\//,
@@ -72,6 +77,39 @@ export function validateNativeOwnerAuthorization(comment,{sourceSha,baseSha,prNu
  const issued=Date.parse(comment.created_at),when=Date.parse(now||'');
  if(!Number.isFinite(issued)||!Number.isFinite(when)||issued>when+60000||when-issued>86400000)return null;
  return Object.freeze({commentId:comment.id,sourceSha,baseSha,prNumber});
+}
+
+
+// Use the same owner-directive selection for evaluation and publication.
+export function latestOwnerCouncilDirective(comments){
+ return Array.isArray(comments)?[...comments].reverse().find(c=>
+  isOwnerAccount(c?.user)&&typeof c.body==='string'&&
+  (c.body.startsWith('/council authorize ')||c.body.startsWith('/council override ')))??null:null;
+}
+export function ownerCouncilDecisionStillCurrent(result,{evaluated,comments,ownerPublicJwk,now}={}){
+ const live=latestOwnerCouncilDirective(comments);
+ if(!live||!evaluated||result?.overrideUsed!==true||
+  live.id!==evaluated.id||live.body!==evaluated.body||
+  live.created_at!==evaluated.created_at||live.updated_at!==evaluated.updated_at)
+  return false;
+ const target={sourceSha:result.sourceSha,baseSha:result.baseSha,prNumber:result.prNumber,now};
+ if(result.status==='owner-authorized-native')
+  return validateNativeOwnerAuthorization(live,target)?.commentId===result.ownerNativeCommentId&&
+   Number.isSafeInteger(result.ownerNativeCommentId);
+ if(result.status==='owner-overridden')
+  return validateOwnerOverride(live,{...target,ownerPublicJwk})?.commentId===result.overrideCommentId&&
+   Number.isSafeInteger(result.overrideCommentId);
+ return false;
+}
+
+// Leave a short safety margin for the final GitHub write. This is not an
+// atomic cross-API guarantee; it prevents knowingly publishing near expiry.
+export function ownerCouncilPublicationWindow(result,evidence,nowMs=Date.now()){
+ const margin=15000;
+ if(!Number.isSafeInteger(nowMs)||!Number.isSafeInteger(evidence?.readAt)||
+  nowMs<evidence.readAt||nowMs-evidence.readAt>margin)return false;
+ return ownerCouncilDecisionStillCurrent(result,{...evidence,now:new Date(nowMs).toISOString()})&&
+  ownerCouncilDecisionStillCurrent(result,{...evidence,now:new Date(nowMs+margin).toISOString()});
 }
 
 /** Classify risk from the trusted GitHub changed-file list only. */
@@ -285,29 +323,8 @@ export function resolveGatePublisher({appId,expectedSlug,mintedSlug}={}){
 // Pin the existing trusted verify.yml workflow ID, not workflow_run.name:
 // run-name is intentionally the PR title and cannot identify its publisher.
 const CORE_CI_WORKFLOW_ID=388875616;
-const ACTIONS_APP_ID=15368;
-const REQUIRED_EXACT_CI=['test','fixed-comparison','reef-runtime-probe','attested-receipt'];
-/** A Council verdict is meaningful only after the newest check run in each
- * required CI context has completed successfully on the same PR head.
- * Missing, stale, skipped, failed or truncated evidence cannot admit a gate.
- * No GitHub App release check is included here (avoids circular dependency).
- */
 export function councilExactHeadCiReady(inventory,sourceSha){
- if(!SHA.test(sourceSha||'')||!Array.isArray(inventory?.check_runs)||
-  !Number.isSafeInteger(inventory.total_count)||inventory.total_count<4||
-  inventory.total_count>100||inventory.check_runs.length!==inventory.total_count)
-  return false;
- for(const name of REQUIRED_EXACT_CI){
-  const matches=inventory.check_runs.filter(c=>c?.name===name);
-  if(matches.length<1)return false;
-  const ordered=matches.sort((a,b)=>Date.parse(b.started_at)-Date.parse(a.started_at));
-  const latest=ordered[0];
-  if(!Number.isFinite(Date.parse(latest?.started_at))||
-   latest.head_sha!==sourceSha||latest.app?.id!==ACTIONS_APP_ID||
-   latest.status!=='completed'||latest.conclusion!=='success')
-   return false;
- }
- return true;
+ return selectCouncilCheckAttempts(inventory,sourceSha)!==null;
 }
 /** Only a completed successful same-repo run of a PINNED prerequisite workflow
  * can trigger a post-CI recheck. PR head/base are later independently
