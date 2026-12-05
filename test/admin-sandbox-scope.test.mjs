@@ -40,7 +40,7 @@ function harness({repoId=1475989901,identityRepo=repo,loseAck=false,standing=fal
   records.set(record.idempotencyKey,structuredClone(record));
   if(changeWhileReserving)setting=true; // An independent sandbox actor changed it.
   return {created:true};
- },mark:async(record)=>{records.set(record.idempotencyKey,structuredClone(record));}},github};
+ },assertDispatch:async()=>{},mark:async(record)=>{records.set(record.idempotencyKey,structuredClone(record));}},github};
  return {services,records,grants,calls,observe:()=>({setting,writes,tokens})};
 }
 test('sandbox-only forward and separately authorized restoration',async()=>{
@@ -112,4 +112,20 @@ test('sandbox write holds when provider setting changes after durable reservatio
  assert.equal(h.records.get(p.idempotencyKey).state,'reconcile-required');
  assert.equal(h.observe().setting,true);
  assert.equal(h.observe().writes,0);
+});
+
+test('sandbox requires a durable dispatch fence',async()=>{
+ const h=harness();
+ delete h.services.ledger.assertDispatch;
+ await assert.rejects(executor.executeAdminSandboxOperation(plan(),h.services),/dispatch fence/);
+ assert.equal(h.observe().writes,0);
+ assert.equal(h.records.size,0);
+});
+test('sandbox policy or credential loss at the durable fence prevents the write',async()=>{
+ const h=harness();
+ h.services.ledger.assertDispatch=async()=>{throw Error('revoked')};
+ const result=await executor.executeAdminSandboxOperation(plan(),h.services);
+ assert.equal(result.state,'reconcile-required');
+ assert.equal(h.observe().writes,0);
+ assert.equal(h.records.get(plan().idempotencyKey).state,'reconcile-required');
 });

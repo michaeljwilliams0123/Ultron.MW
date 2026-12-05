@@ -77,6 +77,7 @@ function requiredExpectedRun(plan,kind){
    plan.expected.conclusion==='failure');
 }
 export function validateAdminPlan(plan,now){return validatePlan(plan,now,PRIMARY);}
+export function validateAdminSandboxPlan(plan,now){return validatePlan(plan,now,SANDBOX);}
 function validatePlan(plan,now,scope){
  const time=instant(now),expires=instant(plan?.expiresAt);
  check(Number.isFinite(time),'Admin plan time invalid');
@@ -248,6 +249,8 @@ async function execute(plan,services,scope){
   services?.authority?.verify&&services?.ledger?.reserve&&
   services?.ledger?.mark&&services?.github?.request,
   'Admin trusted service adapter missing');
+ if(scope===SANDBOX)check(typeof services.ledger.assertDispatch==='function',
+  'Admin sandbox durable dispatch fence required');
  plan=snapshotPlan(plan);
  const now=services.clock(),time=instant(now);
  const validation=validatePlan(plan,now,scope);
@@ -301,6 +304,11 @@ async function execute(plan,services,scope){
   try{
    assertPrecondition(plan,await services.github.request('GET',path),scope);
    await assertCurrentAuthority();
+   await services.ledger.assertDispatch(intent);
+   const checkedAt=services.clock(),checkedTime=instant(checkedAt);
+   validatePlan(plan,checkedAt,scope);
+   assertIdentity(identity,plan.operation,checkedTime,scope);
+   assertApproval(approval,validation.planDigest,validation.requiresStepUp,checkedTime);
   }catch{
    return markOrResidual(services,{...intent,state:'reconcile-required'},
     {state:'reconcile-required',reason:'sandbox-precondition-or-authority-changed-before-dispatch',

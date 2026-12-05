@@ -127,3 +127,61 @@ node --test test/admin-sandbox-scope.test.mjs test/verify-admin-sandbox-write-pe
 
 Production acceptance requires authenticated provider observations, durable
 receipts and independently verified compensation at the deployed source SHA.
+
+
+### #629: durable sandbox admission candidate (migration 0060)
+
+A single durable slot covers the fixed sandbox setting. A second request
+cannot consume its approval while the first is reserved or unresolved.
+Verified completion frees the slot. An uncertain provider outcome holds
+the slot; it must not be cleared or retried by timeout. A trusted reconciliation
+path, owner assertion verifier, and deployed composition remain release blockers.
+
+Migration `0060_admin_sandbox_admission.sql` preserves all 0046 resource
+constraints and adds exactly one new Admin resource: the sandbox repository,
+`repository.settings.update`, exact SHA-256 plan digest and policy
+`b0142d77afb574aa567c885d973341f5ab34d146897f9b4bf25dcbf837bc8134`. No credentials are enrolled, no
+capability flag is enabled, and no verified challenge is created by the migration.
+
+`src/admin-sandbox-postgres-admission.mjs` supplies `authority.verify`,
+`ledger.reserve`, `ledger.assertDispatch`, `ledger.mark` and `control.read`
+for a **trusted Node runtime**. It does not verify WebAuthn assertions or mint
+credentials. The independent verifier must first authenticate the owner,
+verify the assertion against a registered, Admin-enabled passkey, check the
+counter and persist the verified challenge. The underlying grant must bind
+the plan idempotency key as `objective_id`, exact resource
+`ultron:github:michaeljwilliams0123/Ultron.MW-Admin-Sandbox:sha256:<planDigest>`,
+operation and fixed policy. No unverified grant is accepted. The owner must
+already have selected the release profile; the current stop/profile versions
+and Admin-specific capability are checked without changing defaults.
+
+The PostgreSQL reserve function locks the grant, credential, capability,
+profile, stop state and challenge, consumes the verified challenge and creates
+a unique attempt in one transaction. If a response is lost, the existing claim
+must not be replayed. The sandbox executor now requires a durable dispatch
+fence which checks the same consumed grant and reserved attempt immediately
+before dispatch, then checks the local plan/approval deadlines again.
+There is still a distributed race between the final check and provider write;
+a stop cannot cancel a request already in flight. No automatic rollback or
+abandonment of uncertain writes is enabled. The terminal attempt record is
+immutable and is not a production acceptance receipt by itself.
+
+Run before reviewing any hosted integration:
+
+```sh
+node --test test/admin-sandbox-scope.test.mjs test/admin-sandbox-postgres-admission.test.mjs
+```
+
+The PostgreSQL lifecycle fixture seeds synthetic preverified grants for
+database behavior only; it does not establish a real owner signature. Run with
+the pinned PGlite dependency installed. Also verify concurrent sessions and
+worker death on actual PostgreSQL. Do not deploy this unverified migration
+until those tests and independent review pass.
+
+Remaining: implement and review the hosted owner assertion preparation and
+verification path; wire trusted, exact-installation credential/identity
+services and the private DB adapters into an authenticated execution route;
+collect independently authenticated before/after readback and a durable
+receipt for the forward mutation and separately approved inverse. The
+existing read-only and write-permission probes remain unchanged. A verified
+runtime attempt and a separate independent observation are both required.
