@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Throwaway admin sandbox state prototype</title><style>body{font:16px system-ui;max-width:760px;margin:2rem auto;padding:1rem}button{margin:4px;padding:8px}pre{background:#eee;padding:1rem;white-space:pre-wrap}</style><h1>Admin sandbox write — throwaway state prototype</h1><p>Assumption: validate the mutation/reconciliation/rollback state sequence before integration. No network, credentials, provider writes, durable storage or actual authorization. The buttons only simulate evidence; never use this as production admission.</p><h2>Free play</h2><div id="actions"></div><h2>Guided scenarios</h2><div id="scenarios"></div><pre id="state"></pre><script>function transition(s,action){
+ const next=(patch)=>({...s,...patch});
+ switch(action){
+ case "authorize":return s.phase==="prepared"&&!s.used?next({phase:"authorized"}):s;
+ case "wrong-target":return next({notice:"Denied: target mismatch; no dispatch"});
+ case "dispatch":return s.phase==="authorized"&&!s.used?next({phase:"in-flight",used:true,dispatches:s.dispatches+1,notice:"One simulated dispatch"}):next({notice:"Denied: grant used or not authorized"});
+ case "lost-ack":return s.phase==="in-flight"?next({phase:"reconcile-required"}):s;
+ case "observed-marker":return ["in-flight","reconcile-required"].includes(s.phase)?next({phase:"observed",marker:true,notice:"Marker observed; receipt not yet committed"}):s;
+ case "receipt":return s.phase==="observed"?next({phase:"completed",receipt:true}):s;
+ case "rollback-authorize":return s.phase==="completed"?next({phase:"rollback-authorized"}):s;
+ case "rollback":return s.phase==="rollback-authorized"&&s.marker?next({phase:"rollback-in-flight",rollbackDispatches:1}):next({notice:"Denied: rollback authorization or marker missing"});
+ case "observed-baseline":return s.phase==="rollback-in-flight"?next({phase:"restored",marker:false,rollbackReceipt:true}):s;
+ case "drift":return next({phase:"held",notice:"Conflict: preserve foreign state; no further write"});
+ default:return s;
+ }
+}
+const initial={"phase":"prepared","repositoryId":1475989901,"used":false,"dispatches":0,"marker":false,"receipt":false,"rollbackDispatches":0,"rollbackReceipt":false,"notice":"Simulation only"};let s={...initial};const show=()=>document.getElementById("state").textContent=JSON.stringify(s,null,2);function button(root,label,fn){const b=document.createElement("button");b.textContent=label;b.onclick=()=>{fn();show()};document.getElementById(root).append(b)};for(const a of ["authorize","dispatch","observed-marker","receipt","rollback-authorize","rollback","observed-baseline","lost-ack","wrong-target","drift"])button("actions",a,()=>s=transition(s,a));button("actions","Reset",()=>s={...initial});for(const [name,seq] of [["normal",["authorize","dispatch","observed-marker","receipt","rollback-authorize","rollback","observed-baseline"]],["lost acknowledgement",["authorize","dispatch","lost-ack","dispatch","observed-marker","receipt"]],["wrong target",["wrong-target"]],["rollback conflict",["authorize","dispatch","observed-marker","receipt","rollback-authorize","drift","rollback"]],["no authorization",["dispatch"]],["receipt not committed",["authorize","dispatch","observed-marker","rollback"]]])button("scenarios",name,()=>s=seq.reduce(transition,{...initial}));show();</script></html>
