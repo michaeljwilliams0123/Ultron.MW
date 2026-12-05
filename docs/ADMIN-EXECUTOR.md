@@ -86,7 +86,13 @@ in scope. Both sandbox precondition reads and the postcondition read require
 the exact numeric repository ID and full name.
 
 No automatic activation, HTTP route, ledger, owner verifier or credential
-service is supplied by this change. The deployment must independently verify
+service is supplied by this change.
+Migration `0046_admin_passkey_stepup.sql` only admits the canonical
+Ultron.MW resource for GitHub administrative challenges; it rejects the
+Admin Sandbox resource even with a matching fixture grant. A sandbox ceremony
+must persist a distinct, exact resource binding and prove it cannot consume
+primary-repository approvals. Do not substitute the primary repository's
+challenge or relax its existing fence. The deployment must independently verify
 that these services belong to the same sandbox installation and bind the
 credential to that verified identity. A caller-supplied simulated authority
 or in-memory ledger is not acceptable for production.
