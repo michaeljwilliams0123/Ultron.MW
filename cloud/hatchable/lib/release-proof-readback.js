@@ -9,13 +9,6 @@ import {findDeploymentReleaseReceipt} from './deployment-release-receipt.js';
 import {verifyLiveHatchableManifest} from './hatchable-manifest-readback.js';
 import {createAuthenticatedGithubReleaseFetch} from './github-operator-release-fetch.js';
 
-function sanitizeLookupError(err, fallback) {
- const msg = typeof err?.message === 'string' && err.message.trim()
-  ? err.message.trim().slice(0, 160)
-  : fallback;
- return msg;
-}
-
 export function classifyManifestDiagnostic({deploymentRow, liveManifest, receiptLookupState}) {
  if (!deploymentRow) {
   if (receiptLookupState === 'unavailable' || receiptLookupState === 'partial-error') {
@@ -74,8 +67,8 @@ export async function readCanonicalReleaseProof({db,config,api}){
  try{
   deploymentRow=await findDeploymentReleaseReceipt({db,sourceSha:sha});
   if(deploymentRow)authorityKind="owner-grant-v1";
- }catch(err){
-  receiptLookupErrors.push({lane:'owner-grant-v1',error:sanitizeLookupError(err,'owner-receipt-lookup-failed')});
+ }catch{
+  receiptLookupErrors.push({lane:'owner-grant-v1',error:'owner-receipt-lookup-failed'});
  }
  // The standing-policy receipt is a separate, tightly scoped authority path.
  // Join the immutable claim, its policy and exact receipt/grant binding.
@@ -84,8 +77,8 @@ export async function readCanonicalReleaseProof({db,config,api}){
    "SELECT r.id,r.target,r.source_sha,r.artifact_digest,r.manifest_file_count,r.independent_readback,r.grant_id FROM brain_deployment_release_receipts r JOIN brain_autonomous_release_claims c ON c.receipt_id=r.id JOIN brain_standing_release_policies p ON p.policy_id=c.policy_id JOIN brain_authority_grants g ON g.grant_id=r.grant_id WHERE r.source_sha=$1 AND r.independent_readback AND c.decision='authorized' AND c.project_id='proj_A6GCXRSKizko' AND c.target=r.target AND c.source_sha=r.source_sha AND c.artifact_digest=r.artifact_digest AND c.policy_sha256=r.policy_sha AND p.policy_sha256=c.policy_sha256 AND p.policy_version=c.policy_version AND g.actor='github:standing-policy-v1' AND g.operation='cloud.release-receipt.record' AND g.objective_id=r.receipt_key AND g.policy_sha=r.policy_sha AND g.resource='hatchable:deployment:proj_A6GCXRSKizko:'||r.target||':'||r.artifact_digest||':source:'||r.source_sha ORDER BY r.id DESC LIMIT 1",[sha]);
   const standing=observed?.rows?.[0];
   if(standing&&(!deploymentRow||Number(standing.id)>Number(deploymentRow.id))){deploymentRow=standing;authorityKind="standing-policy-v1";}
- }catch(err){
-  receiptLookupErrors.push({lane:'standing-policy-v1',error:sanitizeLookupError(err,'standing-receipt-lookup-failed')});
+ }catch{
+  receiptLookupErrors.push({lane:'standing-policy-v1',error:'standing-receipt-lookup-failed'});
  }
  const receiptLookupState=deploymentRow
   ?(receiptLookupErrors.length?'partial-error':'verified')
