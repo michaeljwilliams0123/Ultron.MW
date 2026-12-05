@@ -85,8 +85,8 @@ variables can select another repository. The primary executor remains unchanged
 in scope. Both sandbox precondition reads and the postcondition read require
 the exact numeric repository ID and full name.
 
-No automatic activation, HTTP route, ledger, owner verifier or credential
-service is supplied by this change.
+No automatic activation, provider-dispatch route, or credential enrollment
+is supplied by this change. The candidate proof-only route is described below.
 Migration `0046_admin_passkey_stepup.sql` only admits the canonical
 Ultron.MW resource for GitHub administrative challenges; it rejects the
 Admin Sandbox resource even with a matching fixture grant. A sandbox ceremony
@@ -185,3 +185,23 @@ collect independently authenticated before/after readback and a durable
 receipt for the forward mutation and separately approved inverse. The
 existing read-only and write-permission probes remain unchanged. A verified
 runtime attempt and a separate independent observation are both required.
+
+### #629: owner-signed sandbox proof (default off)
+
+`POST /api/brain/admin-sandbox-passkey` is a proof-only route. It requires the
+authenticated owner on the Hatchable origin and the explicit
+`admin_sandbox_passkey_enabled` configuration. Leave it off until migration
+0060 and the owner flow are reviewed. It cannot issue grants, enroll credentials,
+dispatch GitHub requests or consume a verified approval.
+
+Send `prepare` with the exact sandbox plan, an existing trusted exact-plan
+`grantId`, and an enrolled, admin-capable `credentialId`. Preserve the plan
+serialization for `submit`, which adds only the WebAuthn proof. The route
+binds the challenge to that plan, credential, grant, current profile and stop
+version. It records verification and the passkey counter together. An inverse
+plan must have its own grant and assertion. A database outcome uncertainty
+is not approval and must be investigated before attempting another write.
+
+Production grant issuance, the owner confirmation UI, authenticated sandbox
+installation wiring, multi-session tests and reconciliation are separate
+requirements. This route does not satisfy production write acceptance.
