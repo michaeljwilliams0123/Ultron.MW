@@ -10,15 +10,14 @@ const exact=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&
  Object.keys(o).sort().join(',')===[...keys].sort().join(',');
 const held=reason=>({ok:false,status:'held',reason});
 const positive=n=>Number.isSafeInteger(n)&&n>0;
+const isEnabled=async()=>{try{return await config.get('ULTRON_GITHUB_BRANCH_PASSKEY_ENABLED')==='true';}catch{return false;}};
 export default async function(req,res){
  res.setHeader('Cache-Control','private, no-store');
  if(req.member?.handle!=='michaeljwilliams0123')return res.status(403).json(held('owner-identity-required'));
  if(req.method!=='POST')return res.status(405).json(held('method-not-allowed'));
  if(req.headers?.origin!==ORIGIN)return res.status(403).json(held('origin-denied'));
  // Default off; independent release review and explicit enablement required.
- try{if(await config.get('ULTRON_GITHUB_BRANCH_PASSKEY_ENABLED')!=='true')
-  return res.status(503).json(held('mobile-passkey-disabled'));}
- catch{return res.status(503).json(held('mobile-passkey-disabled'));}
+ if(!await isEnabled())return res.status(503).json(held('mobile-passkey-disabled'));
  const b=req.body;
  const prepare=b?.mode==='prepare'&&exact(b,['mode','prepared','credentialId','expectedProfileVersion','expectedStopVersion'])&&
   typeof b.credentialId==='string'&&/^[A-Za-z0-9_-]{16,1024}$/.test(b.credentialId)&&
@@ -54,7 +53,7 @@ export default async function(req,res){
   appCredentials={appId,installationId,privateKey};
  }catch{return res.status(503).json(held('github-app-unconfigured'));}
  try{
-  const {http,...safe}=await runBranchPasskeyCanary({db,prepared,proof:b.proof,appCredentials});
+  const {http,...safe}=await runBranchPasskeyCanary({db,prepared,proof:b.proof,appCredentials,isEnabled});
   return res.status(http).json(safe);
  }catch{return res.status(202).json({ok:false,status:'reconcile-required',
   reason:'passkey-outcome-unavailable',idempotencyKey:'ultron-task-'+prepared.taskId});}
