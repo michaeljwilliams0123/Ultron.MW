@@ -77,7 +77,7 @@ test('expired challenge and rolled-back signature counter cannot reserve',async 
  assert.equal((await submit(s,ch,{signCount:6})).ok,false);assert.equal((await rows(s)).length,0);
 });
 
-const execute=(s,ch,g,options={})=>runBranchPasskeyCanary({db:s.db,prepared:s.prepared,proof:proof(s,ch,options),appCredentials:APP,fetchImpl:g.fetchImpl});
+const execute=(s,ch,g,options={})=>runBranchPasskeyCanary({db:s.db,prepared:s.prepared,proof:proof(s,ch,options),appCredentials:APP,fetchImpl:g.fetchImpl,isEnabled:async()=>true});
 test('valid mobile assertion executes existing commit/ref pipeline once, independently audits, and refuses replay',async t=>{
  const s=await setup(t),ch=await begin(s),g=github();
  const r=await execute(s,ch,g);assert.equal(r.ok,true);assert.equal(r.providerReadbackStatus,'matched');
@@ -104,4 +104,16 @@ test('lost ref acknowledgement holds the attempt, never retries, and existing re
  assert.equal(g.posts('/git/refs'),1);assert.equal((await execute(s,ch,g)).ok,false);
  const recovered=await canary.reconcileBranchCanary({db:s.db,prepared:s.prepared,grantId:ch.grantId,appCredentials:APP,fetchImpl:g.fetchImpl});
  assert.equal(recovered.providerReadbackStatus,'matched');assert.equal(g.posts('/git/refs'),1);
+});
+
+test('disabled mobile lane never reserves or requests a token',async t=>{
+ const s=await setup(t),ch=await begin(s),g=github();
+ const r=await runBranchPasskeyCanary({db:s.db,prepared:s.prepared,proof:proof(s,ch),appCredentials:APP,fetchImpl:g.fetchImpl});
+ assert.equal(r.ok,false);assert.equal(g.calls.length,0);assert.equal((await rows(s)).length,0);
+});
+test('mobile kill switch revoked after token exchange prevents provider mutations',async t=>{
+ const s=await setup(t),ch=await begin(s);let enabled=true;
+ const g=github({onToken:async p=>{if(p.contents==='write')enabled=false;}});
+ const r=await runBranchPasskeyCanary({db:s.db,prepared:s.prepared,proof:proof(s,ch),appCredentials:APP,fetchImpl:g.fetchImpl,isEnabled:async()=>enabled});
+ assert.equal(r.ok,false);assert.equal(g.posts('/git/commits'),0);assert.equal(g.posts('/git/refs'),0);
 });
