@@ -64,6 +64,12 @@ header{display:flex;justify-content:space-between;gap:20px;align-items:center;fl
 <button id="gh-prepare" disabled>Prepare one GitHub branch</button>
 <label for="gh-branch">Exact branch to create (read-only)</label><input id="gh-branch" readonly>
 <label for="gh-grant">Exact branch owner-signing request (read-only)</label><textarea id="gh-grant" readonly></textarea>
+<h3>Mobile owner authorization</h3>
+<p class="muted">Use an existing enrolled passkey available on this device. Review the exact branch and source above, prepare the challenge, then approve with Face ID or your passkey. The mobile route must be enabled by the owner after release verification.</p>
+<label for="gh-mobile-credential">Enrolled owner passkey</label><select id="gh-mobile-credential"></select>
+<button id="gh-mobile-prepare" disabled>Prepare mobile passkey approval</button>
+<button id="gh-mobile-submit" disabled>Authorize with passkey</button>
+<h3>Existing local signing method</h3>
 <button id="gh-copy" disabled>Copy branch signing request</button>
 <label for="gh-envelope">Owner-signed branch grant envelope</label><textarea id="gh-envelope" placeholder='{"payload":"...","signature":"..."}' spellcheck="false" autocomplete="off"></textarea>
 <button id="gh-paste" disabled>Paste and verify branch grant</button>
