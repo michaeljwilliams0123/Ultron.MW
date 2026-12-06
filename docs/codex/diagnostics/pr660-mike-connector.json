@@ -1,0 +1,15 @@
+{
+  "schema": "ultron.codex.connector-write-canary.v1",
+  "relatedPullRequest": 660,
+  "repository": "michaeljwilliams0123/Ultron.MW",
+  "sourceSha": "f334b7e3d3068b1e103f31606541d46c34a5ed66",
+  "executionLane": "interactive-github-connector-diagnostic",
+  "testData": "public-synthetic-marker-only",
+  "personalChatContentIncluded": false,
+  "independentCodexInvocationVerified": false,
+  "creditUsageVerified": false,
+  "productionAccepted": false,
+  "intendedRouteLabel": "mike-codex",
+  "observedGithubActor": "michaeljwilliams0123",
+  "result": "GitHub create-only diagnostic write; requires independent exact-commit readback."
+}
