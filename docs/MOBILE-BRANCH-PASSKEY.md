@@ -1,13 +1,16 @@
 # Mobile owner authorization for the GitHub branch canary
 
-Goal: from iPhone Safari, review one exact $0 GitHub branch plan, approve with an existing enrolled passkey, and receive verified execution evidence. No desktop signing key transfer or manual JSON.
+Goal: from iPhone Safari, review one exact $0 GitHub branch plan, approve with an existing enrolled passkey, and receive independently verified execution evidence. No desktop signing key transfer or manual JSON.
 
-This first slice adds a source-only WebAuthn challenge/reservation primitive and PostgreSQL regression tests using real ES256 signatures. It is not exposed by any endpoint, does not replace signed grants, does not execute GitHub writes, and is not deployed. Do not apply the migration in isolation to claim availability.
+## Candidate implementation (not deployed)
 
-## Remaining implementation gates
+PR #708 adds the operation-specific WebAuthn challenge and atomic branch reservation, narrow schema migration 0059, exact-credential guarded execution through the existing master pipeline, an owner-only same-origin POST route, and mobile controls in the existing owner console. The original signed-envelope path stays available. The new endpoint checks exact current-main CI on both prepare and submit and is disabled unless ULTRON_GITHUB_BRANCH_PASSKEY_ENABLED is explicitly set to the string true. No configuration or production profile is changed by this PR.
 
-1. Extend the dedicated branch executor to accept only a module-authenticated passkey reservation, never a caller-supplied grant object. Recheck the exact credential (not merely any enrolled credential), expiry, source SHA, operation digest, current profile and stop version, and $0 budget before every mutation. Preserve the existing signed-envelope path and immutable execution ledger.
-2. Add owner-only same-origin prepare/submit routes; canonicalize the plan server-side, verify current main and CI, bind one challenge to one credential, consume it atomically, and reuse the existing provider lineage, reconciliation, and audit pipeline. Never retry an uncertain write.
-3. Add mobile Safari UI using navigator.credentials.get with userVerification required, displaying exact branch and source before approval. No private JWK or signed JSON in clipboard or storage. If no enrolled credential is available, stop; first enrollment or recovery retains the existing trusted-device authorization.
-4. Prove cancellation, expired challenge, replay/concurrency, cross-operation substitution, revoked exact credential, changed source/profile/stop, lost acknowledgments, no provider writes before authorization, and preserved legacy signed grants. Run hosted CI and independent review before merge. Apply migration and deployment through the normal protected process, verify source/deployment parity, then run one owner-approved canary on the iPhone and independently match GitHub ref, commit ancestry, PostgreSQL receipt and audit digest.
-5. No automatic deployment, merge, paid fallback, broad authority, or Destiny Work account binding change. The initial passkey bootstrap is not removed.
+## Release and phone procedure
+
+1. Finish exact-head regression, security and independent review; protect the legacy signing path. Validate cancellation, expired challenge, concurrent replay, cross-operation substitution, exact credential revocation, changed source/profile/stop, lost acknowledgment and no provider writes before authorization. Browser/device acceptance is separate from simulated tests.
+2. After protected merge, deploy reviewed source and migration together using the existing Hatchable release procedure; verify source/deployment parity. Only then explicitly enable the mobile route with owner approval. Keep the feature disabled if any gate fails.
+3. On Safari open https://ultron-mw-cloud.hatchable.site/passkey-owner.html#github-branch-canary. Sign in as owner; check release readiness, prepare one branch, choose an enrolled passkey available to the iPhone, prepare mobile passkey approval, then tap Authorize with passkey. Verify exact branch and source SHA before approving.
+4. If authorization is canceled before submit, no write occurs; a new challenge may be prepared. After a possible submission, reconcile the same operation, never repeat a write. If no reservation can be established, inspect the ledger before preparing another request. Correlate GitHub ref, commit parent/tree and operation digest with PostgreSQL receipt and independent audit.
+5. If no enrolled credential is available on the phone, initial enrollment or recovery still requires the existing trusted-device bootstrap. Face ID availability alone does not confer authority.
+6. No automatic merge, deployment, paid fallback, broad authority, or Destiny Work account binding change. A successful branch canary is not blanket production acceptance.
