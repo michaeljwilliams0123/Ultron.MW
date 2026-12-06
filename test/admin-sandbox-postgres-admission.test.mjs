@@ -1,0 +1,163 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {validateAdminSandboxPlan} from '../src/admin-executor.mjs';
+import {createPostgresAdminSandboxAdmission,ADMIN_SANDBOX_POLICY_SHA} from '../src/admin-sandbox-postgres-admission.mjs';
+
+const repo='michaeljwilliams0123/Ultron.MW-Admin-Sandbox';
+const now='2026-12-05T12:00:00Z',expiry='2026-12-05T12:04:00Z';
+const plan=(id='forward',value=true,expiresAt=expiry)=>({schema:'ultron.admin.plan.v1',owner:'michaeljwilliams0123',
+ repository:repo,operation:'repository.settings.update',params:{setting:'delete_branch_on_merge',value},
+ expected:{value:!value},idempotencyKey:'admin:sandbox-'+id,expiresAt,maxCostCents:0});
+const digest=(p,t=now)=>validateAdminSandboxPlan(p,t).planDigest;
+const intent=(p,grantId='grant-test-0001',t=now)=>({schema:'ultron.admin.attempt.v1',repository:repo,
+ operation:p.operation,idempotencyKey:p.idempotencyKey,planDigest:digest(p,t),grantId,
+ installationId:123,precondition:p.expected,state:'reserved',observedAt:t});
+const read=name=>readFile(new URL('../cloud/hatchable/migrations/'+name,import.meta.url),'utf8');
+function adapter(responses){
+ const calls=[];
+ const services=createPostgresAdminSandboxAdmission({clock:()=>now,db:{query:async(sql,args)=>{
+  calls.push({sql,args});
+  const result=responses.shift();
+  if(result instanceof Error)throw result;
+  return {rows:result};
+ }}});
+ return {calls,services};
+}
+test('admission binds exact plan digest and policy to verified unconsumed grant',async()=>{
+ const p=plan(),h=adapter([[{grantId:'grant-test-0001',expiresAt:expiry}]]);
+ const grant=await h.services.authority.verify(p,digest(p));
+ assert.equal(grant.planDigest,digest(p));
+ assert.equal(grant.source,'owner-step-up-authorization');
+ assert.deepEqual(h.calls[0].args,[p.idempotencyKey,'ultron:github:'+repo+':sha256:'+digest(p),ADMIN_SANDBOX_POLICY_SHA]);
+ assert.match(h.calls[0].sql,/ch\.verified_at IS NOT NULL/);
+ assert.match(h.calls[0].sql,/ch\.consumed_at IS NULL/);
+ assert.match(h.calls[0].sql,/ch\.profile_version=a\.version AND ch\.stop_version=c\.version AND NOT c\.paused/);
+ assert.match(h.calls[0].sql,/cap\.allow_admin_executor/);
+ await assert.rejects(h.services.authority.verify(p,'0'.repeat(64)),/digest mismatch/);
+ assert.equal(h.calls.length,1);
+});
+test('missing, ambiguous or expired grant never authorizes execution',async()=>{
+ const p=plan();
+ for(const rows of [[],[{grantId:'grant-test-0001',expiresAt:expiry},{grantId:'grant-test-0002',expiresAt:expiry}],
+  [{grantId:'grant-test-0001',expiresAt:now}]]){
+  await assert.rejects(adapter([rows]).services.authority.verify(p,digest(p)),/unavailable|ambiguous|expired/);
+ }
+});
+test('reservation is exact and lost acknowledgment is not retryable',async()=>{
+ const record=intent(plan()),h=adapter([[{key:record.idempotencyKey}],[{key:null}],new Error('connection lost')]);
+ assert.deepEqual(await h.services.ledger.reserve(record),{created:true});
+ assert.deepEqual(h.calls[0].args,[record.idempotencyKey,record.planDigest,record.grantId,123,false]);
+ assert.match(h.calls[0].sql,/brain_reserve_admin_sandbox/);
+ assert.deepEqual(await h.services.ledger.reserve(record),{created:false});
+ await assert.rejects(h.services.ledger.reserve(record),/database outcome unavailable/);
+ await assert.rejects(h.services.ledger.reserve({...record,repository:'michaeljwilliams0123/Ultron.MW'}),/invalid/);
+ assert.equal(h.calls.length,3);
+});
+test('dispatch fence requires the exact consumed grant and reserved record',async()=>{
+ const record=intent(plan()),h=adapter([[{key:record.idempotencyKey}],[]]);
+ await h.services.ledger.assertDispatch(record);
+ assert.match(h.calls[0].sql,/ch\.consumed_at IS NOT NULL AND t\.state='reserved'/);
+ assert.deepEqual(h.calls[0].args,[record.idempotencyKey,'ultron:github:'+repo+':sha256:'+record.planDigest,
+ ADMIN_SANDBOX_POLICY_SHA,record.planDigest,record.grantId,123,false]);
+ await assert.rejects(h.services.ledger.assertDispatch(record),/authority lost/);
+});
+test('terminal receipt CAS does not invent completion when row absent',async()=>{
+ const record=intent(plan()),h=adapter([[{key:record.idempotencyKey}],[]]);
+ await h.services.ledger.mark({...record,state:'verified',dispatchStatus:200});
+ assert.match(h.calls[0].sql,/AND state='reserved'/);
+ assert.deepEqual(h.calls[0].args,[record.idempotencyKey,record.planDigest,record.grantId,123,false,'verified',200]);
+ await assert.rejects(h.services.ledger.mark({...record,state:'verified',dispatchStatus:200}),/receipt unavailable/);
+ await assert.rejects(h.services.ledger.mark({...record,state:'verified'}),/receipt invalid/);
+ assert.equal(h.calls.length,2);
+});
+test('stop-state read fails closed on missing or invalid result',async()=>{
+ const h=adapter([[{paused:false}],[{paused:true}],[],[{paused:'false'}]]);
+ assert.deepEqual(await h.services.control.read(),{paused:false,revoked:false});
+ assert.deepEqual(await h.services.control.read(),{paused:true,revoked:false});
+ await assert.rejects(h.services.control.read(),/unavailable/);
+ await assert.rejects(h.services.control.read(),/unavailable/);
+});
+test('migration is narrowly scoped and leaves enrollment and verification outside its authority',async()=>{
+ const migration=await read('0060_admin_sandbox_admission.sql');
+ assert.ok(migration.includes(ADMIN_SANDBOX_POLICY_SHA));
+ assert.match(migration,/operation='repository.settings.update'\s+AND resource ~ '\^ultron:github:michaeljwilliams0123\/Ultron\[\.\]MW-Admin-Sandbox/);
+ assert.match(migration,/UPDATE brain_admin_passkey_stepup_challenges SET consumed_at=clock_timestamp\(\)/);
+ assert.match(migration,/FOR UPDATE OF ch FOR SHARE OF g,k,cap,a,c/);
+ assert.doesNotMatch(migration,/SET verified_at\s*=|INSERT INTO brain_owner_passkeys|SECURITY DEFINER\s+AS|UPDATE brain_owner_autonomy_profile/i);
+});
+test('PostgreSQL admission and receipt lifecycle (synthetic preverified grants, no live provider)',async()=>{
+ const {PGlite}=await import('@electric-sql/pglite');
+ const db=new PGlite();
+ const key='adminsandboxcredential001';
+ const hash='a'.repeat(64);
+ const clock=()=>new Date().toISOString();
+ try{
+  for(const name of ['0008_admin_grants.sql','0010_runtime_stop.sql','0016_owner_autonomy_profile.sql',
+   '0033_owner_passkey_authority.sql','0034_owner_passkey_enrollment.sql','0046_admin_passkey_stepup.sql',
+   '0060_admin_sandbox_admission.sql','0060_admin_sandbox_admission.sql'])await db.exec(await read(name));
+  await db.query("UPDATE brain_owner_autonomy_profile SET preset='release' WHERE id=1");
+  const version=(await db.query('SELECT version FROM brain_owner_autonomy_profile WHERE id=1')).rows[0].version;
+  const grant=async(id,objective,operation,resource,policy)=>db.query(
+   "INSERT INTO brain_authority_grants(grant_id,objective_id,actor,operation,resource,policy_sha,expires_at) VALUES($1,$2,'mcp:ultron',$3,$4,$5,now()+interval '4 minutes')",
+   [id,objective,operation,resource,policy]);
+  await grant('enroll-sandbox-test','test-enroll','owner.passkey.enroll','owner-passkey:'+key,hash);
+  await db.query('INSERT INTO brain_owner_passkeys(credential_id,public_key_spki,label,enrollment_key,enrollment_fingerprint,enrolled_grant_id) VALUES($1,$2,$3,$4,$5,$6)',
+   [key,'A'.repeat(100),'test-only','sandbox-test-enroll',hash,'enroll-sandbox-test']);
+  await grant('enable-sandbox-test','test-enable','owner.admin.passkey.enable',
+   'owner-passkey:'+key+':admin=true:vault=false:events=false',hash);
+  await db.query("INSERT INTO brain_admin_passkey_capabilities(credential_id,allow_admin_executor,approval_grant_id,approved_until) VALUES($1,TRUE,'enable-sandbox-test',now()+interval '3 minutes')",[key]);
+  const prepare=async(id,value,verified=true,operation='repository.settings.update',target=repo,policy=ADMIN_SANDBOX_POLICY_SHA)=>{
+   const p=plan(id,value,new Date(Date.now()+120000).toISOString()),d=digest(p,clock());
+   const gid='admin-test-'+id,resource='ultron:github:'+target+':sha256:'+d;
+   await grant(gid,p.idempotencyKey,operation,resource,policy);
+   const stop=(await db.query('SELECT version FROM brain_runtime_control WHERE id=1')).rows[0].version;
+   const cid='admin-stepup-test-'+id;
+   const challenge=Buffer.from(id.padEnd(32,'x')).toString('base64url');
+   await db.query("INSERT INTO brain_admin_passkey_stepup_challenges(challenge_id,challenge,credential_id,owner_grant_id,actor,operation,resource,policy_sha,profile_version,stop_version,expires_at) VALUES($1,$2,$3,$4,'mcp:ultron',$5,$6,$7,$8,$9,now()+interval '2 minutes')",
+    [cid,challenge,key,gid,operation,resource,policy,version,stop]);
+   // Test fixture only: simulate a trusted assertion verifier's persisted result.
+   if(verified)await db.query('UPDATE brain_admin_passkey_stepup_challenges SET verified_at=now() WHERE challenge_id=$1',[cid]);
+   return {p,r:intent(p,gid,clock()),cid};
+  };
+  const svc=createPostgresAdminSandboxAdmission({db,clock});
+  const f=await prepare('forward',true);
+  const auth=await svc.authority.verify(f.p,f.r.planDigest);
+  assert.equal(auth.grantId,f.r.grantId);
+  assert.deepEqual(await svc.ledger.reserve(f.r),{created:true});
+  assert.deepEqual(await svc.ledger.reserve(f.r),{created:false});
+  const overlap=await prepare('overlap',true);
+  assert.deepEqual(await svc.ledger.reserve(overlap.r),{created:false});
+  assert.equal((await db.query('SELECT consumed_at FROM brain_admin_passkey_stepup_challenges WHERE challenge_id=$1',[overlap.cid])).rows[0].consumed_at,null);
+  await assert.rejects(svc.ledger.assertDispatch(overlap.r),/authority lost/);
+  await svc.ledger.assertDispatch(f.r);
+  await svc.ledger.mark({...f.r,state:'verified',dispatchStatus:200});
+  await assert.rejects(svc.ledger.mark({...f.r,state:'verified',dispatchStatus:200}),/receipt unavailable/);
+  await assert.rejects(db.query('DELETE FROM brain_admin_sandbox_attempts WHERE idempotency_key=$1',[f.r.idempotencyKey]),/immutable/);
+  const inverse=await prepare('inverse',false);
+  assert.deepEqual(await svc.ledger.reserve(inverse.r),{created:true});
+  await svc.ledger.assertDispatch(inverse.r);
+  await svc.ledger.mark({...inverse.r,state:'verified',dispatchStatus:200});
+  const unverified=await prepare('unverified',true,false);
+  await assert.rejects(svc.authority.verify(unverified.p,unverified.r.planDigest),/unavailable/);
+  assert.deepEqual(await svc.ledger.reserve(unverified.r),{created:false});
+  // Original primary scope remains valid, but cannot be used in this adapter.
+  const primary=await prepare('primary',true,true,'actions.disable','michaeljwilliams0123/Ultron.MW',hash);
+  assert.deepEqual(await svc.ledger.reserve(primary.r),{created:false});
+  await assert.rejects(prepare('bad-op',true,true,'actions.disable'),/check constraint/);
+  await assert.rejects(prepare('bad-policy',true,true,'repository.settings.update',repo,hash),/check constraint/);
+  const hold=await prepare('hold',true);
+  assert.deepEqual(await svc.ledger.reserve(hold.r),{created:true});
+  await db.query('UPDATE brain_runtime_control SET paused=TRUE,version=version+1 WHERE id=1');
+  await assert.rejects(svc.ledger.assertDispatch(hold.r),/authority lost/);
+  await svc.ledger.mark({...hold.r,state:'reconcile-required'});
+  await db.query('UPDATE brain_runtime_control SET paused=FALSE,version=version+1 WHERE id=1');
+  const afterResume=await prepare('resumed-blocked',true);
+  assert.ok(await svc.authority.verify(afterResume.p,afterResume.r.planDigest));
+  assert.deepEqual(await svc.ledger.reserve(afterResume.r),{created:false});
+  assert.equal((await db.query('SELECT consumed_at FROM brain_admin_passkey_stepup_challenges WHERE challenge_id=$1',[afterResume.cid])).rows[0].consumed_at,null);
+  const records=(await db.query('SELECT state,expected_value FROM brain_admin_sandbox_attempts ORDER BY idempotency_key')).rows;
+  assert.equal(records.filter(r=>r.state==='verified').length,2);
+  assert.equal(records.filter(r=>r.state==='reconcile-required').length,1);
+ }finally{await db.close();}
+});
