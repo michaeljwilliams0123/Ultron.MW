@@ -5,6 +5,7 @@ import { handleGithubWebhook } from "./webhooks";
 import { handleQueue } from "./queue";
 import { proxyToOrigin } from "./proxy";
 import { unsupportedDiscoveryResponse } from "./discovery-policy";
+import { unknownRouteResponse } from "./routing-policy";
 import {
   applyOwnHeaders,
   applyProxyHeaders,
@@ -25,6 +26,8 @@ export default {
     const path = url.pathname;
     const discovery = unsupportedDiscoveryResponse(path, request.method);
     if (discovery) return applyOwnHeaders(discovery);
+    const unknown = unknownRouteResponse(path, request.method);
+    if (unknown) return applyOwnHeaders(unknown);
     if (path === "/__ultron/health") {
       return applyOwnHeaders(
         json({
