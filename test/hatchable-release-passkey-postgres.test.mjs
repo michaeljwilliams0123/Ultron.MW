@@ -57,3 +57,16 @@ test('database claim rejects changed profile, stopped runtime, revoked credentia
  assert.equal((await submitReleasePasskey(args)).ok,false);
  assert.equal(await count(s.db),0);
 });
+
+test('0059 preserves existing cloud.deploy challenges and their exact resource binding',async t=>{
+ const s=await setup(t),ch=await prepareReleasePasskey({...s,request,credentialId});
+ assert.equal(ch.ok,true);
+ const before=(await s.db.query('SELECT * FROM brain_owner_passkey_challenges WHERE grant_id=$1',[ch.grantId])).rows[0];
+ assert.equal(before.operation,'cloud.deploy');
+ await s.db.exec(await readFile(file('0059_github_branch_passkey_authority.sql'),'utf8'));
+ const after=(await s.db.query('SELECT * FROM brain_owner_passkey_challenges WHERE grant_id=$1',[ch.grantId])).rows[0];
+ assert.deepEqual(after,before);
+ await assert.rejects(s.db.query("UPDATE brain_owner_passkey_challenges SET resource='sha256:'||repeat('a',64) WHERE grant_id=$1",[ch.grantId]),/check constraint/);
+ assert.equal((await submitReleasePasskey({...s,request,proof:assertion(ch)})).ok,true);
+ assert.equal(await count(s.db),1);
+});
