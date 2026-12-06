@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const cli = new URL('../scripts/relay-run-timing.mjs', import.meta.url);
 const slot = '2026-12-04T12:12:00Z';
@@ -11,7 +12,7 @@ const fixture = (started, resultPatch = {}) => ({
   last_run: { id: 'test-run', scheduled_for: slot, started_at: started, completed_at: '2026-12-04T12:22:00Z', recorded_status: 'completed' },
   latest_result: { run_id: 'test-run', scheduled_for: slot, created_at: '2026-12-04T12:21:00Z', completed_at: '2026-12-04T12:22:00Z', content_text: 'DIAGNOSTIC_PASS. Do not copy private text.', ...resultPatch },
 });
-const cliOutput = input => execFileSync(process.execPath, [decodeURIComponent(cli.pathname)], { input: JSON.stringify(input), encoding: 'utf8' });
+const cliOutput = input => execFileSync(process.execPath, [fileURLToPath(cli)], { input: JSON.stringify(input), encoding: 'utf8' });
 
 test('writes and rereads a sandbox receipt without mistaking early output for an on-time run', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'relay-timing-'));
