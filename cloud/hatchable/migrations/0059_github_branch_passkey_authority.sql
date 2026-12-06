@@ -1,5 +1,5 @@
--- Preserve every existing owner WebAuthn operation and exact resource binding.
--- Add only the narrow GitHub branch canary authority; no endpoint is enabled.
+-- Narrow schema prerequisite for the existing owner WebAuthn ledger.
+-- Does not enable any operation or expose an endpoint.
 ALTER TABLE brain_owner_passkey_challenges
  DROP CONSTRAINT IF EXISTS brain_owner_passkey_challenges_operation_check;
 ALTER TABLE brain_owner_passkey_challenges
