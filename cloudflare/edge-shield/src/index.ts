@@ -1,5 +1,5 @@
 import type { EdgeEvent, Env } from "./lib";
-import { json } from "./lib";
+import { json, withHeader } from "./lib";
 import { handleAdmin } from "./admin";
 import { handleGithubWebhook } from "./webhooks";
 import { handleQueue } from "./queue";
@@ -19,6 +19,8 @@ import { StreamHub } from "./durable/stream-hub";
 import { RateLimiter } from "./durable/rate-limiter";
 
 export { ReleaseProofWorkflow, StreamHub, RateLimiter };
+
+const publicMarkdownPaths = new Set(["/AGENTS.md", "/agent-guide.md", "/glossary.md", "/sitemap.md"]);
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -59,7 +61,17 @@ export default {
       }
     }
     if (path.startsWith("/__ultron/stream")) return handleStream(request, env);
-    return applyProxyHeaders(await proxyToOrigin(request, env, ctx), env);
+    const response = await proxyToOrigin(request, env, ctx);
+    const originType = response.headers.get("Content-Type")?.trim().toLowerCase();
+    const isPublicMarkdown =
+      (request.method === "GET" || request.method === "HEAD") &&
+      publicMarkdownPaths.has(path) &&
+      response.status === 200 &&
+      originType === "application/octet-stream";
+    return applyProxyHeaders(
+      isPublicMarkdown ? withHeader(response, "Content-Type", "text/markdown; charset=utf-8") : response,
+      env,
+    );
   },
   async queue(batch: MessageBatch<EdgeEvent>, env: Env): Promise<void> {
     await handleQueue(batch, env);
