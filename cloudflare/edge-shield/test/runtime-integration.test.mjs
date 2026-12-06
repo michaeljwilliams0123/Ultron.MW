@@ -140,3 +140,55 @@ test('meter read fails closed when credential or governor is missing',async()=>{
     }finally{await server.close();}
   }
 });
+
+test('native Worker corrects only allowlisted Markdown responses from its origin', async () => {
+  const approved = ['/AGENTS.md', '/agent-guide.md', '/glossary.md', '/sitemap.md'];
+  const origin = createServer((req, res) => {
+    const scenario = new URL(req.url, 'http://fixture.invalid').searchParams.get('response');
+    const status = scenario === 'denied' ? 403 : scenario === 'missing' ? 404 : 200;
+    const type = scenario === 'fallback' ? 'text/html' : 'application/octet-stream';
+    res.writeHead(status, {
+      'Content-Type': type,
+      'Cache-Control': 'no-store',
+      'ETag': '"fixture-markdown"',
+    });
+    res.end('# Fixture bytes\n');
+  });
+  origin.listen(0, '127.0.0.1');
+  await once(origin, 'listening');
+  const server = createTestHarness();
+  try {
+    await server.update({ workers: [{
+      configPath: config('wrangler.runtime-test.json'),
+      vars: { HATCHABLE_CORE_ORIGIN: 'http://127.0.0.1:' + origin.address().port },
+      secrets: { ORIGIN_LOCK_SECRET: 'runtime-test-fixture-only' },
+    }] });
+    await server.listen();
+    for (const path of approved) {
+      for (const method of ['GET', 'HEAD']) {
+        const response = await server.fetch(path, { method });
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get('content-type'), 'text/markdown; charset=utf-8', path);
+        assert.equal(response.headers.get('etag'), '"fixture-markdown"');
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+        assert.equal(await response.text(), method === 'HEAD' ? '' : '# Fixture bytes\n');
+      }
+    }
+    for (const [path, method, status, type] of [
+      ['/other.md', 'GET', 200, 'application/octet-stream'],
+      ['/agent-guide.md/', 'GET', 200, 'application/octet-stream'],
+      ['/agent-guide.md', 'POST', 200, 'application/octet-stream'],
+      ['/agent-guide.md?response=denied', 'GET', 403, 'application/octet-stream'],
+      ['/agent-guide.md?response=missing', 'GET', 404, 'application/octet-stream'],
+      ['/agent-guide.md?response=fallback', 'GET', 200, 'text/html'],
+    ]) {
+      const response = await server.fetch(path, { method, redirect: 'manual' });
+      assert.equal(response.status, status, path);
+      assert.equal(response.headers.get('content-type'), type, path);
+    }
+  } finally {
+    try { await server.close(); } finally {
+      await new Promise((resolve, reject) => origin.close(err => err ? reject(err) : resolve()));
+    }
+  }
+});
