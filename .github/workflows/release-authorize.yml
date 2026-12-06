@@ -58,7 +58,25 @@ jobs:
             headers:{Authorization:'Bearer '+value,'Content-Type':'application/json'},
             body:JSON.stringify({mode:process.env.POLICY_MODE})
           });
-          const body=await result.json();
-          console.log(JSON.stringify({status:result.status,decision:body.decision,reason:body.reason,mode:body.mode,receiptId:body.receiptId}));
-          if(result.status>=500||result.status===401||!['authorized','denied','human-required'].includes(body.decision))process.exitCode=1;
+          let body;
+          try {
+            body=await result.json();
+          } catch {
+            console.log(JSON.stringify({status:result.status,outcome:'unverified',reason:'invalid-response-json'}));
+            process.exitCode=1;
+          }
+          if(body!==undefined) {
+            const eligible=result.status===200 && body?.ok===true && body.decision==='authorized';
+            const receipt=eligible && body.mode==='authorize' && process.env.POLICY_MODE!=='decision-only' &&
+              Number.isSafeInteger(body.receiptId) && body.receiptId>0;
+            const diagnostic=eligible && body.mode==='decision-only' && process.env.POLICY_MODE!=='authorize' &&
+              body.receiptId==null;
+            const outcome=receipt?'receipt-authorized':diagnostic?'eligible-no-receipt':
+              result.status>=500?'unverified':
+              body?.decision==='human-required'?'human-required':
+              body?.decision==='denied'?'denied':'unverified';
+            console.log(JSON.stringify({status:result.status,outcome,decision:body?.decision,
+              reason:body?.reason,mode:body?.mode,receiptId:receipt?body.receiptId:undefined}));
+            if(!receipt&&!(diagnostic&&process.env.POLICY_MODE==='decision-only'))process.exitCode=1;
+          }
           NODE
