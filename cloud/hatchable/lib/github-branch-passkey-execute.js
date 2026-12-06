@@ -41,10 +41,10 @@ const LIVE_SQL=`SELECT c.expires_at
  AND jsonb_exists(a.allowed_operations,'repair.branch.create')`;
 
 export async function runBranchPasskeyCanary({db,prepared:raw,proof,appCredentials,
- fetchImpl=globalThis.fetch,clock=Date.now}={}){
+ fetchImpl=globalThis.fetch,clock=Date.now,isEnabled=async()=>false}={}){
  let prepared,identity;
  try{
-  if(typeof db?.query!=='function'||typeof fetchImpl!=='function'||typeof clock!=='function')DENIED();
+  if(typeof db?.query!=='function'||typeof fetchImpl!=='function'||typeof clock!=='function'||typeof isEnabled!=='function')DENIED();
   prepared=validatePreparedBranchCanary(raw);
   identity=createBranchIdentity({appCredentials,fetchImpl,clock});
  }catch{return {ok:false,http:400,status:'held',error:'passkey-canary-request-invalid'};}
@@ -53,6 +53,7 @@ export async function runBranchPasskeyCanary({db,prepared:raw,proof,appCredentia
  // Snapshot request fields before crossing any await. The proof is never
  // returned, logged, or passed to the provider.
  const p=proof&&typeof proof==='object'?Object.freeze({...proof}):null;
+ try{if(await isEnabled()!==true)DENIED();}catch{return {ok:false,http:503,status:'held',error:'mobile-passkey-disabled',idempotencyKey};}
  const reservation=await verifyAndReserveBranchPasskey({db,prepared,proof:p});
  if(!reservation.ok)return {ok:false,http:403,status:'held',error:reservation.reason,idempotencyKey};
  const grantId=reservation.grantId,credentialId=p.credentialId;
@@ -73,6 +74,7 @@ export async function runBranchPasskeyCanary({db,prepared:raw,proof,appCredentia
   let rows;
   try{rows=(await db.query(LIVE_SQL,[idempotencyKey,grantId,prepared.branch,
    prepared.planSha256,request.resource,POLICY,credentialId]))?.rows;}catch{DENIED();}
+  try{if(await isEnabled()!==true)DENIED();}catch{DENIED();}
   const expires=rows?.length===1?Date.parse(rows[0].expires_at):NaN;
   if(!Number.isFinite(expires)||!Number.isFinite(clock())||expires<=clock())DENIED();
   return Object.freeze({verified:true,operationDigest:prepared.planSha256,
@@ -96,6 +98,7 @@ export async function runBranchPasskeyCanary({db,prepared:raw,proof,appCredentia
    createVerifiedGitHubClient:async()=>identity,
    enforceSignedApprovalAndTagPersona:async(input,client)=>{
     if(input.nonce!==grantId||JSON.stringify(input.payload)!==JSON.stringify(plan))DENIED();
+    if(await isEnabled()!==true)DENIED();
     token=await client.getTokenForScope('repair.branch.create');
     return Object.freeze({authorized:true,token,executionPayload:plan,persona:PERSONA});
    },
