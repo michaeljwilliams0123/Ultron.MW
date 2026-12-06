@@ -6,7 +6,7 @@ GitHub accounts or claims that two separate OpenAI accounts were authenticated.
 | Author | Callable name | Current binding |
 |---|---|---|
 | Mike's Codex | `mike-codex` (alias `mike`) | Not enrolled; no fallback |
-| Ultron's Codex (formerly Destiny's Codex) | `destiny-codex` (aliases `michaeljwilliams0123ultron`, `ultron-codex`, `ultron`, `destiny`) | Existing Work GitHub event binding verified and enabled on 2026-11-10; bounded execution receipt verified on PR #381; scheduler health and automatic delivery remain separate |
+| Ultron's Codex (formerly Destiny's Codex) | `destiny-codex` (aliases `michaeljwilliams0123ultron`, `ultron-codex`, `ultron`, `destiny`) | Historically enrolled Work GitHub event binding (2026-11-10 observation; PR #381 historical receipt); current account ownership, enabled state, installed fingerprint and comment filter remain unverified as of 2026-12-06 |
 
 ## GitHub identity separation
 
@@ -25,7 +25,7 @@ In the Ultron console task field, these calls select the same executor:
 /codex michaeljwilliams0123ultron Inspect README.md and report the project name.
 ```
 
-Each console call opens the existing GitHub confirmation Issue before the task PR; all owner, scope, binding, source and replay checks remain required. Tags inside ordinary prose do not dispatch. On an existing validated named task PR, Mike can post exactly `@michaeljwilliams0123ultron`, `@ultron-codex`, or `@destiny-codex` to call its already-bound task. `/codex run destiny-codex` and `/codex run michaeljwilliams0123ultron` remain explicit forms. Extra task text in a PR trigger is rejected; a changed objective needs a fresh owner-confirmed task. An arbitrary Issue/PR without the matching owner Issue and call envelope cannot execute. Repository admission recognizes these tags, but the external Work comment subscription must also deliver them; its filter configuration is not exposed to this setup session, so new @mention delivery remains unverified. A claim/receipt proves execution; a tag, notification or successful transport audit does not.
+Each console call opens the existing GitHub confirmation Issue before the task PR; all owner, scope, binding, source and replay checks remain required. Tags inside ordinary prose do not dispatch. On an existing validated named task PR, the repository's explicit comment command parser accepts an exact `/codex run <registered-author-id-or-alias>` command, including `/codex run destiny-codex` and `/codex run michaeljwilliams0123ultron`. Bare @mentions are notifications, not accepted by `isCodexRunCommand`. Extra task text is rejected; a changed objective needs a fresh owner-confirmed task. An arbitrary Issue/PR without the matching owner Issue and call envelope cannot execute. Repository admission does not establish that the external Work subscription delivers the event. A claim/receipt is execution evidence only when validated; a tag, notification or successful transport audit is not.
 
 In this Codex chat, a tag plus a task is a direct request to the current assistant using the dedicated GitHub connection. It does not start a timer or make this chat an unattended listener.
 
@@ -131,6 +131,14 @@ CI, merge and deployment are different evidence. Hash private identifiers,
 reject source/identity drift, persist claims before effects, and never replay
 an uncertain attempt or silently select a different account. Ultron remains
 independent: no Mahoraga runtime, credentials or private task data were copied.
+
+## Current account binding preflight (2026-12-06)
+
+Historical enrollment and receipt metadata are not current account authentication. Before issuing a replacement acceptance request for #658/#660, the intended account owner must inspect the existing Work event task in Scheduled (web sidebar, or Settings > Notifications > Manage tasks). Confirm four independent values privately: ownership, enabled state, SHA-256 match of the installed task ID to the registry, and acceptance of owner PR comments for the canonical repository. Record each as yes/no/unknown. An unavailable setting remains unknown, not yes. Do not disclose the raw task ID or credentials.
+
+Only four affirmative checks permit a fresh owner-confirmed request for this acceptance exercise. If any answer is no, repair the existing task configuration or reconcile the binding through a reviewed registry change; if unknown, stop and obtain account-side evidence. Do not create duplicate listeners, enable polling, replay #660, or use another account as a fallback. Check pending approval separately from trigger delivery. Mike's separate enrollment and shared Space documentation are optional and not prerequisites for this lane.
+
+For acceptance, observe one fresh event, the actual account-visible run, and validated create-only claim and completion commits, then correlate them to the same task and source SHA. GitHub write access and hosted CI are separate checks. Official guidance: https://help.openai.com/en/articles/10291617-scheduled-tasks-in-chatgpt. Audit handoff: #660 (comment 7460808768); status: #660 (comment 7461007097).
 
 ## Live acceptance
 
