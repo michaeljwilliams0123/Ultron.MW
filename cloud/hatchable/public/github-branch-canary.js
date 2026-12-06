@@ -11,7 +11,7 @@ const GRANT_ID=/^[A-Za-z0-9_.:-]{8,128}$/;
 const OWNER='michaeljwilliams0123';
 let ready=false,reason='not-checked',sourceSha=null,prepared=null,grantRequest=null;
 let signedEnvelope=null,grantId=null,submitted=false,completed=false,submitting=false;
-let mobileChallenge=null,mobilePlan=null;
+let mobileChallenge=null,mobilePlan=null,preparing=false;
 const mobile=id=>el(id);
 const mobileDisable=(id,value)=>{const n=mobile(id);if(n)n.disabled=value;};
 function invalidateMobile(){mobileChallenge=null;mobilePlan=null;mobileDisable('gh-mobile-submit',true);}
@@ -101,11 +101,11 @@ async function check(){
  await loadReceipt().catch(()=>receiptStatus('Persisted GitHub branch receipt unavailable.'));
  const p=auto.profile;
  sourceSha=connect?.github?.mainSha??null;
- el('gh-source').value=SHA.test(sourceSha||'')?sourceSha:'';
+ el('gh-source').value=prepared?.sourceSha||(SHA.test(sourceSha||'')?sourceSha:'');
  reason=!p||p.paused||p.maxPaidCents!==0?
   'Cloud runtime is paused or paid cap differs from $0':
   !Array.isArray(keys.credentials)||keys.credentials.length===0?
-  'Owner passkey not enrolled; finish Windows Hello registration first':
+  'Owner passkey not enrolled; complete trusted-device enrollment first':
   !Array.isArray(p.allowedOperations)||!p.allowedOperations.includes('repair.branch.create')?
   'repair.branch.create is not enabled in the owner autonomy profile':
   !ciMatches(connect,sourceSha)?
@@ -156,8 +156,10 @@ function checkEnvelope(text){
  return {envelope,grantId:claims.grantId,seconds:once?null:Math.floor(remaining/1000)};
 }
 async function prepare(){
- if(submitting||(submitted&&!completed)){status('An existing attempt must be reconciled before preparing another grant.');return;}
+ if(preparing||submitting||(submitted&&!completed)){status('An existing attempt must be reconciled before preparing another grant.');return;}
  if(!ready){status('Not ready: '+reason+'. No GitHub write sent.');return;}
+ preparing=true;
+ try{
  resetPrepared();
  if(!await check())return;
  const data=await requireOk('/api/brain/github-branch-canary',
@@ -173,6 +175,7 @@ async function prepare(){
  mobileDisable('gh-mobile-prepare',!mobile('gh-mobile-credential')?.value||!navigator.credentials?.get);
  status('One exact GitHub branch prepared: '+prepared.branch+
   '. Prepare mobile passkey approval or use the existing local signing method.');
+ }finally{preparing=false;}
 }
 async function copy(){
  if(!prepared)throw Error('prepare-GitHub-branch-first');
@@ -182,7 +185,7 @@ async function copy(){
 }
 async function paste(){
  if(!prepared||submitted)throw Error('prepare-new-GitHub-branch-first');
- if(submitting)throw Error('authorization-in-progress');
+ if(preparing||submitting)throw Error('authorization-in-progress');
  invalidateMobile();signedEnvelope=null;grantId=null;disabled('gh-submit',true);
  let raw=el('gh-envelope').value;
  if(navigator.clipboard?.readText)raw=await navigator.clipboard.readText();
@@ -194,7 +197,7 @@ async function paste(){
   'Branch grant matched ('+valid.seconds+' seconds remain). One GitHub branch write can be authorized.');
 }
 async function submit(){
- if(submitted||submitting){
+ if(preparing||submitted||submitting){
   status('Already submitted or in progress; use Reconcile, never re-submit this grant.');
   return;
  }
@@ -231,6 +234,7 @@ async function submit(){
  }
 }
 async function reconcile(){
+ if(submitting||preparing){status('Authorization in progress; reconcile after the attempt returns.');return;}
  if(!submitted||!prepared||!grantId){status('No previously submitted branch attempt to reconcile.');return;}
  const res=await call('/api/brain/github-branch-canary',
   {mode:'reconcile',prepared,grantId});
@@ -248,7 +252,7 @@ async function reconcile(){
 function decodeWebAuthn(value){const padded=value.replace(/-/g,'+').replace(/_/g,'/');return Uint8Array.from(atob(padded+'='.repeat((4-padded.length%4)%4)),c=>c.charCodeAt(0));}
 function encodeWebAuthn(value){return btoa(String.fromCharCode(...new Uint8Array(value))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
 async function prepareMobile(){
- if(submitting||submitted||!prepared||!grantRequest)throw Error('prepare-unsubmitted-branch-first');
+ if(preparing||submitting||submitted||!prepared||!grantRequest)throw Error('prepare-unsubmitted-branch-first');
  const credentialId=mobile('gh-mobile-credential')?.value;
  if(!credentialId||!navigator.credentials?.get)throw Error('enrolled-passkey-required');
  submitting=true;invalidateMobile();mobileDisable('gh-mobile-prepare',true);
@@ -266,9 +270,9 @@ async function prepareMobile(){
  }finally{submitting=false;mobileDisable('gh-mobile-prepare',submitted);}
 }
 async function submitMobile(){
- if(submitting||submitted||!mobileChallenge||mobilePlan!==prepared)throw Error('prepare-mobile-approval-first');
+ if(preparing||submitting||submitted||!mobileChallenge||mobilePlan!==prepared)throw Error('prepare-mobile-approval-first');
  const c=mobileChallenge,plan=prepared;
- if(Date.parse(c.expiresAt)<=Date.now()||mobile('gh-mobile-credential')?.value!==c.credentialId){
+ if(Date.parse(c.expiresAt)<=Date.now()||sourceSha!==plan.sourceSha||mobile('gh-mobile-credential')?.value!==c.credentialId){
   invalidateMobile();throw Error('prepare-fresh-mobile-challenge');
  }
  submitting=true;mobileDisable('gh-mobile-submit',true);mobileDisable('gh-mobile-prepare',true);
