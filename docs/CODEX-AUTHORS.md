@@ -14,7 +14,7 @@ The canonical repository is `michaeljwilliams0123/Ultron.MW`; Mike remains its o
 
 ## On-demand calls only
 
-No periodic Work schedule or polling is used for this executor. The enabled event task is unscheduled (`X-UNSCHEDULED:1`); it admits only explicit owner-confirmed calls. Do not enable a recurring scheduler as a delivery fallback.
+The intended configuration for this executor is an unscheduled Work event task (`X-UNSCHEDULED:1`), with no periodic schedule or polling and only explicit owner-confirmed calls admitted. Its current enabled state and event configuration remain unverified until the account-side preflight below passes. Do not enable a recurring scheduler as a delivery fallback.
 
 In the Ultron console task field, these calls select the same executor:
 
