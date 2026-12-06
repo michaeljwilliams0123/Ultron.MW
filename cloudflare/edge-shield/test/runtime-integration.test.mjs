@@ -37,6 +37,15 @@ test('native Worker rejects discovery before origin but forwards supported metad
     assert.equal(positive.status,200);
     assert.deepEqual(await positive.json(),{path:'/.well-known/oauth-protected-resource/mcp'});
     assert.equal(calls,1,'positive control proves origin counter is functional');
+    for (const path of ['/', '/index.html?controls=1', '/__hatchable/events.js', '/api']) {
+      const response = await server.fetch(path);
+      assert.equal(response.status, 200, path);
+      assert.deepEqual(await response.json(), {path}, path);
+    }
+    const unknown = await server.fetch('/missing-page.html');
+    assert.equal(unknown.status, 404);
+    assert.deepEqual(await unknown.json(), {error:'not_found'});
+    assert.equal(calls,5,'unknown page must not request the origin');
   }finally{
     try{await server.close();}finally{
       await new Promise((resolve,reject)=>origin.close(err=>err?reject(err):resolve()));
@@ -175,8 +184,7 @@ test('native Worker corrects only allowlisted Markdown responses from its origin
       }
     }
     for (const [path, method, status, type] of [
-      ['/other.md', 'GET', 200, 'application/octet-stream'],
-      ['/agent-guide.md/', 'GET', 200, 'application/octet-stream'],
+      ['/other.md', 'GET', 404, 'application/json; charset=utf-8'],
       ['/agent-guide.md', 'POST', 200, 'application/octet-stream'],
       ['/agent-guide.md?response=denied', 'GET', 403, 'application/octet-stream'],
       ['/agent-guide.md?response=missing', 'GET', 404, 'application/octet-stream'],

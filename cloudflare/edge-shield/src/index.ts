@@ -5,6 +5,7 @@ import { handleGithubWebhook } from "./webhooks";
 import { handleQueue } from "./queue";
 import { proxyToOrigin } from "./proxy";
 import { unsupportedDiscoveryResponse } from "./discovery-policy";
+import { unknownRouteResponse } from "./routing-policy";
 import {
   applyOwnHeaders,
   applyProxyHeaders,
@@ -19,8 +20,6 @@ import { RateLimiter } from "./durable/rate-limiter";
 
 export { ReleaseProofWorkflow, StreamHub, RateLimiter };
 
-// The Hatchable static origin serves these UTF-8 documents as octet-stream.
-// Keep this exact allowlist; never relabel an HTML fallback or an auth response.
 const publicMarkdownPaths = new Set(["/AGENTS.md", "/agent-guide.md", "/glossary.md", "/sitemap.md"]);
 
 export default {
@@ -29,6 +28,8 @@ export default {
     const path = url.pathname;
     const discovery = unsupportedDiscoveryResponse(path, request.method);
     if (discovery) return applyOwnHeaders(discovery);
+    const unknown = unknownRouteResponse(path, request.method);
+    if (unknown) return applyOwnHeaders(unknown);
     if (path === "/__ultron/health") {
       return applyOwnHeaders(
         json({
