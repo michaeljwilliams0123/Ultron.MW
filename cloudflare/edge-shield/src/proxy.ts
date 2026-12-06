@@ -1,6 +1,5 @@
 import type { Env } from "./lib";
 import { withHeader } from "./lib";
-import { normalizePublicDocResponse } from "./routing-policy";
 import {
   bandwidthCommand,
   reconcileBandwidth,
@@ -247,7 +246,7 @@ export async function proxyToOrigin(
     if (warning) {
       res = withHeader(res, "X-Ultron-Bandwidth-Warning", "350mb-threshold");
     }
-    return normalizePublicDocResponse(url.pathname, res);
+    return res;
   };
 
   if (cacheable) {

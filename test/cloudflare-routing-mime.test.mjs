@@ -30,10 +30,9 @@ const hooks = registerHooks({
 
 let worker;
 let unknownRouteResponse;
-let normalizePublicDocResponse;
 try {
   worker = (await import('../cloudflare/edge-shield/src/index.ts')).default;
-  ({ unknownRouteResponse, normalizePublicDocResponse } = await import(
+  ({ unknownRouteResponse } = await import(
     '../cloudflare/edge-shield/src/routing-policy.ts'
   ));
 } finally {
@@ -89,61 +88,13 @@ test('known workspace, public doc, and API routes are allowed through', () => {
     '/llms.txt',
     '/llms-full.txt',
     '/.well-known/oauth-protected-resource/mcp',
+    '/api',
     '/api/brain/status-public',
+    '/__hatchable/events.js',
     '/mcp',
     '/workspace-shell.css',
     '/core/capabilities.mjs',
   ]) {
     assert.equal(unknownRouteResponse(path, 'GET'), null, path);
-  }
-});
-
-test('normalizePublicDocResponse rewrites octet-stream markdown to text/markdown; charset=utf-8', () => {
-  for (const path of ['/AGENTS.md', '/agent-guide.md', '/glossary.md', '/sitemap.md']) {
-    const raw = new Response('# Doc', {
-      status: 200,
-      headers: { 'content-type': 'application/octet-stream' },
-    });
-    const normalized = normalizePublicDocResponse(path, raw);
-    assert.equal(normalized.headers.get('content-type'), 'text/markdown; charset=utf-8');
-  }
-  const notFound = new Response('missing', {
-    status: 404,
-    headers: { 'content-type': 'application/octet-stream' },
-  });
-  assert.equal(
-    normalizePublicDocResponse('/AGENTS.md', notFound).headers.get('content-type'),
-    'application/octet-stream',
-  );
-});
-
-test('worker.fetch normalizes upstream application/octet-stream markdown response', async () => {
-  const originalFetch = globalThis.fetch;
-  const originalCaches = globalThis.caches;
-  globalThis.caches = {
-    default: {
-      async match() { return undefined; },
-      async put() {},
-    },
-  };
-  globalThis.fetch = async () =>
-    new Response('# Agent Guide\n', {
-      status: 200,
-      headers: { 'content-type': 'application/octet-stream', 'content-length': '14' },
-    });
-  const env = {
-    ENVIRONMENT: 'fixture',
-    ORIGIN_LOCK_SECRET: 'test-secret',
-    HATCHABLE_CORE_ORIGIN: 'https://origin.invalid',
-  };
-  const ctx = { waitUntil() {} };
-  try {
-    const res = await worker.fetch(new Request('https://example.invalid/agent-guide.md'), env, ctx);
-    assert.equal(res.status, 200);
-    assert.equal(res.headers.get('content-type'), 'text/markdown; charset=utf-8');
-    assert.equal(await res.text(), '# Agent Guide\n');
-  } finally {
-    globalThis.fetch = originalFetch;
-    globalThis.caches = originalCaches;
   }
 });

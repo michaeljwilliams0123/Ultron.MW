@@ -41,13 +41,6 @@ const KNOWN_EXACT_ROUTES = new Set([
   "/.well-known/oauth-protected-resource/mcp",
 ]);
 
-const APPROVED_MARKDOWN_PATHS = new Set([
-  "/AGENTS.md",
-  "/agent-guide.md",
-  "/glossary.md",
-  "/sitemap.md",
-]);
-
 const STATIC_ASSET_EXT = /\.(css|js|mjs|svg|png|jpe?g|webp|ico|woff2?|json|map)$/i;
 
 function normalizePath(path: string): string {
@@ -62,7 +55,9 @@ export function isKnownRoute(path: string): boolean {
   const normalized = normalizePath(path);
   if (KNOWN_EXACT_ROUTES.has(normalized)) return true;
   if (
+    normalized === "/api" ||
     normalized.startsWith("/api/") ||
+    normalized.startsWith("/__hatchable/") ||
     normalized === "/mcp" ||
     normalized.startsWith("/mcp/") ||
     normalized.startsWith("/__ultron/") ||
@@ -86,23 +81,5 @@ export function unknownRouteResponse(path: string, method: string): Response | n
       "Cache-Control": "no-store",
       "X-Robots-Tag": "noindex, nofollow",
     },
-  });
-}
-
-export function normalizePublicDocResponse(path: string, response: Response): Response {
-  const normalized = normalizePath(path);
-  if (response.status !== 200 || !APPROVED_MARKDOWN_PATHS.has(normalized)) {
-    return response;
-  }
-  const currentType = (response.headers.get("Content-Type") || "").toLowerCase();
-  if (currentType && currentType !== "application/octet-stream") {
-    return response;
-  }
-  const headers = new Headers(response.headers);
-  headers.set("Content-Type", "text/markdown; charset=utf-8");
-  return new Response(response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers,
   });
 }
