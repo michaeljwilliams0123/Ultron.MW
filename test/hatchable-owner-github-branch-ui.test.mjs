@@ -224,3 +224,12 @@ test('uncertain mobile submission can only reconcile the existing plan',async()=
  assert.equal(h.requests.filter(x=>x.body.mode==='submit').length,1);
  assert.equal(h.requests.filter(x=>x.body.mode==='reconcile').length,1);
 });
+
+test('mobile release is declared default-off in Hatchable and the phone UI separates the two methods',()=>{
+ const manifest=readFileSync(new URL('../cloud/hatchable/hatchable.toml',import.meta.url),'utf8');
+ assert.match(manifest,/\[\[secret\]\]\s+name = "ULTRON_GITHUB_BRANCH_PASSKEY_ENABLED"\s+required = false/);
+ assert.match(HTML,/Choose the mobile passkey method when enabled/);
+ assert.match(HTML,/min-height:44px/);
+ assert.match(HTML,/:focus-visible/);
+ assert.match(HTML,/GitHub branch canaries are separately limited/);
+});
