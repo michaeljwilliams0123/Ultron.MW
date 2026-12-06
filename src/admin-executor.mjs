@@ -316,11 +316,13 @@ async function execute(plan,services,scope){
   }
  }
  const request=mutation(plan,scope);
+ let acknowledgedStatus;
  try{
   const result=await services.github.request(request.method,request.path,request.data);
   const code=Number(result?.status);
   if(!Number.isInteger(code)||code<200||code>=300)
    throw Error('GitHub mutation returned invalid status');
+  acknowledgedStatus=code;
   let state='dispatched-unverified';
   if(['actions.enable','actions.disable','repository.settings.update'].includes(plan.operation)){
    const after=await services.github.request('GET',path);
@@ -335,8 +337,10 @@ async function execute(plan,services,scope){
   const status=Number(error?.status);
   return markOrResidual(services,{...intent,state:'reconcile-required',
    errorName:String(error?.name??'Error').slice(0,80),
-   ...(Number.isInteger(status)&&status>=400&&status<=599?{dispatchStatus:status}:{})},
+   ...(acknowledgedStatus!==undefined?{dispatchStatus:acknowledgedStatus}:
+    Number.isInteger(status)&&status>=400&&status<=599?{dispatchStatus:status}:{})},
    {state:'reconcile-required',operation:plan.operation,
-    reason:'write-outcome-unknown',idempotencyKey:plan.idempotencyKey});
+    reason:acknowledgedStatus!==undefined?'write-acknowledged-readback-unavailable':'write-outcome-unknown',
+    idempotencyKey:plan.idempotencyKey});
  }
 }
