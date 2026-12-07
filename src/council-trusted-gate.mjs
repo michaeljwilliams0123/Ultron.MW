@@ -278,7 +278,7 @@ function shadowLines(result,sha,prNumber){
  return ['**Adaptive shadow:** '+payload,'**Adaptive shadow SHA-256:** '+createHash('sha256').update(payload).digest('hex')];
 }
 
-/** Check-run body for the dedicated gate App. A verified pilot advisory remains distinct from a pass. */
+/** Check-run body for the dedicated gate App. Advisory text never changes the trusted check conclusion. */
 export function buildGateCheckRun(result,{sha,baseSha,prNumber,detailsUrl}={}){
  if(!SHA.test(sha||''))throw Error('Council gate check target invalid');
  const pass=gatePasses(result,sha,prNumber);
@@ -288,6 +288,7 @@ export function buildGateCheckRun(result,{sha,baseSha,prNumber,detailsUrl}={}){
   result.status==='held'&&result.securitySensitive===true&&result.ownerReviewReady===true&&
   Number.isSafeInteger(prNumber)&&prNumber>0&&result.prNumber===prNumber&&
   result.sourceSha===sha&&SHA.test(baseSha||'')&&result.baseSha===baseSha;
+ // GitHub accepts neutral required checks. Keep advisory text separate from gate status.
  const title=advisory?'Council advisory (documentation pilot; no authority)':pass?(result.status==='accepted-adaptive'?
    'Adaptive Council v3 decision on exact head':
    result.status==='accepted'?
@@ -317,7 +318,7 @@ export function buildGateCheckRun(result,{sha,baseSha,prNumber,detailsUrl}={}){
   'Evaluated by main-branch code only. Green CI never lifts a security hold.'
  ];
  return Object.freeze({name:GATE_CHECK_NAME,head_sha:sha,status:'completed',
-  conclusion:pass?'success':advisory?'neutral':'failure',
+  conclusion:pass?'success':'failure',
   ...(detailsUrl?{details_url:detailsUrl}:{}),
   output:{title:title.slice(0,240),summary:lines.join('\n').slice(0,60000)}});
 }

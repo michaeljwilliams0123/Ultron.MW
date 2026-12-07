@@ -13,7 +13,7 @@ const files=[{filename:'docs/guide.md',status:'modified'}];
 const baseline={result:held,shadow,files,filesComplete:true};
 const publisherOptions={sha:sourceSha,baseSha,prNumber};
 
-test('eligible pilot produces neutral presentation only when explicitly enabled',()=>{
+test('eligible pilot reports advice without satisfying the trusted check',()=>{
  const disabled=routineCouncilAdvisory(baseline);
  assert.equal(disabled.eligible,true);
  assert.equal(disabled.enabled,false);
@@ -21,7 +21,9 @@ test('eligible pilot produces neutral presentation only when explicitly enabled'
  const pilot=routineCouncilAdvisory({...baseline,enabled:true});
  const result={...held,routineAdvisory:pilot};
  const check=buildGateCheckRun(result,publisherOptions);
- assert.equal(check.conclusion,'neutral');
+ assert.equal(check.name,'ultron/council-7of7');
+ assert.equal(check.conclusion,'failure');
+ assert.match(check.output.title,/Council advisory/);
  assert.match(check.output.summary,/not merge or release authorization/i);
  assert.equal(gatePasses(result,sourceSha,prNumber),false);
  assert.equal(buildGateCheckRun(result,{...publisherOptions,baseSha:'c'.repeat(40)}).conclusion,'failure');
