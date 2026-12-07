@@ -110,7 +110,7 @@ export function createPostgresAdminSandboxAdmission({db,clock=()=>new Date().toI
    [reconciliationId,record.idempotencyKey,record.planDigest,record.grantId,record.installationId,
     record.expectedValue,record.observedValue,record.evidenceDigest,record.observedAt]);
   const outcome=found[0]?.outcome;
-  if(found.length!==1||(outcome!=='reconciled-verified'&&outcome!=='held-negative-readback'))
+  if(found.length!==1||!['reconciled-verified','held-negative-readback','held-unattributed-readback'].includes(outcome))
    throw Error('Admin sandbox reconciliation unavailable or already resolved');
   return Object.freeze({outcome,reconciliationId,evidenceDigest:record.evidenceDigest});
  };
