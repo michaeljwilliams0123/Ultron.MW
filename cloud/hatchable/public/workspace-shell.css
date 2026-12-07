@@ -77,6 +77,10 @@ html body.ultron-ui .u-header{height:var(--u-header);position:fixed;inset:0 0 au
 html body.ultron-ui > .shell{padding:32px 38px 52px;max-width:var(--u-content-max);display:block;min-height:auto}
 html body.ultron-ui .shell .main{padding:24px 0}
 html body.ultron-ui .u-section-tabs{padding:0;border:0;display:block}
+.u-section-subnav{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 20px;padding:0 0 12px;border-bottom:1px solid var(--u-line)}
+.u-subnav-link{display:inline-flex;align-items:center;min-height:36px;padding:6px 12px;border-radius:var(--u-radius-control);border:1px solid var(--u-line);background:var(--u-surface);color:var(--u-muted);text-decoration:none;font-size:12px;font-weight:600}
+.u-subnav-link:hover{border-color:var(--u-accent);color:var(--u-accent)}
+.u-subnav-link[aria-current=page]{background:var(--u-soft);border-color:var(--u-accent);color:var(--u-accent)}
 .u-section-tabs .nav{display:flex;border-bottom:1px solid var(--u-line);gap:24px}
 .ultron-ui .u-section-tabs .nav button{background:transparent;color:var(--u-muted);border:0;border-radius:0;padding:12px 0;box-shadow:none}
 .ultron-ui .u-section-tabs .nav button[aria-current=page]{color:var(--u-accent);border-bottom:2px solid var(--u-accent)}
