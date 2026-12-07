@@ -42,7 +42,10 @@ const exactScope=(snapshot,scope)=>sameRepo(snapshot)&&
  * helper rejects out-of-order or cross-attempt read metadata but does not sign it.
  * A matching visible transition does not identify who caused it.
  */
-export function buildEffectObservation(intent,{before,after}={}){
+export function buildEffectObservation(intent,readback){
+ if(!readback||typeof readback!=='object'||Array.isArray(readback))
+  return {ok:false,reason:'readback-scope-incomplete'};
+ const {before,after}=readback;
  const scope=normalize(intent);
  if(!scope)return {ok:false,reason:'intent-out-of-scope'};
  if(!exactScope(before,scope)||!exactScope(after,scope))

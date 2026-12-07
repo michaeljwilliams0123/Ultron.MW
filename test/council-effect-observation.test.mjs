@@ -95,3 +95,13 @@ test('sandbox storage accepts only ordered Builder and Steward evidence within t
  }
  assert.deepEqual((await readdir(dir)).sort(),['builder.json','steward.json']);
 });
+
+test('malformed readback envelopes are structured denials, never exceptions',()=>{
+ const {observation}=buildEffectObservation(builder,branchReadback);
+ for(const readback of [null,false,0,'',[],{}, {before:null,after:branchReadback.after}]){
+  const result=buildEffectObservation(builder,readback);
+  assert.equal(result.ok,false);
+  assert.equal(typeof result.reason,'string');
+  assert.equal(verifyEffectObservation(observation,builder,readback),false);
+ }
+});
