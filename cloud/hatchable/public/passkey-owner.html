@@ -17,6 +17,9 @@ input,textarea,select{width:100%;border:1px solid #587498;background:#182a45;col
 textarea{min-height:90px;font:12px ui-monospace,monospace}
 button{padding:11px 15px;margin:12px 8px 0 0;border:0;border-radius:8px;background:#90b5ff;color:#081626;font-weight:700;cursor:pointer}
 button:disabled{opacity:.5;cursor:not-allowed}
+button,select,input{min-height:44px}
+:where(a,button,input,select,textarea):focus-visible{outline:3px solid #90b5ff;outline-offset:3px}
+@media(max-width:480px){main{padding:18px 12px 45px}section{padding:14px}button{width:100%;margin:12px 0 0;min-height:44px}input,select,textarea{font-size:16px}code{overflow-wrap:anywhere}.shared-nav a{min-height:44px;display:flex;align-items:center}}
 .status{padding:13px;border-radius:9px;background:#1d3351;color:#d7e7ff;overflow-wrap:anywhere}
 header{display:flex;justify-content:space-between;gap:20px;align-items:center;flex-wrap:wrap}
 </style>
@@ -28,7 +31,7 @@ header{display:flex;justify-content:space-between;gap:20px;align-items:center;fl
 
 <main>
 <header><div><p class="muted">ULTRON CLOUD / OWNER AUTHORITY</p><h1>Passkey execution</h1></div><span><a href="/owner-mobile.html">iPhone setup</a> · <a href="/">Back to Command Center</a></span></header>
-<p class="muted">One-time owner-signed enrollment, then a device passkey authorizes exact GitLab branch operations. Everything executes in Hatchable cloud. Your passkey private key stays inside your authenticator. The existing owner-signing private key must never be uploaded here.</p>
+<p class="muted">One-time owner-signed enrollment, then a device passkey authorizes exact GitLab branch operations and, when enabled, one exact GitHub branch canary. Everything executes in Hatchable cloud. Your passkey private key stays inside your authenticator. The existing owner-signing private key must never be uploaded here.</p>
 <section>
 <h2>1. Register your passkey</h2>
 <p class="muted">Initial enrollment requires an existing owner-signed P-256 grant. This establishes that the new credential belongs to the owner rather than merely someone with an authenticated browser session.</p>
@@ -57,13 +60,20 @@ header{display:flex;justify-content:space-between;gap:20px;align-items:center;fl
 <p class="status" id="action-status" role="status" aria-live="polite">No external write prepared.</p>
 </section>
 <section id="github-branch-canary" aria-labelledby="gh-canary-title">
-<h2 id="gh-canary-title">3. GitHub branch canary (separate owner-signed grant)</h2>
-<p class="muted">This tests the GitHub branch executor from PR #416; it is separate from the GitLab branch action above. First enroll an owner passkey, then explicitly enable <code>repair.branch.create</code> in the owner autonomy profile. This page will not bypass either gate. A new P-256 owner signature authorizes one exact branch at the verified main SHA. Use <code>owner-grant.mjs sign-branch-once</code> to sign without a countdown; the grant is still single-use and invalidated by owner policy or stop-version changes.</p>
+<h2 id="gh-canary-title">3. GitHub branch canary</h2>
+<p class="muted">This tests the GitHub branch executor from PR #416; it is separate from the GitLab branch action above. First enroll an owner passkey, then explicitly enable <code>repair.branch.create</code> in the owner autonomy profile. This page will not bypass either gate. Choose the mobile passkey method when enabled and an enrolled credential is available on this device, or use the existing local P-256 signature method below. Both methods authorize one exact branch at the verified main SHA; neither permits a repeat write.</p>
 <button id="gh-check">Check GitHub release readiness</button>
 <label for="gh-source">Verified GitHub main SHA</label><input id="gh-source" readonly>
 <button id="gh-prepare" disabled>Prepare one GitHub branch</button>
 <label for="gh-branch">Exact branch to create (read-only)</label><input id="gh-branch" readonly>
 <label for="gh-grant">Exact branch owner-signing request (read-only)</label><textarea id="gh-grant" readonly></textarea>
+<h3>Mobile owner authorization</h3>
+<p class="muted">Use an existing enrolled passkey available on this device. Review the exact branch and source above, prepare the challenge, then approve with Face ID or your passkey. The mobile route must be enabled by the owner after release verification.</p>
+<label for="gh-mobile-credential">Enrolled owner passkey</label><select id="gh-mobile-credential"></select>
+<button id="gh-mobile-prepare" disabled>Prepare mobile passkey approval</button>
+<button id="gh-mobile-submit" disabled>Authorize with passkey</button>
+<h3>Existing local signing method</h3>
+<p class="muted">On a trusted computer, use <code>owner-grant.mjs sign-branch-once</code>. The local grant has no countdown, remains single-use, and can be invalidated by owner policy or stop-version changes.</p>
 <button id="gh-copy" disabled>Copy branch signing request</button>
 <label for="gh-envelope">Owner-signed branch grant envelope</label><textarea id="gh-envelope" placeholder='{"payload":"...","signature":"..."}' spellcheck="false" autocomplete="off"></textarea>
 <button id="gh-paste" disabled>Paste and verify branch grant</button>
@@ -73,7 +83,7 @@ header{display:flex;justify-content:space-between;gap:20px;align-items:center;fl
 <p class="status" id="gh-receipt-status" role="status" aria-live="polite">No persisted GitHub branch receipt loaded yet.</p>
 <p class="muted">A successful provider response is not sufficient for full production acceptance: independent GitHub readback, PostgreSQL receipt, replay rejection, current-main CI and separate Council gates must still be verified.</p>
 </section>
-<p class="muted">Only the private GitLab project 87884831 is in scope. No signing key, OAuth token or passkey secret is transmitted by these browser actions. A browser session or a successful test alone does not imply a production provider effect.</p>
+<p class="muted">GitLab writes are limited to private project 87884831; GitHub branch canaries are separately limited to michaeljwilliams0123/Ultron.MW. No signing key, OAuth token or passkey secret is transmitted by these browser actions. A browser session or a successful test alone does not imply a production provider effect.</p>
 </main>
 <script src="./owner-passkeys.js" defer></script>
 <script src="./github-branch-canary.js" defer></script>
