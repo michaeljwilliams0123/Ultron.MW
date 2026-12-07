@@ -17,14 +17,15 @@ const slot = instant(run?.scheduled_for);
 const started = instant(run?.started_at);
 const finished = instant(run?.completed_at);
 const produced = instant(output?.created_at);
+const outputFinished = instant(output?.completed_at);
 const startOffsetMs = slot === null || started === null ? null : started - slot;
 const hasIdentity = typeof run?.id === 'string' && run.id.length > 0;
 const attemptDigest = !hasIdentity || slot === null || started === null ? null
   : createHash('sha256').update(JSON.stringify(['relay-run-attempt-v1', run.id, slot, started])).digest('hex');
 const runDurationMs = started === null || finished === null || finished < started ? null : finished - started;
-const matched = hasIdentity && run.id === output?.run_id
+const matched = hasIdentity && run.recorded_status === 'completed' && run.id === output?.run_id
   && slot !== null && instant(output.scheduled_for) === slot
-  && started !== null && finished !== null && produced !== null
+  && started !== null && finished !== null && finished === outputFinished && produced !== null
   && started <= produced && produced <= finished;
 process.stdout.write(JSON.stringify({
   slotUtc: slot === null ? null : new Date(slot).toISOString(),
