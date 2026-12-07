@@ -1,0 +1,53 @@
+{
+  "provenance": "Public Ultron.MW PR #673 engineering check runs, selected fields only",
+  "check_runs": [
+    {
+      "id": 143865997862,
+      "name": "test",
+      "head_sha": "8f6a1116b82cd17022904c74145eb893e0883866",
+      "started_at": "2026-12-02T23:18:18Z",
+      "completed_at": "2026-12-02T23:18:21Z",
+      "status": "completed",
+      "conclusion": "success",
+      "app": {
+        "id": 15368
+      }
+    },
+    {
+      "id": 143863983898,
+      "name": "fixed-comparison",
+      "head_sha": "8f6a1116b82cd17022904c74145eb893e0883866",
+      "started_at": "2026-12-02T23:14:43Z",
+      "completed_at": "2026-12-02T23:15:03Z",
+      "status": "completed",
+      "conclusion": "success",
+      "app": {
+        "id": 15368
+      }
+    },
+    {
+      "id": 143863982544,
+      "name": "reef-runtime-probe",
+      "head_sha": "8f6a1116b82cd17022904c74145eb893e0883866",
+      "started_at": "2026-12-02T23:14:43Z",
+      "completed_at": "2026-12-02T23:15:53Z",
+      "status": "completed",
+      "conclusion": "success",
+      "app": {
+        "id": 15368
+      }
+    },
+    {
+      "id": 143866046822,
+      "name": "attested-receipt",
+      "head_sha": "8f6a1116b82cd17022904c74145eb893e0883866",
+      "started_at": "2026-12-02T23:18:23Z",
+      "completed_at": "2026-12-02T23:18:39Z",
+      "status": "completed",
+      "conclusion": "success",
+      "app": {
+        "id": 15368
+      }
+    }
+  ]
+}

@@ -32,11 +32,11 @@ async function signed(grant=base){
   new TextEncoder().encode(payload));
  return {payload,signature:Buffer.from(signature).toString('base64url')};
 }
-async function check(grant=base,otherRequest=request,now='2026-10-25T10:05:00.000Z'){
+async function check(grant=base,otherRequest=request,now='2026-10-25T10:05:00.000Z',allowBranchOnce=false){
  const pair=await keyPair();
  return verifyDelegatedGrant({envelope:await signed(grant),
   publicJwk:await subtle.exportKey('jwk',pair.publicKey),
-  request:otherRequest,now,subtle});
+  request:otherRequest,now,subtle,allowBranchOnce});
 }
 test('owner-signed capability authorizes one exact worker/objective/operation/resource',async()=>{
  const result=await check();
@@ -301,4 +301,80 @@ test('C04 PR-comment and #412 branch policies remain independently pinned after 
  assert.equal((await check(branch,scope(branch),now)).operation,'repair.branch.create');
  await assert.rejects(check({...comment,policySha:branch.policySha},scope(comment),now),/invalid-grant-policy/);
  await assert.rejects(check({...branch,policySha:comment.policySha},scope(branch),now),/invalid-grant-branch-policy/);
+});
+
+test('#527: only the exact canonical branch can use a non-expiring one-shot signature',async()=>{
+ const task='hb-'+'1'.repeat(24);
+ const {BRANCH_POLICY_SHA, reserveBranchExecution}=await import('../cloud/hatchable/lib/security-adjudicator.js');
+ const durable={...base,schema:'ultron.security-branch-grant.v2',
+  actor:'worker:builder',objectiveId:'ultron-task-'+task,
+  operation:'repair.branch.create',policySha:BRANCH_POLICY_SHA,
+  resource:'github:branch:michaeljwilliams0123/Ultron.MW:ultron/canary-'+task+':sha256:'+'a'.repeat(64),
+  expiresAt:null};
+ const scope=g=>({actor:g.actor,objectiveId:g.objectiveId,operation:g.operation,
+  resource:g.resource,administrativeChange:g.administrativeChange});
+ await assert.rejects(check(durable,scope(durable),'2036-10-25T10:05:00.000Z'),/invalid-branch-once-grant/);
+ const verified=await check(durable,scope(durable),'2036-10-25T10:05:00.000Z',true);
+ assert.equal(verified.expiresAt,null);
+ const calls=[];
+ const db={query:async(sql,params)=>{
+  calls.push({sql,params});
+  return {rows:[{outcome:'reserved',receipt_id:1}]};
+ }};
+ const reservation=await reserveBranchExecution({db,verifiedGrant:verified,
+  idempotencyKey:durable.objectiveId,targetBranch:'ultron/canary-'+task,operationDigest:'a'.repeat(64)});
+ assert.equal(reservation.ok,true);
+ assert.equal(calls[0].params[4],'infinity');
+ assert.equal((await consumeDelegatedGrant({db,verifiedGrant:verified})).ok,false);
+ assert.equal(calls.length,1);
+ for(const invalid of [
+  {...durable,operation:'repo.issue.create'},
+  {...durable,actor:'worker:other'},
+  {...durable,objectiveId:'ultron-task-other'},
+  {...durable,profileVersion:undefined,stopVersion:undefined},
+  {...durable,resource:durable.resource.replace('canary-hb-','canary-zz-')},
+  {...durable,expiresAt:base.expiresAt},
+  {...durable,schema:base.schema}
+ ]) await assert.rejects(check(invalid,scope(invalid),'2036-10-25T10:05:00.000Z',true));
+ await assert.rejects(check(durable,scope(durable),'2026-10-25T09:59:00.000Z',true),/grant-not-yet-valid/);
+ await assert.rejects(check(durable,{...scope(durable),resource:durable.resource.replace(/a{64}$/,'b'.repeat(64))},
+  '2036-10-25T10:05:00.000Z',true),/grant-scope-mismatch/);
+});
+
+test('#527: no-expiry execution proof still requires exact durable record and live authority',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const root=new URL('../cloud/hatchable/lib/',import.meta.url);
+ const source=(await readFile(new URL('github-branch-canary.js',root),'utf8'))
+  .replace("'lib/security-adjudicator.js'",JSON.stringify(new URL('security-adjudicator.js',root).href))
+  .replace("'lib/master-pipeline.js'",JSON.stringify(new URL('master-pipeline.js',root).href))
+  .replace("'lib/rsa-pkcs1-sign.js'",JSON.stringify(new URL('rsa-pkcs1-sign.js',root).href));
+ const {createBranchAuthorizationVerifier}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+ const {BRANCH_POLICY_SHA}=await import('../cloud/hatchable/lib/security-adjudicator.js');
+ const task='hb-'+'1'.repeat(24),targetBranch='ultron/canary-'+task;
+ const repository='michaeljwilliams0123/Ultron.MW',operationDigest='a'.repeat(64);
+ const intent={repository,targetBranch,operationDigest,personaRole:'builder',idempotencyKey:'ultron-task-'+task};
+ const durable={...base,schema:'ultron.security-branch-grant.v2',
+  actor:'worker:builder',objectiveId:intent.idempotencyKey,operation:'repair.branch.create',
+  resource:'github:branch:'+repository+':'+targetBranch+':sha256:'+operationDigest,
+  policySha:BRANCH_POLICY_SHA,expiresAt:null};
+ const grant=await check(durable,durable,'2036-10-25T10:05:00.000Z',true);
+ const row={grant_id:grant.grantId,operation:grant.operation,resource:grant.resource,
+  operation_digest:operationDigest,repository,target_branch:targetBranch,persona_role:'builder',
+  state:'in_flight',authority_live:true,expires_at:null,no_expiry:true};
+ let result=row;
+ const auth=createBranchAuthorizationVerifier({verifiedGrant:grant,clock:()=>Date.parse('2036-10-25T10:05:00Z'),
+  db:{query:async(sql,params)=>{
+   assert.deepEqual(params,[intent.idempotencyKey,grant.profileVersion,grant.stopVersion]);
+   assert.match(sql,/NOT c.paused/);
+   assert.match(sql,/revoked_at IS NULL/);
+   return {rows:[result]};
+  }}});
+ const proof=await auth.verify(intent);
+ assert.equal(proof.expiresAt,null);
+ assert.equal(proof.validity,'until-consumed-or-revoked');
+ for(const changed of [{authority_live:false},{state:'completed'},{no_expiry:false},
+  {expires_at:new Date()},{grant_id:'different-grant'},{operation_digest:'b'.repeat(64)}]){
+  result={...row,...changed};
+  await assert.rejects(auth.verify(intent),/authorization-rejected/);
+ }
 });

@@ -160,7 +160,9 @@ export function createBranchIdentity({appCredentials,fetchImpl=globalThis.fetch,
 }
 
 const VERIFY_SQL=`SELECT e.idempotency_key,e.operation_digest,e.repository,
- e.target_branch,e.persona_role,e.state,e.grant_id,g.operation,g.resource,g.expires_at,
+ e.target_branch,e.persona_role,e.state,e.grant_id,g.operation,g.resource,
+ CASE WHEN isfinite(g.expires_at) THEN g.expires_at ELSE NULL END AS expires_at,
+ g.expires_at='infinity'::timestamptz AS no_expiry,
  EXISTS(SELECT 1 FROM brain_owner_autonomy_profile a
   JOIN brain_runtime_control c ON c.id=1
   WHERE a.id=1 AND a.owner='michaeljwilliams0123'
@@ -175,7 +177,7 @@ const VERIFY_SQL=`SELECT e.idempotency_key,e.operation_digest,e.repository,
 /**
  * durableServices.authorization adapter. Proof is derived only from the
  * module-verified grant and its durable reservation, re-read on every call,
- * so a stop, profile change, revocation or expiry after reservation denies.
+ * so a stop, profile change, passkey revocation or finite-grant expiry denies.
  */
 export function createBranchAuthorizationVerifier({db,verifiedGrant,clock=Date.now}={}){
  if(typeof db?.query!=='function'||typeof clock!=='function')fail('service-invalid');
@@ -191,30 +193,35 @@ export function createBranchAuthorizationVerifier({db,verifiedGrant,clock=Date.n
    grant.profileVersion,grant.stopVersion]))?.rows;}
   catch{fail('authorization-unavailable');}
   const row=Array.isArray(rows)&&rows.length===1?rows[0]:null;
-  const expires=row?new Date(row.expires_at).getTime():NaN;
+  const once=grant.expiresAt===null;
+  const expires=row&&row.expires_at!=null?new Date(row.expires_at).getTime():NaN;
   const now=clock();
+  const expiryMatches=once?row?.no_expiry===true&&row.expires_at===null:
+   row?.no_expiry!==true&&Number.isFinite(expires)&&expires===Date.parse(grant.expiresAt)&&expires>now;
   if(!row||row.grant_id!==grant.grantId||row.operation!==OPERATION||
     row.resource!==grant.resource||
     row.resource!==resourceFor(intent.targetBranch,intent.operationDigest)||
     row.operation_digest!==intent.operationDigest||row.repository!==intent.repository||
     row.target_branch!==intent.targetBranch||row.persona_role!==intent.personaRole||
     !['reserved','in_flight'].includes(row.state)||row.authority_live!==true||
-    !Number.isFinite(expires)||expires!==Date.parse(grant.expiresAt)||
-    !Number.isFinite(now)||expires<=now)
+    !Number.isFinite(now)||!expiryMatches)
    fail('authorization-rejected');
   return Object.freeze({verified:true,operationDigest:row.operation_digest,
    repository:row.repository,targetBranch:row.target_branch,
-   personaRole:row.persona_role,expiresAt:new Date(expires).toISOString()});
+   personaRole:row.persona_role,expiresAt:once?null:new Date(expires).toISOString(),
+   ...(once?{validity:'until-consumed-or-revoked'}:{})});
  }});
 }
-// Same proof contract src/engine/durable-executor.mjs applies.
+// The finite proof contract is shared with the local executor; only this
+// branch-specific adapter accepts an event-bound, no-expiry proof.
 async function requireAuthorization(services,intent,clock){
  const proof=await services.authorization.verify(intent);
  const now=clock();
  if(proof?.verified!==true||proof?.operationDigest!==intent.operationDigest||
   proof?.repository!==intent.repository||proof?.targetBranch!==intent.targetBranch||
-  proof?.personaRole!==intent.personaRole||typeof proof.expiresAt!=='string'||
-  !Number.isFinite(Date.parse(proof.expiresAt))||Date.parse(proof.expiresAt)<=now)
+  proof?.personaRole!==intent.personaRole||!Number.isFinite(now)||
+  (proof.expiresAt===null?proof.validity!=='until-consumed-or-revoked':
+   typeof proof.expiresAt!=='string'||!Number.isFinite(Date.parse(proof.expiresAt))||Date.parse(proof.expiresAt)<=now))
   fail('authorization-rejected');
 }
 
@@ -459,7 +466,7 @@ export async function runBranchCanary({db,prepared,envelope,publicJwk,appCredent
    throw outcome(400,'canary-request-invalid');
   let verified;
   try{verified=await verifyDelegatedGrant({envelope,publicJwk:trusted.publicJwk,
-   request:branchGrantRequest(prepared),now:new Date(clock()).toISOString()});}
+   request:branchGrantRequest(prepared),now:new Date(clock()).toISOString(),allowBranchOnce:true});}
   catch{throw outcome(403,'authority-not-verified');}
   if(verified.grantId!==grantId||verified.policySha!==POLICY_SHA)
    throw outcome(403,'authority-not-verified');

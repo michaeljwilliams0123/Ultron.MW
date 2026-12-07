@@ -7,7 +7,7 @@ import {webcrypto,randomUUID} from 'node:crypto';
 import {readFile,writeFile,rm,realpath} from 'node:fs/promises';
 import {dirname,resolve,isAbsolute,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {verifyDelegatedGrant} from '../cloud/hatchable/lib/security-adjudicator.js';
+import {verifyDelegatedGrant,BRANCH_ONCE_SCHEMA} from '../cloud/hatchable/lib/security-adjudicator.js';
 
 const OWNER='michaeljwilliams0123';
 const ROOT=resolve(fileURLToPath(new URL('../',import.meta.url))).toLowerCase();
@@ -55,9 +55,10 @@ export async function generateOwnerKeyPair({privateFile,publicFile}={}){
  }catch(error){await rm(target,{force:true});throw error;}
  return {privateFile:target,publicFile:resolve(publicFile)};
 }
-export async function signOwnerGrant({privateFile,request,now=Date.now()}={}){
+export async function signOwnerGrant({privateFile,request,now=Date.now(),untilConsumed=false}={}){
  const path=await guardedFile(privateFile);
- if(!validRequest(request)||!Number.isSafeInteger(now)||
+ if(!validRequest(request)||typeof untilConsumed!=='boolean'||
+  (untilConsumed&&request.operation!=='repair.branch.create')||!Number.isSafeInteger(now)||
   !Number.isFinite(new Date(now).getTime()))
   throw Error('invalid-owner-grant-request');
  const key=JSON.parse(await readFile(path,'utf8'));
@@ -67,13 +68,13 @@ export async function signOwnerGrant({privateFile,request,now=Date.now()}={}){
  const signingKey=await webcrypto.subtle.importKey('jwk',key,
   {name:'ECDSA',namedCurve:'P-256'},false,['sign']);
  const grant={
-  schema:'ultron.security-grant.v1',issuer:'ultron-owner-authority',
+  schema:untilConsumed?BRANCH_ONCE_SCHEMA:'ultron.security-grant.v1',issuer:'ultron-owner-authority',
   authorizedBy:OWNER,audience:'ultron-cloud-brain',
   grantId:'owner-'+randomUUID(),policySha:request.policySha,
   notBefore:new Date(now-1000).toISOString(),
   // The PR-comment verifier caps total validity at five minutes including
   // the backdated notBefore second. Leave a margin for clock drift.
-  expiresAt:new Date(now+4*60_000).toISOString(),
+  expiresAt:untilConsumed?null:new Date(now+4*60_000).toISOString(),
   actor:request.actor,objectiveId:request.objectiveId,
   operation:request.operation,resource:request.resource,
   administrativeChange:request.administrativeChange,
@@ -88,7 +89,7 @@ export async function signOwnerGrant({privateFile,request,now=Date.now()}={}){
   request:{actor:request.actor,objectiveId:request.objectiveId,
    operation:request.operation,resource:request.resource,
    administrativeChange:request.administrativeChange},
-  now:new Date(now).toISOString(),subtle:webcrypto.subtle
+  now:new Date(now).toISOString(),subtle:webcrypto.subtle,allowBranchOnce:untilConsumed
  });
  return envelope;
 }
@@ -97,13 +98,13 @@ async function main(){
  if(command==='init'&&a&&b){
   const result=await generateOwnerKeyPair({privateFile:a,publicFile:b});
   console.log(JSON.stringify(result));
- }else if(command==='sign'&&a&&b){
+ }else if(['sign','sign-branch-once'].includes(command)&&a&&b){
   const request=JSON.parse(await readFile(b,'utf8'));
-  const envelope=await signOwnerGrant({privateFile:a,request});
+  const envelope=await signOwnerGrant({privateFile:a,request,untilConsumed:command==='sign-branch-once'});
   if(c)await writeFile(c,JSON.stringify(envelope),{flag:'wx',mode:0o600});
   else console.log(JSON.stringify(envelope));
  }else{
-  throw Error('usage: owner-grant.mjs init PRIVATE_JWK PUBLIC_JWK | sign PRIVATE_JWK REQUEST_JSON [ENVELOPE_JSON]');
+  throw Error('usage: owner-grant.mjs init PRIVATE_JWK PUBLIC_JWK | sign PRIVATE_JWK REQUEST_JSON [ENVELOPE_JSON] | sign-branch-once PRIVATE_JWK REQUEST_JSON [ENVELOPE_JSON]');
  }
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
