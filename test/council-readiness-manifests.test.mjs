@@ -35,7 +35,7 @@ test('assessManifestStates accepts observed connected/ready states for connector
 
 test('workspace-shell.css prevents short-panel (<=650px) sidebar footer overlap', () => {
   const css = fs.readFileSync(new URL('../cloud/hatchable/public/workspace-shell.css', import.meta.url), 'utf8');
-  assert.match(css, /\.ultron-ui \.u-sidebar-foot\{flex-shrink:0\}/);
+  assert.match(css, /\.ultron-ui\s+\.u-sidebar-foot\s*\{[^{}]*\bflex-shrink\s*:\s*0\s*(?:;|\})/);
   assert.match(css, /@media\(max-height:650px\)\{[\s\S]*\.u-conversations\{flex:0 0 auto;min-height:0;overflow:visible\}/);
   assert.match(css, /@media\(max-height:650px\)\{[\s\S]*\.u-chat-list\{flex:0 0 auto;min-height:0;max-height:200px\}/);
 });
