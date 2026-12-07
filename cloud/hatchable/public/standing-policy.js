@@ -131,16 +131,40 @@
     try { await fn(); } catch (e) { status(String(e?.message || 'Standing policy request failed')); } finally { busy = false; updateButtons(); }
   };
 
+  function describeStopBinding(policy, profile) {
+    if (profile.paused) return 'Automatic releases are blocked: the runtime is paused.';
+    if (!policy) return 'No standing release policy is enrolled.';
+    if (policy.revoked_at) return 'The standing release policy is revoked.';
+    if (!policy.enabled) return 'The standing release policy is disabled.';
+    if (policy.stop_version !== profile.stopVersion) {
+      return 'Automatic releases are blocked: policy stop version ' + policy.stop_version +
+        ' does not match runtime stop version ' + profile.stopVersion +
+        '. To renew standing authority, enroll a new policy with your passkey.';
+    }
+    return 'Policy and runtime stop versions match. Other release checks still apply.';
+  }
+
   async function refreshStandingPolicy() {
+    activePolicy = null;
+    currentStopVersion = null;
     const [view, autonomy] = await Promise.all([
       json('/api/brain/release-standing-policy'),
       json('/api/brain/autonomy'),
     ]);
-    activePolicy = view.policy || null;
-    currentStopVersion = Number(autonomy?.profile?.stopVersion);
-    status(JSON.stringify({
+    const profile = autonomy?.profile;
+    const policy = view?.policy;
+    if (view?.ok !== true || autonomy?.ok !== true ||
+        !Number.isSafeInteger(profile?.stopVersion) || profile.stopVersion < 1 ||
+        typeof profile.paused !== 'boolean' ||
+        (policy !== null && (!policy || !Number.isSafeInteger(policy.stop_version) ||
+          policy.stop_version < 1 || typeof policy.enabled !== 'boolean'))) {
+      throw Error('Standing policy state unavailable. Refresh after confirming owner sign-in.');
+    }
+    activePolicy = policy;
+    currentStopVersion = profile.stopVersion;
+    status(describeStopBinding(policy, profile) + '\n\n' + JSON.stringify({
       stopVersion: currentStopVersion,
-      paused: Boolean(autonomy?.profile?.paused),
+      paused: profile.paused,
       policy: activePolicy ? {
         policyId: activePolicy.policy_id,
         policyVersion: activePolicy.policy_version,
