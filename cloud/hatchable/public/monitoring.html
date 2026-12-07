@@ -87,12 +87,13 @@
  <section class="evidence-panel" id="evidence-lifecycle" aria-labelledby="evidence-lifecycle-title">
   <div class="monitor-head">
    <div>
-    <h2 id="evidence-lifecycle-title">Execution &amp; evidence lifecycle</h2>
-    <p class="monitor-muted">Truthful separation of execution states. Provider acknowledgment or missing readback is never relabeled as verified.</p>
+    <h2 id="evidence-lifecycle-title">Historical completed branch receipt &amp; reference lifecycle</h2>
+    <p class="monitor-muted">Historical scope: <code>GET /api/brain/github-branch-canary</code> returns only the latest historical completed branch receipt. It cannot observe live requested, admitted, running, failed, or mobile executions.</p>
    </div>
-   <button type="button" id="evidence-refresh">Inspect receipts</button>
+   <button type="button" id="evidence-refresh">Inspect historical receipt</button>
   </div>
-  <ul class="evidence-states" aria-label="Execution lifecycle states">
+  <p class="monitor-muted"><small>Reference execution lifecycle model (separate from historical receipt GET):</small></p>
+  <ul class="evidence-states" aria-label="Reference execution lifecycle model">
    <li class="evidence-state-pill" id="evidence-pill-requested" data-active="false">requested</li>
    <li class="evidence-state-pill" id="evidence-pill-admitted" data-active="false">admitted</li>
    <li class="evidence-state-pill" id="evidence-pill-running" data-active="false">running</li>
@@ -101,12 +102,15 @@
    <li class="evidence-state-pill" id="evidence-pill-reconcile-required" data-active="false">reconcile-required</li>
    <li class="evidence-state-pill" id="evidence-pill-failed" data-active="false">failed</li>
   </ul>
-  <p id="evidence-status" class="monitor-muted" role="status" aria-live="polite">Execution receipts have not been inspected.</p>
+  <p id="evidence-status" class="monitor-muted" role="status" aria-live="polite">Historical branch receipt has not been inspected.</p>
   <div class="evidence-meta">
-   <div class="evidence-field"><span>Lifecycle state</span><code id="evidence-lifecycle-state">Not inspected</code></div>
-   <div class="evidence-field"><span>Source / commit SHA</span><code id="evidence-source-sha">Not recorded</code></div>
+   <div class="evidence-field"><span>Historical receipt state</span><code id="evidence-lifecycle-state">Not inspected</code></div>
+   <div class="evidence-field"><span>Receipt source SHA</span><code id="evidence-source-sha">Not recorded</code></div>
+   <div class="evidence-field"><span>Receipt commit SHA</span><code id="evidence-commit-sha">Not recorded</code></div>
    <div class="evidence-field"><span>Idempotency key</span><code id="evidence-idempotency-key">Not recorded</code></div>
    <div class="evidence-field"><span>Provider readback</span><code id="evidence-readback-status">Not verified</code></div>
+   <div class="evidence-field"><span>Receipt digest / audit ID</span><code id="evidence-receipt-digest">Not recorded</code></div>
+   <div class="evidence-field"><span>Observed time</span><code id="evidence-observed-at">Not recorded</code></div>
   </div>
  </section>
  <section class="monitor-foot" aria-labelledby="monitor-boundary-title">

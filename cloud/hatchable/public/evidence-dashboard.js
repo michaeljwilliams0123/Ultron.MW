@@ -33,9 +33,12 @@
   const refreshBtn = byId('evidence-refresh');
   const statusEl = byId('evidence-status');
   const stateEl = byId('evidence-lifecycle-state');
-  const shaEl = byId('evidence-source-sha');
+  const sourceShaEl = byId('evidence-source-sha');
+  const commitShaEl = byId('evidence-commit-sha');
   const keyEl = byId('evidence-idempotency-key');
   const readbackEl = byId('evidence-readback-status');
+  const digestEl = byId('evidence-receipt-digest');
+  const observedEl = byId('evidence-observed-at');
   let busy = false;
 
   function renderStatePills(activeState) {
@@ -45,6 +48,16 @@
     }
   }
 
+  function clearEvidenceFields() {
+    renderStatePills(null);
+    if (sourceShaEl) sourceShaEl.textContent = 'Not recorded';
+    if (commitShaEl) commitShaEl.textContent = 'Not recorded';
+    if (keyEl) keyEl.textContent = 'Not recorded';
+    if (readbackEl) readbackEl.textContent = 'Not verified';
+    if (digestEl) digestEl.textContent = 'Not recorded';
+    if (observedEl) observedEl.textContent = 'Not recorded';
+  }
+
   async function readJson(path) {
     const res = await fetch(path, {
       method: 'GET',
@@ -52,56 +65,64 @@
       cache: 'no-store',
       headers: { Accept: 'application/json' },
     });
-    const data = await res.json().catch(() => ({}));
-    return { ok: res.ok, status: res.status, data };
+    let data = null;
+    let parseError = false;
+    try {
+      data = await res.json();
+    } catch {
+      parseError = true;
+    }
+    return { ok: res.ok && !parseError, status: res.status, parseError, data };
   }
 
   async function inspectEvidence() {
     if (busy) return;
     busy = true;
     if (refreshBtn) refreshBtn.disabled = true;
-    if (statusEl) statusEl.textContent = 'Reading persisted execution receipts (read-only)…';
+    if (statusEl) statusEl.textContent = 'Reading historical completed branch receipt (read-only)…';
     try {
-      const [canary, connect] = await Promise.all([
-        readJson('/api/brain/github-branch-canary'),
-        readJson('/api/brain/connectivity'),
-      ]);
+      const canary = await readJson('/api/brain/github-branch-canary');
 
-      if (canary.status === 401 || canary.status === 403 || connect.status === 401 || connect.status === 403) {
-        renderStatePills(null);
+      if (canary.status === 401 || canary.status === 403) {
+        clearEvidenceFields();
         if (stateEl) stateEl.textContent = 'Owner sign-in required';
-        if (statusEl) statusEl.textContent = 'Owner authorization required to inspect execution receipts.';
+        if (statusEl) statusEl.textContent = 'Owner authorization required to inspect historical branch receipts.';
         return;
       }
 
-      const receipt = canary.ok ? canary.data?.receipt : null;
-      const mainSha = connect.ok ? connect.data?.github?.mainSha : null;
+      if (!canary.ok || canary.parseError || !canary.data || typeof canary.data !== 'object' || canary.data.ok !== true) {
+        clearEvidenceFields();
+        if (stateEl) stateEl.textContent = canary.parseError ? 'Unavailable (malformed response)' : `Unavailable (HTTP ${canary.status})`;
+        if (statusEl) statusEl.textContent = 'Receipt endpoint unavailable or returned malformed data. Stale evidence cleared; no absent or verified state inferred.';
+        return;
+      }
 
-      if (!receipt) {
-        renderStatePills(null);
-        if (stateEl) stateEl.textContent = 'No persisted receipt recorded';
-        if (shaEl) shaEl.textContent = mainSha || 'Not recorded';
-        if (keyEl) keyEl.textContent = 'Not recorded';
-        if (readbackEl) readbackEl.textContent = 'Not verified';
-        if (statusEl) statusEl.textContent = 'No branch execution receipt recorded yet; missing proof is never labeled verified.';
+      const receipt = canary.data.receipt ?? null;
+      if (!receipt || typeof receipt !== 'object') {
+        clearEvidenceFields();
+        if (stateEl) stateEl.textContent = 'No historical completed receipt recorded';
+        if (statusEl) statusEl.textContent = 'Endpoint confirmed no historical completed branch receipt is recorded yet.';
         return;
       }
 
       const classified = classifyExecutionState(receipt);
       renderStatePills(classified);
       if (stateEl) stateEl.textContent = classified;
-      if (shaEl) shaEl.textContent = receipt.commitSha || receipt.sourceSha || mainSha || 'Not recorded';
+      if (sourceShaEl) sourceShaEl.textContent = receipt.sourceSha || 'Not recorded';
+      if (commitShaEl) commitShaEl.textContent = receipt.commitSha || 'Not recorded';
       if (keyEl) keyEl.textContent = receipt.idempotencyKey || 'Not recorded';
       if (readbackEl) readbackEl.textContent = receipt.providerReadbackStatus || 'Not verified';
+      if (digestEl) digestEl.textContent = receipt.receiptDigest || receipt.grantId || receipt.auditId || 'Not recorded';
+      if (observedEl) observedEl.textContent = receipt.updatedAt || 'Not recorded';
       if (statusEl) {
         statusEl.textContent = classified === 'verified'
-          ? 'Receipt independently verified with matched provider readback.'
-          : 'Lifecycle state: ' + classified + '. Missing or unmatched provider readback is never promoted to verified.';
+          ? 'Historical completed receipt independently verified with matched provider readback. Does not establish live or mobile execution.'
+          : 'Historical receipt state: ' + classified + '. Missing or unmatched provider readback is never promoted to verified.';
       }
     } catch {
-      renderStatePills(null);
+      clearEvidenceFields();
       if (stateEl) stateEl.textContent = 'Unavailable';
-      if (statusEl) statusEl.textContent = 'Could not read execution receipts. No verified state inferred.';
+      if (statusEl) statusEl.textContent = 'Could not read historical branch receipt. Stale evidence cleared; no verified state inferred.';
     } finally {
       busy = false;
       if (refreshBtn) refreshBtn.disabled = false;
