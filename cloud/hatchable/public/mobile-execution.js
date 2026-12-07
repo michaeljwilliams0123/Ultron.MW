@@ -83,6 +83,20 @@
     return { ok: res.ok && !parseError, status: res.status, parseError, data };
   }
 
+  const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+  function hasReleaseEvidence(data) {
+    return isRecord(data) && data.ok !== false && data.schema === 'ultron.release-proof.v1' &&
+      isRecord(data.deployment) && typeof data.deployment.verified === 'boolean' &&
+      isRecord(data.council) && typeof data.council.verified === 'boolean';
+  }
+
+  function hasAutonomyProfile(data) {
+    return isRecord(data) && data.ok === true && isRecord(data.profile) &&
+      typeof data.profile.paused === 'boolean' && data.profile.maxPaidCents === 0 &&
+      Number.isSafeInteger(data.profile.version) && data.profile.version > 0;
+  }
+
   async function checkReadiness() {
     if (checking) return;
     checking = true;
@@ -100,7 +114,7 @@
         return;
       }
 
-      if (!proof.ok || !auto.ok) {
+      if (!proof.ok || !auto.ok || !hasReleaseEvidence(proof.data) || !hasAutonomyProfile(auto.data)) {
         clearStatuses('Unavailable', 'unavailable');
         if (noteEl) noteEl.textContent = 'Readiness endpoints returned an error or unreadable response. Stale statuses cleared.';
         return;
@@ -121,13 +135,11 @@
       const [flagLabel, flagState] = resolveMobileFlag(proof.data, auto.data);
       setStatus(flagEl, flagLabel, flagState);
 
-      const profile = auto.data?.profile;
-      if (auto.data?.ok === true && profile && profile.paused === false && profile.maxPaidCents === 0) {
-        setStatus(autonomyEl, `Valid · v${profile.version ?? '?'} ($0 cap)`, 'verified');
-      } else if (profile?.paused === true) {
+      const { paused, version } = auto.data.profile;
+      if (paused) {
         setStatus(autonomyEl, 'Paused', 'outstanding');
       } else {
-        setStatus(autonomyEl, 'Unavailable', 'unavailable');
+        setStatus(autonomyEl, `Valid · v${version} ($0 cap)`, 'verified');
       }
 
       if (noteEl) {
