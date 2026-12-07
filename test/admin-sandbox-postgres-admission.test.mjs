@@ -327,6 +327,7 @@ test('terminal reconciliation persists durable evidence, survives restart, holds
   assert.equal(neg.state,'reconcile-required');
   assert.equal(neg.resolved,false);
   assert.equal((await db.query('SELECT state FROM brain_admin_sandbox_attempts WHERE idempotency_key=$1',[first.r.idempotencyKey])).rows[0].state,'reconcile-required');
+  setting=true;
   assert.equal((await executeAdminSandboxOperation(second.p,makeServices(db))).reason,'duplicate-or-unknown-attempt');
 
   // Wrong installation identity and runtime pause are rejected before clearing slot.
