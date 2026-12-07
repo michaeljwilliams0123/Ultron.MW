@@ -133,8 +133,11 @@ receipts and independently verified compensation at the deployed source SHA.
 
 A single durable slot covers the fixed sandbox setting. A second request
 cannot consume its approval while the first is reserved or unresolved.
-Verified completion frees the slot. An uncertain provider outcome holds
-the slot; it must not be cleared or retried by timeout. A trusted reconciliation
+Verified completion frees the slot. If the executor stops before invoking
+the provider mutation, a durable `aborted-before-dispatch` record also frees the
+slot without restoring the consumed grant. A new attempt requires separate
+owner authorization. If the abort record cannot be confirmed, the executor
+reports an uncertain result. An uncertain provider outcome holds the slot; it must not be cleared or retried by timeout. A trusted reconciliation
 path, owner assertion verifier, and deployed composition remain release blockers.
 
 Migration `0060_admin_sandbox_admission.sql` preserves all 0046 resource

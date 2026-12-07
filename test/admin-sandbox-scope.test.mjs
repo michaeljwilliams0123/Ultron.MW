@@ -108,8 +108,8 @@ test('sandbox write holds when provider setting changes after durable reservatio
  const h=harness({changeWhileReserving:true});
  const p=plan();
  const result=await executor.executeAdminSandboxOperation(p,h.services);
- assert.equal(result.state,'reconcile-required');
- assert.equal(h.records.get(p.idempotencyKey).state,'reconcile-required');
+ assert.equal(result.state,'aborted-before-dispatch');
+ assert.equal(h.records.get(p.idempotencyKey).state,'aborted-before-dispatch');
  assert.equal(h.observe().setting,true);
  assert.equal(h.observe().writes,0);
 });
@@ -125,7 +125,17 @@ test('sandbox policy or credential loss at the durable fence prevents the write'
  const h=harness();
  h.services.ledger.assertDispatch=async()=>{throw Error('revoked')};
  const result=await executor.executeAdminSandboxOperation(plan(),h.services);
- assert.equal(result.state,'reconcile-required');
+ assert.equal(result.state,'aborted-before-dispatch');
  assert.equal(h.observe().writes,0);
- assert.equal(h.records.get(plan().idempotencyKey).state,'reconcile-required');
+ assert.equal(h.records.get(plan().idempotencyKey).state,'aborted-before-dispatch');
+});
+
+test('sandbox cannot report a pre-dispatch abort when its durable receipt is uncertain',async()=>{
+ const h=harness({changeWhileReserving:true});
+ h.services.ledger.mark=async()=>{throw Error('database unavailable')};
+ const result=await executor.executeAdminSandboxOperation(plan(),h.services);
+ assert.equal(result.state,'reconcile-required');
+ assert.equal(result.ledgerMarkFailed,true);
+ assert.equal(h.records.get(plan().idempotencyKey).state,'reserved');
+ assert.equal(h.observe().writes,0);
 });

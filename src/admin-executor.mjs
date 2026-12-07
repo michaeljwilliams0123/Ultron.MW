@@ -296,8 +296,9 @@ async function execute(plan,services,scope){
   // Reservation may itself wait long enough for authority to change.
   await assertCurrentAuthority();
  }catch{
-  return markOrResidual(services,{...intent,state:'reconcile-required'},
-   {state:'reconcile-required',reason:'authority-changed-before-dispatch',
+  const state=scope===SANDBOX?'aborted-before-dispatch':'reconcile-required';
+  return markOrResidual(services,{...intent,state},
+   {state,reason:'authority-changed-before-dispatch',
     operation:plan.operation,idempotencyKey:plan.idempotencyKey});
  }
  if(scope===SANDBOX){
@@ -310,8 +311,10 @@ async function execute(plan,services,scope){
    assertIdentity(identity,plan.operation,checkedTime,scope);
    assertApproval(approval,validation.planDigest,validation.requiresStepUp,checkedTime);
   }catch{
-   return markOrResidual(services,{...intent,state:'reconcile-required'},
-    {state:'reconcile-required',reason:'sandbox-precondition-or-authority-changed-before-dispatch',
+   // No provider mutation has been invoked. Preserve the consumed grant
+   // and close only this exact reservation; a fresh attempt needs a new grant.
+   return markOrResidual(services,{...intent,state:'aborted-before-dispatch'},
+    {state:'aborted-before-dispatch',reason:'sandbox-precondition-or-authority-changed-before-dispatch',
      operation:plan.operation,idempotencyKey:plan.idempotencyKey});
   }
  }

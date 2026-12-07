@@ -33,16 +33,17 @@ CREATE TABLE IF NOT EXISTS brain_admin_sandbox_attempts(
  grant_id TEXT NOT NULL UNIQUE REFERENCES brain_authority_grants(grant_id) ON DELETE RESTRICT,
  installation_id BIGINT NOT NULL CHECK(installation_id>0),
  expected_value BOOLEAN NOT NULL,
- state TEXT NOT NULL DEFAULT 'reserved' CHECK(state IN ('reserved','verified','reconcile-required')),
+ state TEXT NOT NULL DEFAULT 'reserved' CHECK(state IN ('reserved','verified','reconcile-required','aborted-before-dispatch')),
  dispatch_status INTEGER CHECK(dispatch_status BETWEEN 200 AND 599),
  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
  finished_at TIMESTAMPTZ,
  CHECK ((state='reserved')=(finished_at IS NULL)),
- CHECK (state<>'reserved' OR dispatch_status IS NULL),
+ CHECK (state NOT IN ('reserved','aborted-before-dispatch') OR dispatch_status IS NULL),
  CHECK (state<>'verified' OR (dispatch_status IS NOT NULL AND dispatch_status BETWEEN 200 AND 299))
 );
 -- This ledger covers exactly one repository setting. Uncertain outcomes keep
--- occupying the slot; only verified completion frees it.
+-- occupying the slot. Verified completion or a recorded abort before the
+-- executor invokes the provider write frees it; the used grant stays consumed.
 CREATE UNIQUE INDEX IF NOT EXISTS brain_admin_sandbox_one_unresolved
  ON brain_admin_sandbox_attempts ((TRUE))
  WHERE state IN ('reserved','reconcile-required');

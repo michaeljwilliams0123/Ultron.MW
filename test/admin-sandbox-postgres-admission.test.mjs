@@ -146,6 +146,20 @@ test('PostgreSQL admission and receipt lifecycle (synthetic preverified grants, 
   assert.deepEqual(await svc.ledger.reserve(primary.r),{created:false});
   await assert.rejects(prepare('bad-op',true,true,'actions.disable'),/check constraint/);
   await assert.rejects(prepare('bad-policy',true,true,'repository.settings.update',repo,hash),/check constraint/);
+  const aborted=await prepare('aborted',true);
+  assert.deepEqual(await svc.ledger.reserve(aborted.r),{created:true});
+  await assert.rejects(svc.ledger.mark({...aborted.r,state:'aborted-before-dispatch',dispatchStatus:200}),/receipt invalid/);
+  await svc.ledger.mark({...aborted.r,state:'aborted-before-dispatch'});
+  const abortedProof=(await db.query(
+   'SELECT state,dispatch_status FROM brain_admin_sandbox_attempts WHERE idempotency_key=$1',
+   [aborted.r.idempotencyKey])).rows[0];
+  assert.deepEqual(abortedProof,{state:'aborted-before-dispatch',dispatch_status:null});
+  const consumed=(await db.query(
+   'SELECT consumed_at FROM brain_admin_passkey_stepup_challenges WHERE challenge_id=$1',[aborted.cid])).rows[0];
+  assert.ok(consumed.consumed_at);
+  assert.deepEqual(await svc.ledger.reserve(aborted.r),{created:false});
+  await assert.rejects(svc.ledger.mark({...aborted.r,state:'verified',dispatchStatus:200}),/receipt unavailable/);
+  // A separate, authorized attempt may now reserve the slot.
   const hold=await prepare('hold',true);
   assert.deepEqual(await svc.ledger.reserve(hold.r),{created:true});
   await db.query('UPDATE brain_runtime_control SET paused=TRUE,version=version+1 WHERE id=1');

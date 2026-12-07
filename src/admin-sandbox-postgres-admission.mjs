@@ -80,7 +80,8 @@ export function createPostgresAdminSandboxAdmission({db,clock=()=>new Date().toI
  };
  const mark=async(record)=>{
   const args=intent(record);
-  if(!['verified','reconcile-required'].includes(record.state)||
+  if(!['verified','reconcile-required','aborted-before-dispatch'].includes(record.state)||
+   (record.state==='aborted-before-dispatch'&&record.dispatchStatus!==undefined)||
    (record.dispatchStatus!==undefined&&(!Number.isInteger(record.dispatchStatus)||record.dispatchStatus<200||record.dispatchStatus>599))||
    (record.state==='verified'&&!(record.dispatchStatus>=200&&record.dispatchStatus<300)))
    throw Error('Admin sandbox receipt invalid');
