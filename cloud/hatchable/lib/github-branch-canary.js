@@ -528,8 +528,8 @@ export async function runBranchCanary({db,prepared,envelope,publicJwk,appCredent
 
 /**
  * Reconciliation. Never sends a non-GET to GitHub, but it DOES write the local
- * ledger: in_flight -> reconcile_required on an absent/conflicting branch, and
- * -> completed (receipt) plus a brain_events audit row on a matching branch.
+ * ledger only on a matching branch: -> completed (receipt) plus a brain_events
+ * audit row. Negative readback must not release a possibly active writer.
  * Completed rows keep their immutable receipt but must independently pass
  * Task 5 again before reporting recovered success. Reserved and non-completed
  * terminal rows are reported without any write.
@@ -563,16 +563,19 @@ export async function reconcileBranchCanary({db,prepared,grantId,appCredentials,
  const response=await provider(fetchImpl,`${API}/repos/${REPO}/git/ref/heads/${intent.targetBranch}`,{
   headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json',
    'X-GitHub-Api-Version':'2022-11-28'}});
- if(response?.status===404){await hold(db,intent);fail('readback-not-found');}
+ // A negative snapshot is not proof that a live writer has stopped.
+ // Only the dispatching worker may hold its own row after a failed write.
+ // Otherwise reconcile could enable abandon while a provider POST is pending.
+ if(response?.status===404)fail('readback-not-found');
  if(response?.status!==200)fail('readback-unavailable');
  let ref;try{ref=await response.json();}catch{fail('readback-unavailable');}
  const commitSha=ref?.object?.sha;
  if(ref?.object?.type!=='commit'||!SHA40.test(commitSha||'')){
-  await hold(db,intent);fail('readback-conflict');}
+  fail('readback-conflict');}
  const readback=lineageReadback(fetchImpl,async()=>token);
  try{await readback({branch:intent.targetBranch,sourceSha:intent.sourceSha,
   commitSha,operationDigest:intent.operationDigest});}
- catch{await hold(db,intent);fail('readback-conflict');}
+ catch{fail('readback-conflict');}
  const receipt=await complete(db,intent,'reconciled_success',commitSha,clock());
  const audit=await createBranchAuditRecorder({db,sourceSha:intent.sourceSha,
   readback})(receipt);
