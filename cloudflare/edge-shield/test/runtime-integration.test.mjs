@@ -37,6 +37,15 @@ test('native Worker rejects discovery before origin but forwards supported metad
     assert.equal(positive.status,200);
     assert.deepEqual(await positive.json(),{path:'/.well-known/oauth-protected-resource/mcp'});
     assert.equal(calls,1,'positive control proves origin counter is functional');
+    for (const path of ['/', '/index.html?controls=1', '/__hatchable/events.js', '/api']) {
+      const response = await server.fetch(path);
+      assert.equal(response.status, 200, path);
+      assert.deepEqual(await response.json(), {path}, path);
+    }
+    const unknown = await server.fetch('/missing-page.html');
+    assert.equal(unknown.status, 404);
+    assert.deepEqual(await unknown.json(), {error:'not_found'});
+    assert.equal(calls,5,'unknown page must not request the origin');
   }finally{
     try{await server.close();}finally{
       await new Promise((resolve,reject)=>origin.close(err=>err?reject(err):resolve()));
@@ -138,5 +147,56 @@ test('meter read fails closed when credential or governor is missing',async()=>{
       assert.equal(res.headers.get('cache-control'),'no-store');
       assert.equal((await res.json()).error,secrets.METER_READ_TOKEN_SHA256===digest?'bandwidth_governor_unavailable':'meter_read_not_configured');
     }finally{await server.close();}
+  }
+});
+
+test('native Worker corrects only allowlisted Markdown responses from its origin', async () => {
+  const approved = ['/AGENTS.md', '/agent-guide.md', '/glossary.md', '/sitemap.md'];
+  const origin = createServer((req, res) => {
+    const scenario = new URL(req.url, 'http://fixture.invalid').searchParams.get('response');
+    const status = scenario === 'denied' ? 403 : scenario === 'missing' ? 404 : 200;
+    const type = scenario === 'fallback' ? 'text/html' : 'application/octet-stream';
+    res.writeHead(status, {
+      'Content-Type': type,
+      'Cache-Control': 'no-store',
+      'ETag': '"fixture-markdown"',
+    });
+    res.end('# Fixture bytes\n');
+  });
+  origin.listen(0, '127.0.0.1');
+  await once(origin, 'listening');
+  const server = createTestHarness();
+  try {
+    await server.update({ workers: [{
+      configPath: config('wrangler.runtime-test.json'),
+      vars: { HATCHABLE_CORE_ORIGIN: 'http://127.0.0.1:' + origin.address().port },
+      secrets: { ORIGIN_LOCK_SECRET: 'runtime-test-fixture-only' },
+    }] });
+    await server.listen();
+    for (const path of approved) {
+      for (const method of ['GET', 'HEAD']) {
+        const response = await server.fetch(path, { method });
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get('content-type'), 'text/markdown; charset=utf-8', path);
+        assert.equal(response.headers.get('etag'), '"fixture-markdown"');
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+        assert.equal(await response.text(), method === 'HEAD' ? '' : '# Fixture bytes\n');
+      }
+    }
+    for (const [path, method, status, type] of [
+      ['/other.md', 'GET', 404, 'application/json; charset=utf-8'],
+      ['/agent-guide.md', 'POST', 200, 'application/octet-stream'],
+      ['/agent-guide.md?response=denied', 'GET', 403, 'application/octet-stream'],
+      ['/agent-guide.md?response=missing', 'GET', 404, 'application/octet-stream'],
+      ['/agent-guide.md?response=fallback', 'GET', 200, 'text/html'],
+    ]) {
+      const response = await server.fetch(path, { method, redirect: 'manual' });
+      assert.equal(response.status, status, path);
+      assert.equal(response.headers.get('content-type'), type, path);
+    }
+  } finally {
+    try { await server.close(); } finally {
+      await new Promise((resolve, reject) => origin.close(err => err ? reject(err) : resolve()));
+    }
   }
 });
