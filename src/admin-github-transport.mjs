@@ -78,8 +78,12 @@ function createTransport({getToken,fetchImpl=globalThis.fetch},allowed,bodyAllow
     // An outbound mutation may have committed; caller must reconcile.
     throw Error('Admin transport outcome unknown; reconcile external state');
    }
-   if(!response?.ok)
-    throw Error('Admin transport GitHub HTTP '+String(response?.status??'unknown'));
+   if(!response?.ok){
+    const status=response?.status;
+    const error=Error('Admin transport GitHub HTTP '+(Number.isInteger(status)?status:'unknown'));
+    if(Number.isInteger(status)&&status>=400&&status<=599)error.status=status;
+    throw error;
+   }
    if(method==='GET'){
     try{return await response.json()}catch{throw Error('Admin transport unreadable GitHub readback')}
    }

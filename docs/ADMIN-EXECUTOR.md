@@ -208,3 +208,29 @@ is not approval and must be investigated before attempting another write.
 Production grant issuance, the owner confirmation UI, authenticated sandbox
 installation wiring, multi-session tests and reconciliation are separate
 requirements. This route does not satisfy production write acceptance.
+
+### #629: signed-grant preparation and trusted Node runtime candidate
+
+The default-off sandbox passkey endpoint also accepts prepare-signed with
+plan, credentialId and an owner-signed envelope (payload and signature).
+The server reads the pinned public key from its own configuration, verifies
+the exact operation/resource/digest, current profile and stop versions, and
+short grant lifetime; then atomically inserts the grant and an unverified
+challenge. Generic delegated grant consumption cannot admit this operation.
+The existing submit mode uses the returned grant ID and requires a genuine
+WebAuthn assertion over that challenge. The owner must supply the envelope
+from the separate owner-controlled signer; never upload the private key.
+
+src/admin-sandbox-runtime.mjs composes the PostgreSQL admission adapter,
+the sandbox executor and the narrow GitHub transport in a trusted Node
+process. It checks the verified owner grant before credential exchange,
+verifies the configured Admin App and its installation on the fixed repository,
+requests one-repository administration-write/metadata-read scope, binds
+readback and dispatch to the same in-memory token, and attempts revocation
+on exit. No token or private key appears in the return value. Uncertain
+effects are never replayed; failed token cleanup is explicit.
+
+This is source-only candidate wiring. A hosted execution endpoint, mobile
+owner confirmation UI, independent production credential configuration and
+live forward/restoration evidence remain outstanding. Do not enable flags,
+publish the route or treat synthetic test receipts as production approval.

@@ -1,4 +1,5 @@
 import {verifyOwnerPasskeyAssertion} from './webauthn-owner.js';
+import {verifyDelegatedGrant} from './security-adjudicator.js';
 
 const OWNER='michaeljwilliams0123';
 const REPO=OWNER+'/Ultron.MW-Admin-Sandbox';
@@ -47,6 +48,30 @@ const BEGIN=`WITH eligible AS MATERIALIZED (
  SELECT $6,$7,credential_id,grant_id,'mcp:ultron','repository.settings.update',$4,$5,
  profile_version,stop_version,expires_at FROM eligible WHERE expires_at>clock_timestamp()
  ON CONFLICT DO NOTHING RETURNING challenge_id,expires_at`;
+// Only an independently signed exact-plan grant can enter this preparation path.
+ // Grant and unverified challenge are committed together. The signed stop/profile
+ // versions remain bound to the challenge, not merely to its later submission.
+const BEGIN_SIGNED=`WITH eligible AS MATERIALIZED (
+ SELECT k.credential_id,a.version AS profile_version,c.version AS stop_version,
+ LEAST(cap.approved_until,$8::timestamptz,$11::timestamptz,statement_timestamp()+interval '2 minutes') AS expires_at
+ FROM brain_owner_passkeys k
+ JOIN brain_admin_passkey_capabilities cap ON cap.credential_id=k.credential_id
+ JOIN brain_owner_autonomy_profile a ON a.id=1 JOIN brain_runtime_control c ON c.id=1
+ WHERE k.credential_id=$2 AND k.revoked_at IS NULL AND cap.allow_admin_executor
+ AND cap.approved_until>clock_timestamp() AND a.owner='michaeljwilliams0123'
+ AND a.preset='release' AND a.max_paid_cents=0 AND NOT c.paused
+ AND a.version=$9 AND c.version=$10 AND $11::timestamptz>clock_timestamp()
+ FOR SHARE OF k,cap,a,c
+), admitted AS (
+ INSERT INTO brain_authority_grants(grant_id,objective_id,actor,operation,resource,policy_sha,expires_at)
+ SELECT $1,$3,'mcp:ultron','repository.settings.update',$4,$5,expires_at
+ FROM eligible WHERE expires_at>clock_timestamp()
+ ON CONFLICT(grant_id) DO NOTHING RETURNING grant_id,expires_at
+) INSERT INTO brain_admin_passkey_stepup_challenges
+ (challenge_id,challenge,credential_id,owner_grant_id,actor,operation,resource,policy_sha,profile_version,stop_version,expires_at)
+ SELECT $6,$7,e.credential_id,g.grant_id,'mcp:ultron','repository.settings.update',$4,$5,
+ e.profile_version,e.stop_version,g.expires_at FROM eligible e JOIN admitted g ON true
+ RETURNING challenge_id,expires_at`;
 const MATCH=`ch.challenge_id=$6 AND ch.credential_id=$2 AND ch.actor=g.actor
  AND ch.operation=g.operation AND ch.resource=$4 AND ch.policy_sha=$5
  AND ch.verified_at IS NULL AND ch.consumed_at IS NULL AND ch.expires_at>clock_timestamp()
@@ -68,10 +93,26 @@ const CLAIM=`WITH matched AS MATERIALIZED (
  FROM counter WHERE ch.challenge_id=counter.challenge_id
  AND ch.verified_at IS NULL AND ch.consumed_at IS NULL RETURNING ch.challenge_id`;
 
-export async function handleAdminSandboxPasskey({db,body}){
+export async function handleAdminSandboxPasskey({db,body,publicJwk}){
  try{
   const b=await binding(body?.plan);
-  if(!b||!grantValid(body.grantId)||!encoded(body.credentialId,16,1024))return hold('step-up-request-invalid');
+  if(!b||!encoded(body.credentialId,16,1024))return hold('step-up-request-invalid');
+  if(body.mode==='prepare-signed'&&exact(body,['mode','plan','credentialId','envelope'])&&exact(body.envelope,['payload','signature'])){
+   let grant;
+   try{grant=await verifyDelegatedGrant({envelope:body.envelope,publicJwk,allowAdminSandbox:true,
+    request:{actor:'mcp:ultron',objectiveId:body.plan.idempotencyKey,operation:OP,resource:b.resource,administrativeChange:true}});}
+   catch{return hold('signed-grant-invalid');}
+   if(!grantValid(grant.grantId))return hold('signed-grant-invalid');
+   const challengeId='admin-stepup-'+crypto.randomUUID();
+   const challenge=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+    .replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+   const r=await db.query(BEGIN_SIGNED,[grant.grantId,body.credentialId,body.plan.idempotencyKey,b.resource,POLICY,
+    challengeId,challenge,b.expiresAt,grant.profileVersion,grant.stopVersion,grant.expiresAt]);
+   if(r.rows?.length!==1)return hold('signed-grant-ineligible-or-used');
+   return {ok:true,status:'prepared',grantId:grant.grantId,challengeId,challenge,credentialId:body.credentialId,rpId:RP,
+    userVerification:'required',expiresAt:new Date(r.rows[0].expires_at).toISOString(),planDigest:b.digest,providerWrites:0};
+  }
+  if(!grantValid(body.grantId))return hold('step-up-request-invalid');
   const args=[body.grantId,body.credentialId,body.plan.idempotencyKey,b.resource,POLICY];
   if(body.mode==='prepare'&&exact(body,['mode','plan','grantId','credentialId'])){
    const challengeId='admin-stepup-'+crypto.randomUUID();
