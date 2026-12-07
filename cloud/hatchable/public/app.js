@@ -37,8 +37,9 @@
     fingerprint.textContent = 'Author fingerprint: ' + author.fingerprint;
     const status = document.createElement('p');
     status.className = 'muted';
-    status.textContent = author.binding ? 'Work route enrolled · check each task receipt for execution' :
-      'Not bound · enrollment needed from Mike’s account';
+    status.textContent = author.binding?.status === 'enrolled' ?
+      'Historical Work enrollment · current account authentication and event delivery unverified' :
+      'Not bound · enrollment needed from the intended account';
     card.append(name, alias, fingerprint, status);
     if (author.binding) {
       const binding = document.createElement('code');
@@ -55,7 +56,7 @@
     $('codex-author-cards').append(card);
     const option = document.createElement('option');
     option.value = author.id;
-    option.textContent = author.name + (author.binding ? '' : ' (not bound)');
+    option.textContent = author.name + (author.binding?.status === 'enrolled' ? ' (historical enrollment)' : ' (not bound)');
     option.selected = Boolean(author.binding);
     $('codex-author').append(option);
   }

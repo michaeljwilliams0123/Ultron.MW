@@ -170,6 +170,11 @@ required = false
 description = "Owner opt-in for the C04 PR-comment canary. Exactly 'true' enables it; unset or any other value keeps it disabled (default off)."
 
 
+[[secret]]
+name = "ULTRON_GITHUB_BRANCH_PASSKEY_ENABLED"
+required = false
+description = "Owner opt-in for the one-branch mobile GitHub canary. Exactly true enables it after verified release; unset or any other value holds the route. Does not authorize any individual write."
+
 # UUAM: optional signed Cloudflare -> Hatchable staging inbox.
 # Intentionally disabled unless owner configures the opt-in and shared HMAC.
 # No value or privileged GitHub App credential is stored in source.

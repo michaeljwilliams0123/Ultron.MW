@@ -97,16 +97,22 @@ export async function recordGovernanceAcceptance({db,request,observeMain,observe
  if(prior)return prior.fingerprint===fingerprint?
   held(prior.reason,{reused:true,receipt:prior}):invalid('idempotency-conflict');
 
+ const unavailable=evidenceStage=>Object.freeze({
+  ...uncertain('governance-evidence-unavailable'),evidenceStage
+ });
  let authority,main;
  try{
   const result=await db.query(AUTH);
   authority=result?.rows?.length===1?result.rows[0]:null;
-  main=await observeMain();
- }catch{return uncertain('governance-evidence-unavailable');}
+ }catch{return unavailable('authority-read');}
  if(authority?.owner!==OWNER||!Number.isSafeInteger(authority.profileVersion)||
    !Number.isSafeInteger(authority.stopVersion)||typeof authority.paused!=='boolean'||
-   authority.maxPaidCents!==0||!SHA.test(main?.sha||''))
-  return uncertain('governance-evidence-unavailable');
+   authority.maxPaidCents!==0)
+  return unavailable('authority-validation');
+ try{main=await observeMain();}
+ catch{return unavailable('github-main-read');}
+ if(!SHA.test(main?.sha||''))
+  return unavailable('github-main-validation');
 
  const observed={mainSha:main.sha,owner:authority.owner,
   profileVersion:authority.profileVersion,stopVersion:authority.stopVersion,
