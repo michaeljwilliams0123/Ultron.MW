@@ -293,3 +293,105 @@ test('lost durable dispatch claim acknowledgment blocks both dispatch and pre-se
   assert.equal((await db.query('SELECT consumed_at FROM brain_admin_passkey_stepup_challenges WHERE challenge_id=$1',[next.cid])).rows[0].consumed_at,null);
  }finally{await db.close();}
 });
+
+
+test('acknowledged reconciliation persists durable evidence, holds negative reads, and blocks replay',async()=>{
+ const {PGlite}=await import('@electric-sql/pglite');
+ const {reconcileAdminSandboxAttempt}=await import('../src/admin-executor.mjs');
+ const db=new PGlite();
+ try{
+  const {prepare,clock}=await prepareDatabase(db);
+  const first=await prepare('reconcile-pglite',true);
+  const second=await prepare('reconcile-next',false);
+  let setting=false;
+  const makeServices=(database,readbackFails=false)=>{let sent=false;return ({
+   ...createPostgresAdminSandboxAdmission({db:database,clock}),clock,
+   identity:{read:async()=>({
+    source:'github-installation-token-readback',verified:true,principal:'admin-app',
+    repository:repo,repositoryId:1475989901,installationId:123,actorRef:'github-app:admin-sandbox',
+    expiresAt:new Date(Date.now()+180000).toISOString(),permissions:{metadata:'read',administration:'write'}
+   })},
+   github:{request:async(method)=>{
+    if(method==='PATCH'){setting=!setting;sent=true;return {status:200};}
+    if(readbackFails&&sent)throw Error('readback unavailable');
+    return {id:1475989901,full_name:repo,delete_branch_on_merge:setting};
+   }}
+  });};
+  const outcome=await executeAdminSandboxOperation(first.p,makeServices(db,true));
+  assert.equal(outcome.state,'reconcile-required');
+  assert.equal(outcome.reason,'write-acknowledged-readback-unavailable');
+
+  // Negative readback (provider still false) records evidence but keeps slot occupied.
+  setting=false;
+  const neg=await reconcileAdminSandboxAttempt(first.r,makeServices(db));
+  assert.equal(neg.state,'reconcile-required');
+  assert.equal(neg.resolved,false);
+  assert.equal((await db.query('SELECT state FROM brain_admin_sandbox_attempts WHERE idempotency_key=$1',[first.r.idempotencyKey])).rows[0].state,'reconcile-required');
+  setting=true;
+  assert.equal((await executeAdminSandboxOperation(second.p,makeServices(db))).reason,'duplicate-or-unknown-attempt');
+
+  // Wrong installation identity and runtime pause are rejected before clearing slot.
+  await assert.rejects(reconcileAdminSandboxAttempt({...first.r,installationId:999},makeServices(db)),/installation identity mismatch/);
+
+
+  // Simulated restart (fresh adapter) observes setting=true and atomically resolves once.
+  setting=true;
+  const pos=await reconcileAdminSandboxAttempt(first.r,makeServices(db));
+  assert.equal(pos.state,'reconciled-verified');
+  assert.equal(pos.resolved,true);
+  const row=(await db.query('SELECT state,reconciled_at,reconcile_evidence_digest FROM brain_admin_sandbox_attempts WHERE idempotency_key=$1',[first.r.idempotencyKey])).rows[0];
+  assert.equal(row.state,'reconciled-verified');
+  assert.ok(row.reconciled_at);
+  assert.equal(row.reconcile_evidence_digest,pos.evidenceDigest);
+
+  // Duplicate resolution and tampering with reconciliation history are rejected.
+  await assert.rejects(reconcileAdminSandboxAttempt(first.r,makeServices(db)),/already resolved/);
+  await assert.rejects(db.query('DELETE FROM brain_admin_sandbox_reconciliations'),/immutable/);
+  await assert.rejects(db.query("UPDATE brain_admin_sandbox_attempts SET state='reserved' WHERE idempotency_key=$1",[first.r.idempotencyKey]),/immutable/);
+  assert.equal((await db.query('SELECT count(*)::int AS c FROM brain_admin_sandbox_reconciliations WHERE idempotency_key=$1',[first.r.idempotencyKey])).rows[0].c,2);
+
+  // Original grant remains unreplayable, while a separately authorized inverse can now proceed.
+  await assert.rejects(executeAdminSandboxOperation(first.p,makeServices(db)),/step-up unavailable/);
+  const nextOutcome=await executeAdminSandboxOperation(second.p,makeServices(db,true));
+  assert.equal(nextOutcome.state,'reconcile-required');
+  // Reconcile the second attempt after restoring setting=false.
+  setting=false;
+  const secondPos=await reconcileAdminSandboxAttempt(second.r,makeServices(db));
+  assert.equal(secondPos.state,'reconciled-verified');
+  const third=await prepare('reconcile-stop',true);
+  assert.equal((await executeAdminSandboxOperation(third.p,makeServices(db,true))).state,'reconcile-required');
+  await db.query('UPDATE brain_runtime_control SET paused=TRUE,version=version+1 WHERE id=1');
+  await assert.rejects(reconcileAdminSandboxAttempt(third.r,makeServices(db)),/paused or revoked/);
+  await db.query('UPDATE brain_runtime_control SET paused=FALSE,version=version+1 WHERE id=1');
+  await assert.rejects(reconcileAdminSandboxAttempt(third.r,makeServices(db)),/unavailable/);
+  assert.equal((await db.query('SELECT state FROM brain_admin_sandbox_attempts WHERE idempotency_key=$1',[third.r.idempotencyKey])).rows[0].state,'reconcile-required');
+ }finally{await db.close();}
+});
+
+test('active or unattributed dispatch cannot release the execution slot on matching readback',async()=>{
+ const {PGlite}=await import('@electric-sql/pglite');
+ const {reconcileAdminSandboxAttempt}=await import('../src/admin-executor.mjs');
+ const db=new PGlite();
+ try{
+  const {prepare,clock}=await prepareDatabase(db);
+  const first=await prepare('claim-active',true);
+  const next=await prepare('claim-other',false);
+  const svc=createPostgresAdminSandboxAdmission({db,clock});
+  assert.deepEqual(await svc.ledger.reserve(first.r),{created:true});
+  await svc.ledger.assertDispatch(first.r);
+  const services={...svc,clock,identity:{read:async()=>({
+    source:'github-installation-token-readback',verified:true,principal:'admin-app',
+    repository:repo,repositoryId:1475989901,installationId:123,actorRef:'github-app:admin-sandbox',
+    expiresAt:first.p.expiresAt,permissions:{metadata:'read',administration:'write'}
+   })},github:{request:async(method)=>{assert.equal(method,'GET');return {id:1475989901,full_name:repo,delete_branch_on_merge:true};}}};
+  await assert.rejects(reconcileAdminSandboxAttempt(first.r,services),/unavailable/);
+  assert.deepEqual(await svc.ledger.reserve(next.r),{created:false});
+  assert.equal((await db.query('SELECT state FROM brain_admin_sandbox_attempts WHERE idempotency_key=$1',[first.r.idempotencyKey])).rows[0].state,'reserved');
+  await svc.ledger.mark({...first.r,state:'reconcile-required'});
+  const result=await reconcileAdminSandboxAttempt(first.r,services);
+  assert.equal(result.resolved,false);
+  assert.deepEqual(await svc.ledger.reserve(next.r),{created:false});
+  assert.equal((await db.query('SELECT state FROM brain_admin_sandbox_attempts WHERE idempotency_key=$1',[first.r.idempotencyKey])).rows[0].state,'reconcile-required');
+  await assert.rejects(db.query("UPDATE brain_admin_sandbox_attempts SET state='reconciled-verified',reconciled_at=clock_timestamp(),reconcile_evidence_digest=$2 WHERE idempotency_key=$1",[first.r.idempotencyKey,'c'.repeat(64)]),/immutable|evidence/);
+ }finally{await db.close();}
+});

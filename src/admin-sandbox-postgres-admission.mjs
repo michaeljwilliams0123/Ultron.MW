@@ -93,12 +93,33 @@ export function createPostgresAdminSandboxAdmission({db,clock=()=>new Date().toI
    RETURNING idempotency_key AS key`,[...args,record.state,record.dispatchStatus??null]);
   if(found.length!==1||found[0].key!==args[0])throw Error('Admin sandbox receipt unavailable');
  };
+ const reconcile=async(record)=>{
+  if(record?.schema!=='ultron.admin.reconcile.v1'||
+   !KEY.test(record.idempotencyKey||'')||!SHA.test(record.planDigest||'')||
+   typeof record.grantId!=='string'||record.grantId.length<6||record.grantId.length>256||
+   !Number.isSafeInteger(record.installationId)||record.installationId<1||
+   typeof record.expectedValue!=='boolean'||typeof record.observedValue!=='boolean'||
+   record.targetValue!==!record.expectedValue||!SHA.test(record.evidenceDigest||'')||
+   typeof record.observedAt!=='string')
+   throw Error('Admin sandbox reconciliation record invalid');
+  const nowMs=Date.parse(clock()),obsMs=Date.parse(record.observedAt);
+  if(!Number.isFinite(nowMs)||!Number.isFinite(obsMs)||obsMs>nowMs+5000||nowMs-obsMs>60*1000)
+   throw Error('Admin sandbox reconciliation evidence stale or invalid');
+  const reconciliationId='reconcile:'+crypto.randomUUID();
+  const found=await rows('SELECT brain_reconcile_admin_sandbox($1,$2,$3,$4,$5,$6,$7,$8,$9) AS outcome',
+   [reconciliationId,record.idempotencyKey,record.planDigest,record.grantId,record.installationId,
+    record.expectedValue,record.observedValue,record.evidenceDigest,record.observedAt]);
+  const outcome=found[0]?.outcome;
+  if(found.length!==1||!['reconciled-verified','held-negative-readback','held-unattributed-readback'].includes(outcome))
+   throw Error('Admin sandbox reconciliation unavailable or already resolved');
+  return Object.freeze({outcome,reconciliationId,evidenceDigest:record.evidenceDigest});
+ };
  const readControl=async()=>{
   const found=await rows('SELECT paused FROM brain_runtime_control WHERE id=1');
   if(found.length!==1||typeof found[0].paused!=='boolean')throw Error('Admin sandbox stop state unavailable');
   // Credential revocation and grant expiry are checked by verify/dispatch.
   return {paused:found[0].paused,revoked:false};
  };
- return Object.freeze({authority:Object.freeze({verify}),ledger:Object.freeze({reserve,assertDispatch,mark}),
+ return Object.freeze({authority:Object.freeze({verify}),ledger:Object.freeze({reserve,assertDispatch,mark,reconcile}),
   control:Object.freeze({read:readControl})});
 }

@@ -354,3 +354,93 @@ async function execute(plan,services,scope){
     idempotencyKey:plan.idempotencyKey});
  }
 }
+
+
+export async function reconcileAdminSandboxAttempt(attempt,services){
+ check(services?.clock&&services?.control?.read&&services?.identity?.read&&
+  services?.ledger?.reconcile&&services?.github?.request,
+  'Admin trusted service adapter missing');
+ check(attempt?.schema==='ultron.admin.attempt.v1'&&
+  attempt.repository===SANDBOX.repository&&
+  attempt.operation==='repository.settings.update'&&
+  ID_KEY.test(attempt.idempotencyKey||'')&&
+  /^[a-f0-9]{64}$/.test(attempt.planDigest||'')&&
+  typeof attempt.grantId==='string'&&attempt.grantId.length>=6&&attempt.grantId.length<=256&&
+  positiveId(attempt.installationId)&&
+  exactKeys(attempt.precondition,['value'])&&
+  typeof attempt.precondition.value==='boolean',
+  'Admin reconciliation attempt invalid');
+ let minObservedTime=-Infinity;
+ for(const stamp of [attempt.observedAt,attempt.createdAt,attempt.dispatchClaimedAt]){
+  if(stamp!==undefined){
+   const parsed=instant(stamp);
+   check(Number.isFinite(parsed),'Admin reconciliation attempt timestamp invalid');
+   if(parsed>minObservedTime)minObservedTime=parsed;
+  }
+ }
+ const now=services.clock(),time=instant(now);
+ check(Number.isFinite(time),'Admin reconciliation time invalid');
+ const controls=await services.control.read();
+ check(controls?.paused===false&&controls.revoked===false,'Admin stopped: paused or revoked');
+ const identity=await services.identity.read();
+ assertIdentity(identity,'repository.settings.update',time,SANDBOX);
+ check(identity.installationId===attempt.installationId,
+  'Admin reconciliation installation identity mismatch');
+ const observed=await services.github.request('GET','/repos/'+SANDBOX.repository);
+ check(observed?.id===SANDBOX.repositoryId&&
+  observed?.full_name===SANDBOX.repository&&
+  typeof observed?.delete_branch_on_merge==='boolean',
+  'Admin reconciliation provider readback invalid');
+ const checkedAt=services.clock(),checkedTime=instant(checkedAt);
+ check(Number.isFinite(checkedTime),'Admin reconciliation time invalid');
+ const observedAt=observed.observedAt!==undefined?observed.observedAt:checkedAt;
+ const observedTime=instant(observedAt);
+ check(Number.isFinite(observedTime)&&
+  observedTime>=minObservedTime&&
+  observedTime<=checkedTime+5000&&
+  checkedTime-observedTime<=60*1000,
+  'Admin reconciliation evidence stale or invalid');
+ const currentControls=await services.control.read();
+ check(currentControls?.paused===false&&currentControls.revoked===false,'Admin stopped: paused or revoked');
+ const currentIdentity=await services.identity.read();
+ assertIdentity(identity,'repository.settings.update',checkedTime,SANDBOX);
+ assertIdentity(currentIdentity,'repository.settings.update',checkedTime,SANDBOX);
+ check(currentIdentity.installationId===identity.installationId&&
+  currentIdentity.actorRef===identity.actorRef,
+  'Admin identity changed during reconciliation');
+ const expectedValue=attempt.precondition.value;
+ const targetValue=!expectedValue;
+ const observedValue=observed.delete_branch_on_merge;
+ const evidenceDigest=createHash('sha256').update(JSON.stringify({
+  schema:'ultron.admin.sandbox-reconcile-evidence.v1',
+  repository:SANDBOX.repository,repositoryId:SANDBOX.repositoryId,
+  idempotencyKey:attempt.idempotencyKey,planDigest:attempt.planDigest,
+  grantId:attempt.grantId,installationId:identity.installationId,
+  actorRef:identity.actorRef,expectedValue,observedValue,targetValue,observedAt
+ })).digest('hex');
+ const persisted=await services.ledger.reconcile({
+  schema:'ultron.admin.reconcile.v1',
+  idempotencyKey:attempt.idempotencyKey,
+  planDigest:attempt.planDigest,
+  grantId:attempt.grantId,
+  installationId:identity.installationId,
+  expectedValue,observedValue,targetValue,evidenceDigest,observedAt
+ });
+ if(observedValue===targetValue&&persisted?.outcome==='reconciled-verified'){
+  return Object.freeze({
+   state:'reconciled-verified',resolved:true,
+   operation:attempt.operation,idempotencyKey:attempt.idempotencyKey,
+   planDigest:attempt.planDigest,observedValue,evidenceDigest,
+   reconciliationId:persisted.reconciliationId??null
+  });
+ }
+ const heldOutcome=observedValue===targetValue?'held-unattributed-readback':'held-negative-readback';
+ check(persisted?.outcome===heldOutcome,
+  'Admin sandbox reconciliation unavailable or already resolved');
+ return Object.freeze({
+  state:'reconcile-required',resolved:false,reason:heldOutcome==='held-unattributed-readback'?'provider-effect-unattributed':'provider-effect-not-observed',
+  operation:attempt.operation,idempotencyKey:attempt.idempotencyKey,
+  planDigest:attempt.planDigest,observedValue,evidenceDigest,
+  reconciliationId:persisted.reconciliationId??null
+ });
+}
