@@ -38,6 +38,7 @@
   const keyEl = byId('evidence-idempotency-key');
   const readbackEl = byId('evidence-readback-status');
   const digestEl = byId('evidence-receipt-digest');
+  const auditEl = byId('evidence-audit-id');
   const observedEl = byId('evidence-observed-at');
   let busy = false;
 
@@ -55,6 +56,7 @@
     if (keyEl) keyEl.textContent = 'Not recorded';
     if (readbackEl) readbackEl.textContent = 'Not verified';
     if (digestEl) digestEl.textContent = 'Not recorded';
+    if (auditEl) auditEl.textContent = 'Not recorded';
     if (observedEl) observedEl.textContent = 'Not recorded';
   }
 
@@ -97,11 +99,26 @@
         return;
       }
 
-      const receipt = canary.data.receipt ?? null;
-      if (!receipt || typeof receipt !== 'object') {
+      const receipt = canary.data.receipt;
+      if (Object.prototype.hasOwnProperty.call(canary.data, 'receipt') && receipt === null) {
         clearEvidenceFields();
         if (stateEl) stateEl.textContent = 'No historical completed receipt recorded';
         if (statusEl) statusEl.textContent = 'Endpoint confirmed no historical completed branch receipt is recorded yet.';
+        return;
+      }
+
+      // This endpoint exposes completed historical receipts only.
+      // A matched readback requires the durable audit digest and audit identifier.
+      const hasAudit = /^[a-f0-9]{64}$/.test(receipt?.receiptDigest || '') &&
+        /^[1-9][0-9]*$/.test(String(receipt?.auditId ?? ''));
+      if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt) ||
+          receipt.state !== 'completed' || !/^[a-f0-9]{40}$/.test(receipt.commitSha || '') ||
+          typeof receipt.idempotencyKey !== 'string' || !receipt.idempotencyKey ||
+          !['matched', 'unverified'].includes(receipt.providerReadbackStatus) ||
+          (receipt.providerReadbackStatus === 'matched' && !hasAudit)) {
+        clearEvidenceFields();
+        if (stateEl) stateEl.textContent = 'Unavailable (malformed receipt)';
+        if (statusEl) statusEl.textContent = 'Historical receipt failed its evidence contract. No absent or verified state inferred.';
         return;
       }
 
@@ -112,7 +129,8 @@
       if (commitShaEl) commitShaEl.textContent = receipt.commitSha || 'Not recorded';
       if (keyEl) keyEl.textContent = receipt.idempotencyKey || 'Not recorded';
       if (readbackEl) readbackEl.textContent = receipt.providerReadbackStatus || 'Not verified';
-      if (digestEl) digestEl.textContent = receipt.receiptDigest || receipt.grantId || receipt.auditId || 'Not recorded';
+      if (digestEl) digestEl.textContent = hasAudit ? receipt.receiptDigest : 'Not recorded';
+      if (auditEl) auditEl.textContent = hasAudit ? String(receipt.auditId) : 'Not recorded';
       if (observedEl) observedEl.textContent = receipt.updatedAt || 'Not recorded';
       if (statusEl) {
         statusEl.textContent = classified === 'verified'

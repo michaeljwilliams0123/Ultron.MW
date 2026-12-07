@@ -18,6 +18,7 @@ test('Wave 5 monitoring.html labels historical scope, 7 reference lifecycle stat
   assert.match(html, /id="evidence-readback-status"/);
   assert.match(html, /id="evidence-receipt-digest"/);
   assert.match(html, /id="evidence-observed-at"/);
+  assert.match(html, /id="evidence-audit-id"/);
   assert.match(html, /src="\/evidence-dashboard\.js"/);
 });
 
@@ -52,6 +53,7 @@ function createEvidenceFixture(handler) {
     'evidence-readback-status': makeNode(),
     'evidence-receipt-digest': makeNode(),
     'evidence-observed-at': makeNode(),
+    'evidence-audit-id': makeNode(),
     'evidence-pill-provider-acknowledged': makeNode(),
     'evidence-pill-verified': makeNode(),
   };
@@ -75,6 +77,8 @@ test('Wave 5 distinguishes commit vs source SHA, never substitutes mainSha, and 
             commitSha: 'c'.repeat(40),
             idempotencyKey: 'ultron-task-hb-1234',
             grantId: 'grant-99',
+            receiptDigest: 'd'.repeat(64),
+            auditId: 42,
             updatedAt: '2026-12-03T12:00:00Z',
           },
         }),
@@ -96,7 +100,8 @@ test('Wave 5 distinguishes commit vs source SHA, never substitutes mainSha, and 
   assert.equal(ids['evidence-source-sha'].textContent, 'Not recorded');
   assert.equal(ids['evidence-commit-sha'].textContent, 'c'.repeat(40));
   assert.equal(ids['evidence-idempotency-key'].textContent, 'ultron-task-hb-1234');
-  assert.equal(ids['evidence-receipt-digest'].textContent, 'grant-99');
+  assert.equal(ids['evidence-receipt-digest'].textContent, 'd'.repeat(64));
+  assert.equal(ids['evidence-audit-id'].textContent, '42');
   assert.equal(ids['evidence-observed-at'].textContent, '2026-12-03T12:00:00Z');
 
   // 2. 503 after success -> clears all stale fields and pills
@@ -110,6 +115,7 @@ test('Wave 5 distinguishes commit vs source SHA, never substitutes mainSha, and 
   assert.equal(ids['evidence-readback-status'].textContent, 'Not verified');
   assert.equal(ids['evidence-receipt-digest'].textContent, 'Not recorded');
   assert.equal(ids['evidence-observed-at'].textContent, 'Not recorded');
+  assert.equal(ids['evidence-audit-id'].textContent, 'Not recorded');
 
   // 3. Malformed JSON 200 -> Unavailable, not absent
   mode = 'malformed_json';
@@ -134,4 +140,25 @@ test('Wave 5 distinguishes commit vs source SHA, never substitutes mainSha, and 
   await ids['evidence-refresh'].listeners.click();
   await new Promise((r) => setImmediate(r));
   assert.equal(ids['evidence-lifecycle-state'].textContent, 'Owner sign-in required');
+});
+
+test('historical receipt inspector rejects malformed envelopes and never substitutes a grant for evidence', async () => {
+  const valid = {state:'completed', commitSha:'c'.repeat(40), idempotencyKey:'ultron-task-hb-1234', grantId:'grant-99', receiptDigest:'d'.repeat(64), auditId:42, providerReadbackStatus:'matched', updatedAt:'2026-12-03T12:00:00Z'};
+  let payload={ok:true,receipt:valid};
+  const ids=createEvidenceFixture(async()=>({ok:true,status:200,json:async()=>payload}));
+  const inspect=async()=>{ids['evidence-refresh'].listeners.click();await new Promise(r=>setImmediate(r));};
+  await inspect();
+  assert.equal(ids['evidence-lifecycle-state'].textContent,'verified');
+  assert.equal(ids['evidence-receipt-digest'].textContent,'d'.repeat(64));
+  for(const malformed of [{ok:true},{ok:true,receipt:[]},{ok:true,receipt:{}},{ok:true,receipt:'bad'},{ok:true,receipt:{...valid,state:'running'}},{ok:true,receipt:{...valid,receiptDigest:null,auditId:null}}]){
+    payload=malformed;
+    await inspect();
+    assert.match(ids['evidence-lifecycle-state'].textContent,/^Unavailable/);
+    assert.equal(ids['evidence-pill-verified'].dataset.active,'false');
+    assert.equal(ids['evidence-receipt-digest'].textContent,'Not recorded');
+  }
+  payload={ok:true,receipt:{...valid,providerReadbackStatus:'unverified',receiptDigest:null,auditId:null}};
+  await inspect();
+  assert.equal(ids['evidence-lifecycle-state'].textContent,'provider-acknowledged');
+  assert.equal(ids['evidence-receipt-digest'].textContent,'Not recorded');
 });
