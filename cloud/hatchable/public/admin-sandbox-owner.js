@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id);
 const owner='michaeljwilliams0123',repo=owner+'/Ultron.MW-Admin-Sandbox';
 const rp='ultron-mw-cloud.hatchable.site',endpoint='/api/brain/admin-sandbox-passkey';
-let busy=false,prepared=null,locked=false;
+let busy=false,prepared=null,locked=false,statusRequest=null;
 const fields=['plan','envelope','credential'];
 const status=value=>{$('status').textContent=value};
 function update(){
@@ -11,6 +11,7 @@ function update(){
  $('load').disabled=busy||locked||!!prepared;
  $('prepare').disabled=busy||locked||!!prepared;
  $('authorize').disabled=busy||locked||!prepared;
+ $('reconcile').disabled=busy||!statusRequest;
 }
 const act=fn=>async()=>{if(busy||locked)return;busy=true;update();
  try{await fn()}catch{status('Request unavailable or denied. No provider write was requested.')}
@@ -70,6 +71,7 @@ $('authorize').addEventListener('click',act(async()=>{
  if(!assertion||assertion.type!=='public-key'||encode(assertion.rawId)!==credentialId||Date.parse(c.expiresAt)<=Date.now())throw Error('assertion-mismatch');
  const proof={challengeId:c.challengeId,authenticatorData:encode(assertion.response.authenticatorData),clientDataJSON:encode(assertion.response.clientDataJSON),signature:encode(assertion.response.signature)};
  // The response can be lost after committing proof. Lock before the only submission.
+ statusRequest={mode:'status',plan,grantId,credentialId,challengeId:c.challengeId};
  locked=true;prepared=null;update();
  try{
  const result=await json(endpoint,{mode:'submit',plan,grantId,credentialId,proof});
@@ -77,5 +79,22 @@ $('authorize').addEventListener('click',act(async()=>{
  status('Owner proof verified. No provider write performed. Execution remains a separate step.');
  }catch{status('Proof outcome uncertain or unavailable. Do not resubmit; inspect the durable challenge before proceeding. No provider write requested.')}
 }));
+$('reconcile').addEventListener('click',async()=>{
+ if(busy||!statusRequest)return;busy=true;update();
+ try{
+ const q=statusRequest,r=await json(endpoint,q);
+ const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(q.plan)))),v=>v.toString(16).padStart(2,'0')).join('');
+ if(r.ok!==true||r.grantId!==q.grantId||r.challengeId!==q.challengeId||r.planDigest!==digest||
+ r.authorizesExecution!==false||r.providerWrites!==0||
+ typeof r.proofVerified!=='boolean'||typeof r.proofConsumed!=='boolean'||typeof r.expired!=='boolean'||
+ r.status!==(r.proofVerified?'observed':'prepared')||
+ !['not-recorded','reserved','verified','reconcile-required','reconciled-verified','aborted-before-dispatch'].includes(r.executionState)||
+ (r.proofConsumed&&!r.proofVerified)||(r.executionState!=='not-recorded'&&!r.proofConsumed))throw Error();
+ if(!r.proofVerified)status('No committed proof observed. Submission remains locked; do not retry this challenge.');
+ else if(r.executionState==='not-recorded')status('Owner proof verified by ledger readback. No provider write recorded. Execution remains separate.');
+ else status('Owner proof observed; ledger execution state: '+r.executionState+'. Independent provider acceptance remains separate.');
+ }catch{status('Status unavailable or mismatched. Submission remains locked; do not retry.')}
+ finally{busy=false;update()}
+});
 update();
 })();

@@ -53,7 +53,22 @@ test('owner-signed challenge advances only the exact sandbox plan, without dispa
   const altered={...exact.plan,params:{...exact.plan.params,value:false},expected:{value:true}};
   assert.equal((await send({...cmd,plan:altered})).ok,false);
   assert.equal((await send({...cmd,proof:assertion(ch,7,'https://example.invalid')})).ok,false);
+  const statusRequest={mode:'status',...exact,challengeId:ch.challengeId};
+  const pending=await send(statusRequest);
+  assert.equal(pending.status,'prepared',JSON.stringify(pending));
+  assert.equal(pending.proofVerified,false);
+  assert.equal(pending.executionState,'not-recorded');
+  assert.equal((await send({...statusRequest,plan:altered})).ok,false);
+  assert.equal((await send({...statusRequest,grantId:'wrong-grant'})).ok,false);
+  assert.equal((await send({...statusRequest,credentialId:'A'.repeat(43)})).ok,false);
   assert.equal((await send(cmd)).status,'verified');
+  const observed=await send(statusRequest);
+  assert.equal(observed.status,'observed',JSON.stringify(observed));
+  assert.equal(observed.proofVerified,true);
+  assert.equal(observed.executionState,'not-recorded');
+  assert.equal(observed.providerWrites,0);
+  assert.equal(observed.authorizesExecution,false);
+
   assert.equal((await send(cmd)).ok,false);
   const after=(await db.query('SELECT verified_at,consumed_at FROM brain_admin_passkey_stepup_challenges WHERE challenge_id=$1',[ch.challengeId])).rows[0];
   assert.ok(after.verified_at);
@@ -123,6 +138,13 @@ test('owner-signed challenge advances only the exact sandbox plan, without dispa
   const receipt=(await db.query('SELECT state,dispatch_status,grant_id FROM brain_admin_sandbox_attempts WHERE idempotency_key=$1',[signedPlan.idempotencyKey])).rows[0];
   assert.deepEqual(receipt,{state:'verified',dispatch_status:200,grant_id:signed.grantId});
   assert.equal((await executeAdminSandboxWithInstallation(runtime)).state,'held');
+  const executedStatus=await send({mode:'status',plan:signedPlan,credentialId,grantId:signed.grantId,challengeId:signed.challengeId});
+  assert.equal(executedStatus.status,'observed');
+  assert.equal(executedStatus.proofVerified,true);
+  assert.equal(executedStatus.executionState,'verified');
+  assert.equal(executedStatus.dispatchStatus,200);
+  assert.equal(executedStatus.authorizesExecution,false);
+
   assert.equal(patches,1);assert.equal(revocations,1);
   const inverse=await make('inverse',false);
   const inv=await send({mode:'prepare',...inverse});

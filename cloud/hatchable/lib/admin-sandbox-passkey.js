@@ -14,12 +14,12 @@ const exact=(o,keys)=>o!==null&&typeof o==='object'&&!Array.isArray(o)&&
 const encoded=(s,min,max)=>typeof s==='string'&&s.length>=min&&s.length<=max&&/^[A-Za-z0-9_-]+$/.test(s);
 const grantValid=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{6,256}$/.test(s);
 
-async function binding(plan){
+async function binding(plan,{historical=false}={}){
  const now=Date.now();
  const expires=typeof plan?.expiresAt==='string'?Date.parse(plan.expiresAt):NaN;
  if(!exact(plan,['schema','owner','repository','operation','params','expected','idempotencyKey','expiresAt','maxCostCents'])||
   plan.schema!=='ultron.admin.plan.v1'||plan.owner!==OWNER||plan.repository!==REPO||plan.operation!==OP||
-  plan.maxCostCents!==0||!(expires>now&&expires<=now+600000)||
+  plan.maxCostCents!==0||!Number.isFinite(expires)||(!historical&&!(expires>now&&expires<=now+600000))||
   typeof plan.idempotencyKey!=='string'||!/^admin:[a-z0-9][a-z0-9-]{7,90}$/.test(plan.idempotencyKey)||
   !exact(plan.params,['setting','value'])||plan.params.setting!=='delete_branch_on_merge'||
   typeof plan.params.value!=='boolean'||!exact(plan.expected,['value'])||plan.expected.value!==!plan.params.value)return null;
@@ -80,6 +80,20 @@ const SOURCE=`FROM brain_admin_passkey_stepup_challenges ch
  JOIN brain_authority_grants g ON g.grant_id=ch.owner_grant_id ${JOIN}
  WHERE ${ELIGIBLE} AND ${MATCH}`;
 const READ=`SELECT ch.challenge,k.public_key_spki ${SOURCE}`;
+// Historical observation only. Never use this response as an execution grant.
+const STATUS=`SELECT ch.verified_at IS NOT NULL AS proof_verified,
+ ch.consumed_at IS NOT NULL AS proof_consumed,
+ ch.expires_at<=clock_timestamp() AS expired,
+ t.state,t.dispatch_status
+ FROM brain_admin_passkey_stepup_challenges ch
+ JOIN brain_authority_grants g ON g.grant_id=ch.owner_grant_id
+ LEFT JOIN brain_admin_sandbox_attempts t ON t.grant_id=g.grant_id
+  AND t.idempotency_key=g.objective_id AND t.plan_digest=$7
+ WHERE g.grant_id=$1 AND ch.credential_id=$2 AND g.objective_id=$3
+  AND g.resource=$4 AND ch.resource=$4 AND g.policy_sha=$5 AND ch.policy_sha=$5
+  AND g.operation='repository.settings.update' AND ch.operation=g.operation
+  AND g.actor='mcp:ultron' AND ch.actor=g.actor AND ch.challenge_id=$6`;
+
 const CLAIM=`WITH matched AS MATERIALIZED (
  SELECT ch.challenge_id,k.credential_id ${SOURCE}
  AND ch.challenge=$7 AND k.public_key_spki=$9
@@ -95,7 +109,8 @@ const CLAIM=`WITH matched AS MATERIALIZED (
 
 export async function handleAdminSandboxPasskey({db,body,publicJwk}){
  try{
-  const b=await binding(body?.plan);
+  const historical=body?.mode==='status';
+  const b=await binding(body?.plan,{historical});
   if(!b||!encoded(body.credentialId,16,1024))return hold('step-up-request-invalid');
   if(body.mode==='prepare-signed'&&exact(body,['mode','plan','credentialId','envelope'])&&exact(body.envelope,['payload','signature'])){
    let grant;
@@ -114,6 +129,21 @@ export async function handleAdminSandboxPasskey({db,body,publicJwk}){
   }
   if(!grantValid(body.grantId))return hold('step-up-request-invalid');
   const args=[body.grantId,body.credentialId,body.plan.idempotencyKey,b.resource,POLICY];
+  if(historical){
+   if(!exact(body,['mode','plan','grantId','credentialId','challengeId'])||
+    typeof body.challengeId!=='string'||!/^admin-stepup-[0-9a-f-]{36}$/.test(body.challengeId))return hold('step-up-request-invalid');
+   const r=await db.query(STATUS,[...args,body.challengeId,b.digest]);
+   if(r.rows?.length!==1)return hold('step-up-status-unavailable');
+   const row=r.rows[0],state=row.state??'not-recorded';
+   if(typeof row.proof_verified!=='boolean'||typeof row.proof_consumed!=='boolean'||typeof row.expired!=='boolean'||
+    !['not-recorded','reserved','verified','reconcile-required','reconciled-verified','aborted-before-dispatch'].includes(state)||
+    (row.proof_consumed&&!row.proof_verified)||
+    (state!=='not-recorded'&&!row.proof_consumed))return uncertain();
+   return {ok:true,status:row.proof_verified?'observed':'prepared',grantId:body.grantId,
+    challengeId:body.challengeId,planDigest:b.digest,proofVerified:row.proof_verified,
+    proofConsumed:row.proof_consumed,expired:row.expired,executionState:state,
+    dispatchStatus:row.dispatch_status??null,providerWrites:0,authorizesExecution:false};
+  }
   if(body.mode==='prepare'&&exact(body,['mode','plan','grantId','credentialId'])){
    const challengeId='admin-stepup-'+crypto.randomUUID();
    const challenge=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
