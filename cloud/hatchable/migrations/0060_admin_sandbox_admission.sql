@@ -35,11 +35,13 @@ CREATE TABLE IF NOT EXISTS brain_admin_sandbox_attempts(
  expected_value BOOLEAN NOT NULL,
  state TEXT NOT NULL DEFAULT 'reserved' CHECK(state IN ('reserved','verified','reconcile-required','aborted-before-dispatch')),
  dispatch_status INTEGER CHECK(dispatch_status BETWEEN 200 AND 599),
+ dispatch_claimed_at TIMESTAMPTZ,
  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
  finished_at TIMESTAMPTZ,
  CHECK ((state='reserved')=(finished_at IS NULL)),
  CHECK (state NOT IN ('reserved','aborted-before-dispatch') OR dispatch_status IS NULL),
- CHECK (state<>'verified' OR (dispatch_status IS NOT NULL AND dispatch_status BETWEEN 200 AND 299))
+ CHECK (state<>'aborted-before-dispatch' OR dispatch_claimed_at IS NULL),
+ CHECK (state<>'verified' OR (dispatch_claimed_at IS NOT NULL AND dispatch_status IS NOT NULL AND dispatch_status BETWEEN 200 AND 299))
 );
 -- This ledger covers exactly one repository setting. Uncertain outcomes keep
 -- occupying the slot. Verified completion or a recorded abort before the
@@ -53,7 +55,7 @@ RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  IF TG_OP='DELETE' THEN RAISE EXCEPTION 'admin-sandbox-attempt-immutable'; END IF;
  IF TG_OP='INSERT' THEN
-  IF NEW.state<>'reserved' OR NOT EXISTS(
+  IF NEW.state<>'reserved' OR NEW.dispatch_claimed_at IS NOT NULL OR NOT EXISTS(
    SELECT 1 FROM brain_admin_passkey_stepup_challenges ch JOIN brain_authority_grants g
    ON g.grant_id=ch.owner_grant_id
    WHERE ch.owner_grant_id=NEW.grant_id AND g.objective_id=NEW.idempotency_key
@@ -63,13 +65,18 @@ BEGIN
     AND ch.verified_at IS NOT NULL AND ch.consumed_at IS NOT NULL
   ) THEN RAISE EXCEPTION 'admin-sandbox-reservation-unbound'; END IF;
  ELSE
-  IF OLD.state<>'reserved' OR NEW.state='reserved' OR
+  IF OLD.state<>'reserved' OR
    NEW.idempotency_key IS DISTINCT FROM OLD.idempotency_key OR
    NEW.plan_digest IS DISTINCT FROM OLD.plan_digest OR
    NEW.grant_id IS DISTINCT FROM OLD.grant_id OR
    NEW.installation_id IS DISTINCT FROM OLD.installation_id OR
    NEW.expected_value IS DISTINCT FROM OLD.expected_value OR
    NEW.created_at IS DISTINCT FROM OLD.created_at
+  THEN RAISE EXCEPTION 'admin-sandbox-attempt-immutable'; END IF;
+  IF NEW.state='reserved' THEN
+   IF OLD.dispatch_claimed_at IS NOT NULL OR NEW.dispatch_claimed_at IS NULL
+   THEN RAISE EXCEPTION 'admin-sandbox-dispatch-already-claimed'; END IF;
+  ELSIF NEW.dispatch_claimed_at IS DISTINCT FROM OLD.dispatch_claimed_at
   THEN RAISE EXCEPTION 'admin-sandbox-attempt-immutable'; END IF;
  END IF;
  RETURN NEW;

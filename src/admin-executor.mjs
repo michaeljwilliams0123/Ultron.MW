@@ -305,17 +305,24 @@ async function execute(plan,services,scope){
   try{
    assertPrecondition(plan,await services.github.request('GET',path),scope);
    await assertCurrentAuthority();
-   await services.ledger.assertDispatch(intent);
-   const checkedAt=services.clock(),checkedTime=instant(checkedAt);
-   validatePlan(plan,checkedAt,scope);
-   assertIdentity(identity,plan.operation,checkedTime,scope);
-   assertApproval(approval,validation.planDigest,validation.requiresStepUp,checkedTime);
   }catch{
    // No provider mutation has been invoked. Preserve the consumed grant
    // and close only this exact reservation; a fresh attempt needs a new grant.
    return markOrResidual(services,{...intent,state:'aborted-before-dispatch'},
     {state:'aborted-before-dispatch',reason:'sandbox-precondition-or-authority-changed-before-dispatch',
      operation:plan.operation,idempotencyKey:plan.idempotencyKey});
+  }
+  try{
+   await services.ledger.assertDispatch(intent);
+   const checkedAt=services.clock(),checkedTime=instant(checkedAt);
+   validatePlan(plan,checkedAt,scope);
+   assertIdentity(identity,plan.operation,checkedTime,scope);
+   assertApproval(approval,validation.planDigest,validation.requiresStepUp,checkedTime);
+  }catch{
+   // The claim may have committed or belong to a competing execution.
+   // Never mark another claim aborted, even when this caller sent nothing.
+   return Object.freeze({state:'reconcile-required',reason:'sandbox-dispatch-claim-unavailable',
+    operation:plan.operation,idempotencyKey:plan.idempotencyKey});
   }
  }
  const request=mutation(plan,scope);

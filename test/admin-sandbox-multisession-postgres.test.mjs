@@ -7,7 +7,7 @@ import {randomBytes} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {promisify} from 'node:util';
-import {ADMIN_SANDBOX_POLICY_SHA as policy} from '../src/admin-sandbox-postgres-admission.mjs';
+import {ADMIN_SANDBOX_POLICY_SHA as policy,createPostgresAdminSandboxAdmission} from '../src/admin-sandbox-postgres-admission.mjs';
 
 const run=promisify(execFile);
 const enabled=process.env.ULTRON_POSTGRES_TEST==='1';
@@ -87,6 +87,27 @@ test('independent PostgreSQL sessions serialize sandbox admin admission and pres
   if(observed.error)throw observed.error;
   assert.equal(observed.value,blockedPid,'contender returns its PID and a null reservation');
   assert.equal(await state(),'reserved|1|t');
+  // Exercise the real adapter SQL from two independent native backends.
+  // PREPARE binds only these fixed synthetic fixture values, never user input.
+  const claimRecord={schema:'ultron.admin.attempt.v1',
+   repository:'michaeljwilliams0123/Ultron.MW-Admin-Sandbox',operation:'repository.settings.update',
+   idempotencyKey:'admin:sandbox-a',planDigest:'a'.repeat(64),grantId:'grant-a',
+   installationId:123,precondition:{value:false}};
+  const claimAdapter=()=>createPostgresAdminSandboxAdmission({db:{query:async(statement,params)=>{
+   const literal=v=>typeof v==='string'?"'"+v.replaceAll("'","''")+"'":String(v);
+   const value=await sql('SELECT pg_backend_pid(); PREPARE claim_dispatch AS '+statement+
+    '; EXECUTE claim_dispatch('+params.map(literal).join(',')+');');
+   const [backend,key]=value.split('\n');
+   assert.match(backend,/^\d+$/);
+   return {rows:key?[{key}]:[]};
+  }}});
+  const claims=await Promise.allSettled([claimAdapter().ledger.assertDispatch(claimRecord),
+   claimAdapter().ledger.assertDispatch(claimRecord)]);
+  assert.equal(claims.filter(x=>x.status==='fulfilled').length,1);
+  assert.equal(claims.filter(x=>x.status==='rejected'&&/authority lost/.test(x.reason.message)).length,1);
+  assert.equal(await sql('SELECT count(*) FROM brain_admin_sandbox_attempts WHERE dispatch_claimed_at IS NOT NULL'),'1');
+  await assert.rejects(sql("UPDATE brain_admin_sandbox_attempts SET state='aborted-before-dispatch',finished_at=clock_timestamp()"),/check constraint/);
+
   await sql("UPDATE brain_admin_sandbox_attempts SET state='reconcile-required',finished_at=clock_timestamp()");
   assert.equal(await sql(call('b')),'');
   assert.equal(await state(),'reconcile-required|1|t','unresolved write holds slot without consuming the other grant');

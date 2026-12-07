@@ -136,7 +136,14 @@ test('PostgreSQL admission and receipt lifecycle (synthetic preverified grants, 
   assert.deepEqual(await svc.ledger.reserve(overlap.r),{created:false});
   assert.equal((await db.query('SELECT consumed_at FROM brain_admin_passkey_stepup_challenges WHERE challenge_id=$1',[overlap.cid])).rows[0].consumed_at,null);
   await assert.rejects(svc.ledger.assertDispatch(overlap.r),/authority lost/);
-  await svc.ledger.assertDispatch(f.r);
+  const second=createPostgresAdminSandboxAdmission({db,clock});
+  const claims=await Promise.allSettled([svc.ledger.assertDispatch(f.r),second.ledger.assertDispatch(f.r)]);
+  assert.equal(claims.filter(x=>x.status==='fulfilled').length,1);
+  assert.equal(claims.filter(x=>x.status==='rejected'&&/authority lost/.test(x.reason.message)).length,1);
+  await assert.rejects(second.ledger.assertDispatch(f.r),/authority lost/);
+  await assert.rejects(second.ledger.mark({...f.r,state:'aborted-before-dispatch'}),/unavailable|invalid/);
+  const claimed=(await db.query('SELECT dispatch_claimed_at FROM brain_admin_sandbox_attempts WHERE idempotency_key=$1',[f.r.idempotencyKey])).rows[0];
+  assert.ok(claimed.dispatch_claimed_at);
   await svc.ledger.mark({...f.r,state:'verified',dispatchStatus:200});
   await assert.rejects(svc.ledger.mark({...f.r,state:'verified',dispatchStatus:200}),/receipt unavailable/);
   await assert.rejects(db.query('DELETE FROM brain_admin_sandbox_attempts WHERE idempotency_key=$1',[f.r.idempotencyKey]),/immutable/);
@@ -247,3 +254,42 @@ for(const acknowledged of [true,false]){
   }finally{await db.close();}
  });
 }
+
+test('lost durable dispatch claim acknowledgment blocks both dispatch and pre-send release',async()=>{
+ const {PGlite}=await import('@electric-sql/pglite');
+ const db=new PGlite();
+ try{
+  const {prepare,clock}=await prepareDatabase(db);
+  const first=await prepare('claim-lost',true);
+  const next=await prepare('claim-next',true);
+  let writes=0, dropped=0;
+  const wrapper={query:async(statement,args)=>{
+   const result=await db.query(statement,args);
+   if(statement.startsWith('UPDATE brain_admin_sandbox_attempts t SET dispatch_claimed_at=')){
+    dropped++;
+    throw Error('fixture: committed claim response lost');
+   }
+   return result;
+  }};
+  const compose=database=>({...createPostgresAdminSandboxAdmission({db:database,clock}),clock,
+   identity:{read:async()=>({source:'github-installation-token-readback',verified:true,principal:'admin-app',
+    repository:repo,repositoryId:1475989901,installationId:123,actorRef:'github-app:admin-sandbox',
+    expiresAt:first.p.expiresAt,permissions:{metadata:'read',administration:'write'}})},
+   github:{request:async(method)=>{if(method==='PATCH')writes++;return {id:1475989901,full_name:repo,delete_branch_on_merge:false};}}});
+  const outcome=await executeAdminSandboxOperation(first.p,compose(wrapper));
+  assert.equal(outcome.state,'reconcile-required');
+  assert.equal(outcome.reason,'sandbox-dispatch-claim-unavailable');
+  assert.equal(dropped,1);
+  assert.equal(writes,0);
+  const row=(await db.query('SELECT state,dispatch_claimed_at,dispatch_status FROM brain_admin_sandbox_attempts WHERE idempotency_key=$1',[first.r.idempotencyKey])).rows[0];
+  assert.equal(row.state,'reserved');
+  assert.ok(row.dispatch_claimed_at);
+  assert.equal(row.dispatch_status,null);
+  const fresh=compose(db);
+  await assert.rejects(fresh.ledger.assertDispatch(first.r),/authority lost/);
+  await assert.rejects(fresh.ledger.mark({...first.r,state:'aborted-before-dispatch'}),/unavailable|invalid/);
+  assert.equal((await executeAdminSandboxOperation(next.p,fresh)).reason,'duplicate-or-unknown-attempt');
+  assert.equal(writes,0);
+  assert.equal((await db.query('SELECT consumed_at FROM brain_admin_passkey_stepup_challenges WHERE challenge_id=$1',[next.cid])).rows[0].consumed_at,null);
+ }finally{await db.close();}
+});

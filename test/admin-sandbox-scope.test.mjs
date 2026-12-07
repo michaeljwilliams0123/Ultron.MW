@@ -123,11 +123,12 @@ test('sandbox requires a durable dispatch fence',async()=>{
 });
 test('sandbox policy or credential loss at the durable fence prevents the write',async()=>{
  const h=harness();
- h.services.ledger.assertDispatch=async()=>{throw Error('revoked')};
+ h.services.ledger.assertDispatch=async()=>{throw Error('claim outcome unavailable')};
  const result=await executor.executeAdminSandboxOperation(plan(),h.services);
- assert.equal(result.state,'aborted-before-dispatch');
+ assert.equal(result.state,'reconcile-required');
+ assert.equal(result.reason,'sandbox-dispatch-claim-unavailable');
  assert.equal(h.observe().writes,0);
- assert.equal(h.records.get(plan().idempotencyKey).state,'aborted-before-dispatch');
+ assert.equal(h.records.get(plan().idempotencyKey).state,'reserved');
 });
 
 test('sandbox cannot report a pre-dispatch abort when its durable receipt is uncertain',async()=>{

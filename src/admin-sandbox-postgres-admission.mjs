@@ -66,15 +66,16 @@ export function createPostgresAdminSandboxAdmission({db,clock=()=>new Date().toI
    throw Error('Admin sandbox reservation outcome unknown');
   return Object.freeze({created:found[0].key===args[0]});
  };
- // Recheck the *consumed* approval and policy on the very same durable claim.
- // Read-only; never release a reservation or authorize a retry.
+ // Claim dispatch exactly once while rechecking the consumed approval and policy.
+ // An ambiguous commit or competing claim must hold the slot, never permit replay.
  const assertDispatch=async(record)=>{
   const args=intent(record);
-  const found=await rows(`SELECT t.idempotency_key AS key ${LIVE}
-   JOIN brain_admin_sandbox_attempts t ON t.grant_id=g.grant_id
-   WHERE ${CURRENT} AND ch.consumed_at IS NOT NULL AND t.state='reserved'
+  const found=await rows(`UPDATE brain_admin_sandbox_attempts t SET dispatch_claimed_at=clock_timestamp()
+   ${LIVE} WHERE ${CURRENT} AND ch.consumed_at IS NOT NULL AND t.state='reserved'
+   AND t.dispatch_claimed_at IS NULL AND t.grant_id=g.grant_id
    AND t.idempotency_key=$1 AND t.plan_digest=$4 AND t.grant_id=$5
-   AND t.installation_id=$6 AND t.expected_value=$7`,
+   AND t.installation_id=$6 AND t.expected_value=$7
+   RETURNING t.idempotency_key AS key`,
    [args[0],resource(args[1]),ADMIN_SANDBOX_POLICY_SHA,...args.slice(1)]);
   if(found.length!==1||found[0].key!==args[0])throw Error('Admin sandbox dispatch authority lost');
  };
