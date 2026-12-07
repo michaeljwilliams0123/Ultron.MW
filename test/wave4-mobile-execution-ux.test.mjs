@@ -101,7 +101,7 @@ test('Wave 4 stepper advances and rewinds across all 5 steps', () => {
 test('Wave 4 readiness check reports Not checked when GET omits mobile flag', async () => {
   const f = createStepperFixture({
     proofStatus: 200,
-    proofBody: { deployment: { verified: true }, council: { verified: false } },
+    proofBody: { schema: 'ultron.release-proof.v1', deployment: { verified: true }, council: { verified: false } },
     autoStatus: 200,
     autoBody: { ok: true, profile: { paused: false, maxPaidCents: 0, version: 7 } },
   });
@@ -119,7 +119,7 @@ test('Wave 4 readiness check reports Not checked when GET omits mobile flag', as
 test('Wave 4 readiness check reports Enabled or Disabled when explicitly supplied by GET', async () => {
   const f = createStepperFixture({
     proofStatus: 200,
-    proofBody: { deployment: { verified: true }, council: { verified: true }, mobileFeatureFlag: 'enabled' },
+    proofBody: { schema: 'ultron.release-proof.v1', deployment: { verified: true }, council: { verified: true }, mobileFeatureFlag: 'enabled' },
     autoStatus: 200,
     autoBody: { ok: true, profile: { paused: false, maxPaidCents: 0, version: 8 } },
   });
@@ -129,7 +129,7 @@ test('Wave 4 readiness check reports Enabled or Disabled when explicitly supplie
   assert.equal(f.ids['readiness-mobile-flag'].textContent, 'Enabled');
   assert.equal(f.ids['readiness-mobile-flag'].dataset.state, 'verified');
 
-  f.state.proofBody = { deployment: { verified: true }, council: { verified: true } };
+  f.state.proofBody = { schema: 'ultron.release-proof.v1', deployment: { verified: true }, council: { verified: true } };
   f.state.autoBody = { ok: true, mobileBranchPasskeyEnabled: false, profile: { paused: false, maxPaidCents: 0, version: 8 } };
   f.ids['mobile-check-readiness'].listeners.click();
   await new Promise((r) => setImmediate(r));
@@ -140,7 +140,7 @@ test('Wave 4 readiness check reports Enabled or Disabled when explicitly supplie
 test('Wave 4 failed refresh after success clears all stale statuses including Council and 401', async () => {
   const f = createStepperFixture({
     proofStatus: 200,
-    proofBody: { deployment: { verified: true }, council: { verified: true }, mobileFeatureFlag: 'disabled' },
+    proofBody: { schema: 'ultron.release-proof.v1', deployment: { verified: true }, council: { verified: true }, mobileFeatureFlag: 'disabled' },
     autoStatus: 200,
     autoBody: { ok: true, profile: { paused: false, maxPaidCents: 0, version: 9 } },
   });
@@ -164,5 +164,42 @@ test('Wave 4 failed refresh after success clears all stale statuses including Co
   for (const id of ['readiness-release-receipt', 'readiness-mobile-flag', 'readiness-council', 'readiness-autonomy']) {
     assert.equal(f.ids[id].textContent, 'Sign-in required');
     assert.equal(f.ids[id].dataset.state, 'unavailable');
+  }
+});
+
+test('invalid HTTP 200 readiness payloads clear previously rendered evidence', async () => {
+  const proof = {
+    schema: 'ultron.release-proof.v1',
+    deployment: { verified: true },
+    council: { verified: false },
+  };
+  const autonomy = { ok: true, profile: { paused: false, maxPaidCents: 0, version: 9 } };
+  const f = createStepperFixture();
+  const refresh = async () => {
+    f.ids['mobile-check-readiness'].listeners.click();
+    await new Promise((r) => setImmediate(r));
+  };
+  for (const [proofBody, autoBody] of [
+    [null, autonomy],
+    [{ ...proof, ok: false }, autonomy],
+    [{ ...proof, council: {} }, autonomy],
+    [proof, { ...autonomy, ok: false }],
+    [proof, { ok: true, profile: [] }],
+    [proof, { ok: true, profile: { ...autonomy.profile, version: '9' } }],
+  ]) {
+    Object.assign(f.state, { proofBody: proof, autoBody: autonomy });
+    await refresh();
+    assert.equal(f.ids['readiness-release-receipt'].textContent, 'Verified');
+    assert.equal(f.ids['readiness-council'].textContent, 'Outstanding');
+    assert.equal(f.ids['readiness-autonomy'].textContent, 'Valid · v9 ($0 cap)');
+
+    Object.assign(f.state, { proofBody, autoBody });
+    await refresh();
+    for (const id of ['readiness-release-receipt', 'readiness-mobile-flag', 'readiness-council', 'readiness-autonomy']) {
+      assert.equal(f.ids[id].textContent, 'Unavailable');
+      assert.equal(f.ids[id].dataset.state, 'unavailable');
+    }
+    assert.doesNotMatch(f.ids['mobile-readiness-note'].textContent, /Readiness checked/);
+    assert.equal(f.ids['mobile-check-readiness'].disabled, false);
   }
 });
