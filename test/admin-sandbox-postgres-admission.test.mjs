@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {validateAdminSandboxPlan} from '../src/admin-executor.mjs';
+import {executeAdminSandboxOperation,validateAdminSandboxPlan} from '../src/admin-executor.mjs';
+import {createAdminSandboxGitHubTransport} from '../src/admin-github-transport.mjs';
 import {createPostgresAdminSandboxAdmission,ADMIN_SANDBOX_POLICY_SHA} from '../src/admin-sandbox-postgres-admission.mjs';
 
 const repo='michaeljwilliams0123/Ultron.MW-Admin-Sandbox';
@@ -86,40 +87,45 @@ test('migration is narrowly scoped and leaves enrollment and verification outsid
  assert.match(migration,/FOR UPDATE OF ch FOR SHARE OF g,k,cap,a,c/);
  assert.doesNotMatch(migration,/SET verified_at\s*=|INSERT INTO brain_owner_passkeys|SECURITY DEFINER\s+AS|UPDATE brain_owner_autonomy_profile/i);
 });
-test('PostgreSQL admission and receipt lifecycle (synthetic preverified grants, no live provider)',async()=>{
- const {PGlite}=await import('@electric-sql/pglite');
- const db=new PGlite();
+async function prepareDatabase(db){
  const key='adminsandboxcredential001';
  const hash='a'.repeat(64);
  const clock=()=>new Date().toISOString();
+ for(const name of ['0008_admin_grants.sql','0010_runtime_stop.sql','0016_owner_autonomy_profile.sql',
+  '0033_owner_passkey_authority.sql','0034_owner_passkey_enrollment.sql','0046_admin_passkey_stepup.sql',
+  '0060_admin_sandbox_admission.sql','0060_admin_sandbox_admission.sql'])await db.exec(await read(name));
+ await db.query("UPDATE brain_owner_autonomy_profile SET preset='release' WHERE id=1");
+ const version=(await db.query('SELECT version FROM brain_owner_autonomy_profile WHERE id=1')).rows[0].version;
+ const grant=async(id,objective,operation,resource,policy)=>db.query(
+  "INSERT INTO brain_authority_grants(grant_id,objective_id,actor,operation,resource,policy_sha,expires_at) VALUES($1,$2,'mcp:ultron',$3,$4,$5,now()+interval '4 minutes')",
+  [id,objective,operation,resource,policy]);
+ await grant('enroll-sandbox-test','test-enroll','owner.passkey.enroll','owner-passkey:'+key,hash);
+ await db.query('INSERT INTO brain_owner_passkeys(credential_id,public_key_spki,label,enrollment_key,enrollment_fingerprint,enrolled_grant_id) VALUES($1,$2,$3,$4,$5,$6)',
+  [key,'A'.repeat(100),'test-only','sandbox-test-enroll',hash,'enroll-sandbox-test']);
+ await grant('enable-sandbox-test','test-enable','owner.admin.passkey.enable',
+  'owner-passkey:'+key+':admin=true:vault=false:events=false',hash);
+ await db.query("INSERT INTO brain_admin_passkey_capabilities(credential_id,allow_admin_executor,approval_grant_id,approved_until) VALUES($1,TRUE,'enable-sandbox-test',now()+interval '3 minutes')",[key]);
+ const prepare=async(id,value,verified=true,operation='repository.settings.update',target=repo,policy=ADMIN_SANDBOX_POLICY_SHA)=>{
+  const p=plan(id,value,new Date(Date.now()+120000).toISOString()),d=digest(p,clock());
+  const gid='admin-test-'+id,resource='ultron:github:'+target+':sha256:'+d;
+  await grant(gid,p.idempotencyKey,operation,resource,policy);
+  const stop=(await db.query('SELECT version FROM brain_runtime_control WHERE id=1')).rows[0].version;
+  const cid='admin-stepup-test-'+id;
+  const challenge=Buffer.from(id.padEnd(32,'x')).toString('base64url');
+  await db.query("INSERT INTO brain_admin_passkey_stepup_challenges(challenge_id,challenge,credential_id,owner_grant_id,actor,operation,resource,policy_sha,profile_version,stop_version,expires_at) VALUES($1,$2,$3,$4,'mcp:ultron',$5,$6,$7,$8,$9,now()+interval '2 minutes')",
+   [cid,challenge,key,gid,operation,resource,policy,version,stop]);
+  // Test fixture only: simulate a trusted assertion verifier's persisted result.
+  if(verified)await db.query('UPDATE brain_admin_passkey_stepup_challenges SET verified_at=now() WHERE challenge_id=$1',[cid]);
+  return {p,r:intent(p,gid,clock()),cid};
+ };
+ return {prepare,clock,hash};
+}
+
+test('PostgreSQL admission and receipt lifecycle (synthetic preverified grants, no live provider)',async()=>{
+ const {PGlite}=await import('@electric-sql/pglite');
+ const db=new PGlite();
  try{
-  for(const name of ['0008_admin_grants.sql','0010_runtime_stop.sql','0016_owner_autonomy_profile.sql',
-   '0033_owner_passkey_authority.sql','0034_owner_passkey_enrollment.sql','0046_admin_passkey_stepup.sql',
-   '0060_admin_sandbox_admission.sql','0060_admin_sandbox_admission.sql'])await db.exec(await read(name));
-  await db.query("UPDATE brain_owner_autonomy_profile SET preset='release' WHERE id=1");
-  const version=(await db.query('SELECT version FROM brain_owner_autonomy_profile WHERE id=1')).rows[0].version;
-  const grant=async(id,objective,operation,resource,policy)=>db.query(
-   "INSERT INTO brain_authority_grants(grant_id,objective_id,actor,operation,resource,policy_sha,expires_at) VALUES($1,$2,'mcp:ultron',$3,$4,$5,now()+interval '4 minutes')",
-   [id,objective,operation,resource,policy]);
-  await grant('enroll-sandbox-test','test-enroll','owner.passkey.enroll','owner-passkey:'+key,hash);
-  await db.query('INSERT INTO brain_owner_passkeys(credential_id,public_key_spki,label,enrollment_key,enrollment_fingerprint,enrolled_grant_id) VALUES($1,$2,$3,$4,$5,$6)',
-   [key,'A'.repeat(100),'test-only','sandbox-test-enroll',hash,'enroll-sandbox-test']);
-  await grant('enable-sandbox-test','test-enable','owner.admin.passkey.enable',
-   'owner-passkey:'+key+':admin=true:vault=false:events=false',hash);
-  await db.query("INSERT INTO brain_admin_passkey_capabilities(credential_id,allow_admin_executor,approval_grant_id,approved_until) VALUES($1,TRUE,'enable-sandbox-test',now()+interval '3 minutes')",[key]);
-  const prepare=async(id,value,verified=true,operation='repository.settings.update',target=repo,policy=ADMIN_SANDBOX_POLICY_SHA)=>{
-   const p=plan(id,value,new Date(Date.now()+120000).toISOString()),d=digest(p,clock());
-   const gid='admin-test-'+id,resource='ultron:github:'+target+':sha256:'+d;
-   await grant(gid,p.idempotencyKey,operation,resource,policy);
-   const stop=(await db.query('SELECT version FROM brain_runtime_control WHERE id=1')).rows[0].version;
-   const cid='admin-stepup-test-'+id;
-   const challenge=Buffer.from(id.padEnd(32,'x')).toString('base64url');
-   await db.query("INSERT INTO brain_admin_passkey_stepup_challenges(challenge_id,challenge,credential_id,owner_grant_id,actor,operation,resource,policy_sha,profile_version,stop_version,expires_at) VALUES($1,$2,$3,$4,'mcp:ultron',$5,$6,$7,$8,$9,now()+interval '2 minutes')",
-    [cid,challenge,key,gid,operation,resource,policy,version,stop]);
-   // Test fixture only: simulate a trusted assertion verifier's persisted result.
-   if(verified)await db.query('UPDATE brain_admin_passkey_stepup_challenges SET verified_at=now() WHERE challenge_id=$1',[cid]);
-   return {p,r:intent(p,gid,clock()),cid};
-  };
+  const {prepare,clock,hash}=await prepareDatabase(db);
   const svc=createPostgresAdminSandboxAdmission({db,clock});
   const f=await prepare('forward',true);
   const auth=await svc.authority.verify(f.p,f.r.planDigest);
@@ -175,3 +181,69 @@ test('PostgreSQL admission and receipt lifecycle (synthetic preverified grants, 
   assert.equal(records.filter(r=>r.state==='reconcile-required').length,1);
  }finally{await db.close();}
 });
+
+
+for(const acknowledged of [true,false]){
+ test('durable sandbox fence survives '+(acknowledged?'acknowledged write with failed readback':'committed write with lost acknowledgment'),async()=>{
+  const {PGlite}=await import('@electric-sql/pglite');
+  const db=new PGlite();
+  try{
+   const {prepare,clock}=await prepareDatabase(db);
+   const first=await prepare('uncertain',true);
+   const next=await prepare('next-grant',false);
+   let setting=false, writes=0;
+   let readbackUnavailable=true;
+   const github=createAdminSandboxGitHubTransport({
+    getToken:async()=>({token:'fixture-only'}),
+    fetchImpl:async(url,request)=>{
+     assert.equal(url,'https://api.github.com/repos/'+repo);
+     if(request.method==='PATCH'){
+      writes++;
+      setting=JSON.parse(request.body).delete_branch_on_merge;
+      if(!acknowledged)throw Error('provider response lost after commit');
+      return {ok:true,status:200};
+     }
+     assert.equal(request.method,'GET');
+     if(writes&&readbackUnavailable)throw Error('provider readback unavailable');
+     return {ok:true,status:200,json:async()=>({
+      id:1475989901,full_name:repo,delete_branch_on_merge:setting,
+     })};
+    },
+   });
+   const compose=()=>({...createPostgresAdminSandboxAdmission({db,clock}),clock,github,
+    identity:{read:async()=>({
+     source:'github-installation-token-readback',verified:true,principal:'admin-app',
+     repository:repo,repositoryId:1475989901,installationId:123,actorRef:'github-app:admin-sandbox',
+     expiresAt:first.p.expiresAt,permissions:{metadata:'read',administration:'write'},
+    })},
+   });
+   const result=await executeAdminSandboxOperation(first.p,compose());
+   assert.equal(result.state,'reconcile-required');
+   assert.equal(result.reason,acknowledged?'write-acknowledged-readback-unavailable':'write-outcome-unknown');
+
+   // Independent DB and provider observations, not the executor's return value.
+   const readAttempt=async()=>(await db.query(
+    'SELECT state,dispatch_status,plan_digest,grant_id FROM brain_admin_sandbox_attempts WHERE idempotency_key=$1',
+    [first.r.idempotencyKey])).rows[0];
+   const receipt={state:'reconcile-required',dispatch_status:acknowledged?200:null,
+    plan_digest:first.r.planDigest,grant_id:first.r.grantId};
+   assert.deepEqual(await readAttempt(),receipt);
+   assert.equal(writes,1);
+   readbackUnavailable=false;
+   const observed=await github.request('GET','/repos/'+repo);
+   assert.equal(observed.delete_branch_on_merge,true);
+
+   // Fresh adapters must honor the stored fence even after the provider is readable.
+   await assert.rejects(executeAdminSandboxOperation(first.p,compose()),/step-up unavailable/);
+   const denied=await executeAdminSandboxOperation(next.p,compose());
+   assert.equal(denied.reason,'duplicate-or-unknown-attempt');
+   assert.equal(writes,1);
+   assert.deepEqual(await readAttempt(),receipt);
+   const challenges=(await db.query(
+    'SELECT challenge_id,consumed_at FROM brain_admin_passkey_stepup_challenges WHERE challenge_id IN ($1,$2)',
+    [first.cid,next.cid])).rows;
+   assert.ok(challenges.find(r=>r.challenge_id===first.cid)?.consumed_at);
+   assert.equal(challenges.find(r=>r.challenge_id===next.cid)?.consumed_at,null);
+  }finally{await db.close();}
+ });
+}
