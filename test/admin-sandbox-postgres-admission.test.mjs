@@ -354,11 +354,12 @@ test('terminal reconciliation persists durable evidence, survives restart, holds
 
   // Original grant remains unreplayable, while a separately authorized inverse can now proceed.
   await assert.rejects(executeAdminSandboxOperation(first.p,makeServices(db)),/step-up unavailable/);
-  const nextOutcome=await executeAdminSandboxOperation(second.p,makeServices(db));
+  const freshInverse=await prepare('reconcile-inverse-fresh',false);
+  const nextOutcome=await executeAdminSandboxOperation(freshInverse.p,makeServices(db));
   assert.equal(nextOutcome.state,'reconcile-required');
   // Reconcile the second attempt after restoring setting=false.
   setting=false;
-  const secondPos=await reconcileAdminSandboxAttempt(second.r,makeServices(db));
+  const secondPos=await reconcileAdminSandboxAttempt(freshInverse.r,makeServices(db));
   assert.equal(secondPos.state,'reconciled-verified');
  }finally{await db.close();}
 });
