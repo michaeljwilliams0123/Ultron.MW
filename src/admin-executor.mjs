@@ -426,9 +426,7 @@ export async function reconcileAdminSandboxAttempt(attempt,services){
   installationId:identity.installationId,
   expectedValue,observedValue,targetValue,evidenceDigest,observedAt
  });
- if(observedValue===targetValue){
-  check(persisted?.outcome==='reconciled-verified',
-   'Admin sandbox reconciliation unavailable or already resolved');
+ if(observedValue===targetValue&&persisted?.outcome==='reconciled-verified'){
   return Object.freeze({
    state:'reconciled-verified',resolved:true,
    operation:attempt.operation,idempotencyKey:attempt.idempotencyKey,
@@ -436,10 +434,11 @@ export async function reconcileAdminSandboxAttempt(attempt,services){
    reconciliationId:persisted.reconciliationId??null
   });
  }
- check(persisted?.outcome==='held-negative-readback',
+ const heldOutcome=observedValue===targetValue?'held-unattributed-readback':'held-negative-readback';
+ check(persisted?.outcome===heldOutcome,
   'Admin sandbox reconciliation unavailable or already resolved');
  return Object.freeze({
-  state:'reconcile-required',resolved:false,reason:'provider-effect-not-observed',
+  state:'reconcile-required',resolved:false,reason:heldOutcome==='held-unattributed-readback'?'provider-effect-unattributed':'provider-effect-not-observed',
   operation:attempt.operation,idempotencyKey:attempt.idempotencyKey,
   planDigest:attempt.planDigest,observedValue,evidenceDigest,
   reconciliationId:persisted.reconciliationId??null

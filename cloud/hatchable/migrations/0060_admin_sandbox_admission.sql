@@ -85,7 +85,7 @@ BEGIN
     IF NEW.dispatch_claimed_at IS DISTINCT FROM OLD.dispatch_claimed_at THEN
      RAISE EXCEPTION 'admin-sandbox-attempt-immutable';
     END IF;
-    IF NEW.state='reconciled-verified' AND OLD.dispatch_claimed_at IS NULL THEN
+    IF NEW.state='reconciled-verified' THEN
      RAISE EXCEPTION 'admin-sandbox-attempt-immutable';
     END IF;
    END IF;
@@ -93,8 +93,16 @@ BEGIN
    IF NEW.state<>'reconciled-verified' OR
     NEW.dispatch_status IS DISTINCT FROM OLD.dispatch_status OR
     NEW.dispatch_claimed_at IS DISTINCT FROM OLD.dispatch_claimed_at OR
-    NEW.reconciled_at IS NULL OR NEW.reconcile_evidence_digest IS NULL
-   THEN RAISE EXCEPTION 'admin-sandbox-attempt-immutable'; END IF;
+    NEW.reconciled_at IS NULL OR NEW.reconcile_evidence_digest IS NULL OR
+    OLD.dispatch_claimed_at IS NULL OR OLD.dispatch_status IS NULL OR OLD.dispatch_status NOT BETWEEN 200 AND 299 OR
+    NEW.finished_at IS DISTINCT FROM OLD.finished_at OR NOT EXISTS(
+     SELECT 1 FROM brain_admin_sandbox_reconciliations r
+     WHERE r.idempotency_key=OLD.idempotency_key AND r.plan_digest=OLD.plan_digest
+      AND r.grant_id=OLD.grant_id AND r.installation_id=OLD.installation_id
+      AND r.expected_value=OLD.expected_value AND r.observed_value=NOT OLD.expected_value
+      AND r.outcome='reconciled-verified' AND r.evidence_digest=NEW.reconcile_evidence_digest
+      AND r.observed_at>=date_trunc('milliseconds',OLD.finished_at)
+    ) THEN RAISE EXCEPTION 'admin-sandbox-attempt-immutable-or-evidence-missing'; END IF;
   ELSE
    RAISE EXCEPTION 'admin-sandbox-attempt-immutable';
   END IF;
@@ -161,7 +169,7 @@ CREATE TABLE IF NOT EXISTS brain_admin_sandbox_reconciliations(
  expected_value BOOLEAN NOT NULL,
  observed_value BOOLEAN NOT NULL,
  target_value BOOLEAN NOT NULL CHECK(target_value<>expected_value),
- outcome TEXT NOT NULL CHECK(outcome IN ('reconciled-verified','held-negative-readback')),
+ outcome TEXT NOT NULL CHECK(outcome IN ('reconciled-verified','held-negative-readback','held-unattributed-readback')),
  evidence_digest TEXT NOT NULL CHECK(evidence_digest ~ '^[a-f0-9]{64}$'),
  observed_at TIMESTAMPTZ NOT NULL,
  reconciled_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -194,15 +202,14 @@ CREATE OR REPLACE FUNCTION brain_reconcile_admin_sandbox(
  p_observed_at TIMESTAMPTZ
 ) RETURNS TEXT LANGUAGE plpgsql VOLATILE AS $$
 DECLARE
- v_state TEXT;
  v_expected BOOLEAN;
- v_created_at TIMESTAMPTZ;
- v_claimed_at TIMESTAMPTZ;
+ v_finished_at TIMESTAMPTZ;
+ v_status INTEGER;
  v_outcome TEXT;
 BEGIN
  LOCK TABLE brain_admin_sandbox_attempts IN SHARE ROW EXCLUSIVE MODE;
- SELECT t.state,t.expected_value,t.created_at,t.dispatch_claimed_at
- INTO v_state,v_expected,v_created_at,v_claimed_at
+ SELECT t.expected_value,t.finished_at,t.dispatch_status
+ INTO v_expected,v_finished_at,v_status
  FROM brain_admin_sandbox_attempts t
  JOIN brain_admin_passkey_stepup_challenges ch ON ch.owner_grant_id=t.grant_id
  JOIN brain_authority_grants g ON g.grant_id=ch.owner_grant_id
@@ -213,7 +220,7 @@ BEGIN
  WHERE t.idempotency_key=p_key AND t.plan_digest=p_digest
   AND t.grant_id=p_grant AND t.installation_id=p_installation
   AND t.expected_value=p_expected
-  AND (t.state='reconcile-required' OR (t.state='reserved' AND t.dispatch_claimed_at IS NOT NULL))
+  AND t.state='reconcile-required' AND t.dispatch_claimed_at IS NOT NULL
   AND ch.owner_grant_id=p_grant AND g.objective_id=p_key
   AND ch.operation='repository.settings.update'
   AND ch.resource='ultron:github:michaeljwilliams0123/Ultron.MW-Admin-Sandbox:sha256:'||p_digest
@@ -224,14 +231,19 @@ BEGIN
   AND k.revoked_at IS NULL
   AND cap.allow_admin_executor AND cap.approved_until>clock_timestamp()
   AND a.owner='michaeljwilliams0123' AND a.preset='release' AND a.max_paid_cents=0
-  AND NOT c.paused
+  AND ch.profile_version=a.version AND ch.stop_version=c.version AND NOT c.paused
  FOR UPDATE OF t FOR SHARE OF ch,g,k,cap,a,c;
  IF NOT FOUND THEN RETURN NULL; END IF;
  IF p_observed_at IS NULL OR
-  p_observed_at < GREATEST(v_created_at, COALESCE(v_claimed_at, v_created_at)) OR
+  p_observed_at < date_trunc('milliseconds',v_finished_at) OR
+  p_observed_at < clock_timestamp() - interval '60 seconds' OR
   p_observed_at > clock_timestamp() + interval '5 seconds'
  THEN RETURN NULL; END IF;
- v_outcome:=CASE WHEN p_observed=(NOT v_expected) THEN 'reconciled-verified' ELSE 'held-negative-readback' END;
+ -- A GET alone cannot attribute an uncertain mutation. Only a durably
+ -- acknowledged successful dispatch that has finished may be resolved here.
+ v_outcome:=CASE WHEN p_observed=v_expected THEN 'held-negative-readback'
+  WHEN v_status BETWEEN 200 AND 299 THEN 'reconciled-verified'
+  ELSE 'held-unattributed-readback' END;
  INSERT INTO brain_admin_sandbox_reconciliations(
   reconciliation_id,idempotency_key,plan_digest,grant_id,installation_id,
   expected_value,observed_value,target_value,outcome,evidence_digest,observed_at
@@ -242,11 +254,7 @@ BEGIN
  IF v_outcome='reconciled-verified' THEN
   UPDATE brain_admin_sandbox_attempts
    SET state='reconciled-verified',reconciled_at=clock_timestamp(),
-    reconcile_evidence_digest=p_evidence_digest,finished_at=COALESCE(finished_at,clock_timestamp())
-   WHERE idempotency_key=p_key;
- ELSIF v_state='reserved' THEN
-  UPDATE brain_admin_sandbox_attempts
-   SET state='reconcile-required',finished_at=clock_timestamp()
+    reconcile_evidence_digest=p_evidence_digest
    WHERE idempotency_key=p_key;
  END IF;
  RETURN v_outcome;

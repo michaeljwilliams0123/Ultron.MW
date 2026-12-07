@@ -108,7 +108,7 @@ test('independent PostgreSQL sessions serialize sandbox admin admission and pres
   assert.equal(await sql('SELECT count(*) FROM brain_admin_sandbox_attempts WHERE dispatch_claimed_at IS NOT NULL'),'1');
   await assert.rejects(sql("UPDATE brain_admin_sandbox_attempts SET state='aborted-before-dispatch',finished_at=clock_timestamp()"),/check constraint/);
 
-  await sql("UPDATE brain_admin_sandbox_attempts SET state='reconcile-required',finished_at=clock_timestamp()");
+  await sql("UPDATE brain_admin_sandbox_attempts SET state='reconcile-required',dispatch_status=200,finished_at=clock_timestamp()");
   assert.equal(await sql(call('b')),'');
   assert.equal(await state(),'reconcile-required|1|t','unresolved write holds slot without consuming the other grant');
   // Negative readback persists durable evidence without releasing the unresolved slot.

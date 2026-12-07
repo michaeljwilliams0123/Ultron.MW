@@ -16,7 +16,7 @@ const baseAttempt={schema:'ultron.admin.attempt.v1',repository,operation:'reposi
 
 function services({clockTime=now,identityExpiresAt=expiresAt,paused=false,revoked=false,installationId=123,
  repoId=1475989901,repoName=repository,observedSetting=true,observedAt=undefined,
- alreadyResolved=false}={}){
+ alreadyResolved=false,attributed=true}={}){
  const persisted=[];
  let resolved=alreadyResolved, reads=0;
  return {
@@ -37,7 +37,7 @@ function services({clockTime=now,identityExpiresAt=expiresAt,paused=false,revoke
    }},
    ledger:{reconcile:async(record)=>{
     if(resolved)throw Error('Admin sandbox reconciliation unavailable or already resolved');
-    const outcome=record.observedValue===record.targetValue?'reconciled-verified':'held-negative-readback';
+    const outcome=record.observedValue!==record.targetValue?'held-negative-readback':attributed?'reconciled-verified':'held-unattributed-readback';
     if(outcome==='reconciled-verified')resolved=true;
     const id='reconcile:00000000-0000-4000-8000-00000000000'+(persisted.length+1);
     persisted.push({...record,outcome,reconciliationId:id});
@@ -47,7 +47,7 @@ function services({clockTime=now,identityExpiresAt=expiresAt,paused=false,revoke
  };
 }
 
-test('reconcile resolves uncertain lost-ack attempt once and rejects duplicate resolution',async()=>{
+test('reconcile resolves acknowledged attempt once and rejects duplicate resolution',async()=>{
  const h=services({observedSetting:true});
  const first=await reconcileAdminSandboxAttempt(baseAttempt,h.services);
  assert.equal(first.state,'reconciled-verified');
@@ -115,10 +115,10 @@ test('adapter reconcile enforces schema, freshness, and rejects null SQL outcome
  assert.match(calls[0].sql,/brain_reconcile_admin_sandbox/);
 });
 
-test('acknowledged and unacknowledged PATCH failures both reconcile cleanly via independent readback',async()=>{
+test('only an attributed acknowledged PATCH can resolve via independent readback',async()=>{
  for(const acknowledged of [true,false]){
   let setting=false;
-  const h=services({observedSetting:true});
+  const h=services({observedSetting:true,attributed:acknowledged});
   const execResult=await executeAdminSandboxOperation(plan,{
    clock:()=>now,
    control:{read:async()=>({paused:false,revoked:false})},
@@ -136,7 +136,8 @@ test('acknowledged and unacknowledged PATCH failures both reconcile cleanly via 
   });
   assert.equal(execResult.state,'reconcile-required');
   const rec=await reconcileAdminSandboxAttempt(baseAttempt,h.services);
-  assert.equal(rec.state,'reconciled-verified');
-  assert.equal(rec.resolved,true);
+  assert.equal(rec.state,acknowledged?'reconciled-verified':'reconcile-required');
+  assert.equal(rec.resolved,acknowledged);
+  if(!acknowledged)assert.equal(rec.reason,'provider-effect-unattributed');
  }
 });
