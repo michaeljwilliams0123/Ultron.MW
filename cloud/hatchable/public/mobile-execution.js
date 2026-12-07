@@ -41,6 +41,31 @@
     el.dataset.state = state;
   }
 
+  function clearStatuses(label, state) {
+    setStatus(releaseEl, label, state);
+    setStatus(flagEl, label, state);
+    setStatus(councilEl, label, state);
+    setStatus(autonomyEl, label, state);
+  }
+
+  function resolveMobileFlag(proofData, autoData) {
+    const candidates = [
+      proofData?.mobileFeatureFlag,
+      proofData?.mobileBranchPasskeyEnabled,
+      autoData?.mobileBranchPasskeyEnabled,
+      autoData?.profile?.mobileBranchPasskeyEnabled,
+    ];
+    for (const val of candidates) {
+      if (val === true || val === 'enabled' || val === 'true') {
+        return ['Enabled', 'verified'];
+      }
+      if (val === false || val === 'disabled' || val === 'false') {
+        return ['Disabled', 'disabled'];
+      }
+    }
+    return ['Not checked (not reported by GET)', 'unknown'];
+  }
+
   async function readJson(path) {
     const res = await fetch(path, {
       method: 'GET',
@@ -48,8 +73,14 @@
       cache: 'no-store',
       headers: { Accept: 'application/json' },
     });
-    const data = await res.json().catch(() => ({}));
-    return { ok: res.ok, status: res.status, data };
+    let data = {};
+    let parseError = false;
+    try {
+      data = await res.json();
+    } catch {
+      parseError = true;
+    }
+    return { ok: res.ok && !parseError, status: res.status, parseError, data };
   }
 
   async function checkReadiness() {
@@ -64,46 +95,47 @@
       ]);
 
       if (proof.status === 401 || proof.status === 403 || auto.status === 401 || auto.status === 403) {
-        setStatus(releaseEl, 'Sign-in required', 'unavailable');
-        setStatus(councilEl, 'Outstanding', 'outstanding');
-        setStatus(autonomyEl, 'Sign-in required', 'unavailable');
-        setStatus(flagEl, 'Disabled', 'disabled');
+        clearStatuses('Sign-in required', 'unavailable');
         if (noteEl) noteEl.textContent = 'Owner sign-in required before reading release readiness. No live execution is enabled.';
         return;
       }
 
-      if (proof.ok && proof.data?.deployment?.verified === true) {
-        setStatus(releaseEl, 'Verified', 'verified');
-      } else if (proof.ok) {
-        setStatus(releaseEl, 'Unverified', 'outstanding');
-      } else {
-        setStatus(releaseEl, 'Unavailable', 'unavailable');
+      if (!proof.ok || !auto.ok) {
+        clearStatuses('Unavailable', 'unavailable');
+        if (noteEl) noteEl.textContent = 'Readiness endpoints returned an error or unreadable response. Stale statuses cleared.';
+        return;
       }
 
-      if (proof.ok && proof.data?.council?.verified === true) {
+      if (proof.data?.deployment?.verified === true) {
+        setStatus(releaseEl, 'Verified', 'verified');
+      } else {
+        setStatus(releaseEl, 'Unverified', 'outstanding');
+      }
+
+      if (proof.data?.council?.verified === true) {
         setStatus(councilEl, 'Verified', 'verified');
       } else {
         setStatus(councilEl, 'Outstanding', 'outstanding');
       }
 
+      const [flagLabel, flagState] = resolveMobileFlag(proof.data, auto.data);
+      setStatus(flagEl, flagLabel, flagState);
+
       const profile = auto.data?.profile;
-      if (auto.ok && auto.data?.ok === true && profile && profile.paused === false && profile.maxPaidCents === 0) {
+      if (auto.data?.ok === true && profile && profile.paused === false && profile.maxPaidCents === 0) {
         setStatus(autonomyEl, `Valid · v${profile.version ?? '?'} ($0 cap)`, 'verified');
-      } else if (auto.ok && profile?.paused === true) {
+      } else if (profile?.paused === true) {
         setStatus(autonomyEl, 'Paused', 'outstanding');
       } else {
         setStatus(autonomyEl, 'Unavailable', 'unavailable');
       }
 
-      // Production mobile execution flag remains Disabled unless explicitly enabled server-side.
-      setStatus(flagEl, 'Disabled', 'disabled');
       if (noteEl) {
-        noteEl.textContent = 'Readiness checked (read-only). Mobile feature flag remains Disabled until Council acceptance and owner enablement.';
+        noteEl.textContent = 'Readiness checked (read-only). Preview only — no live execution is dispatched from this page.';
       }
     } catch {
-      setStatus(releaseEl, 'Unavailable', 'unavailable');
-      setStatus(autonomyEl, 'Unavailable', 'unavailable');
-      if (noteEl) noteEl.textContent = 'Could not read readiness endpoints. No live execution was attempted.';
+      clearStatuses('Unavailable', 'unavailable');
+      if (noteEl) noteEl.textContent = 'Could not read readiness endpoints. Stale statuses cleared; no live execution was attempted.';
     } finally {
       checking = false;
       if (checkBtn) checkBtn.disabled = false;

@@ -40,7 +40,7 @@ main.u-mobile-main{max-width:760px;margin:0 auto;padding:20px 16px calc(32px + e
 <main class="u-mobile-main" id="u-main-content">
 <p class="u-mobile-kicker">ULTRON / APPROVALS</p>
 <h1>Mobile execution</h1>
-<p class="muted">Preview the five-step owner approval flow and check live readiness from your iPhone. Production mobile execution remains disabled until owner release and Council acceptance gates pass.</p>
+<p class="muted">Preview the five-step owner approval flow and check live readiness from your iPhone. This preview performs no live mutations or passkey submissions.</p>
 <div data-sign-in-card id="mobile-sign-in"></div>
 
 <section class="u-mobile-card" id="mobile-execution-ux" aria-labelledby="mobile-exec-title">
@@ -61,8 +61,8 @@ main.u-mobile-main{max-width:760px;margin:0 auto;padding:20px 16px calc(32px + e
   <h3>Check readiness</h3>
   <ul class="u-readiness-list">
    <li class="u-readiness-row"><span>Owner release receipt</span><strong id="readiness-release-receipt" data-state="unknown">Not checked</strong></li>
-   <li class="u-readiness-row"><span>Mobile feature flag</span><strong id="readiness-mobile-flag" data-state="disabled">Disabled</strong></li>
-   <li class="u-readiness-row"><span>Council acceptance</span><strong id="readiness-council" data-state="outstanding">Outstanding</strong></li>
+   <li class="u-readiness-row"><span>Mobile feature flag</span><strong id="readiness-mobile-flag" data-state="unknown">Not checked</strong></li>
+   <li class="u-readiness-row"><span>Council acceptance</span><strong id="readiness-council" data-state="unknown">Not checked</strong></li>
    <li class="u-readiness-row"><span>Autonomy &amp; $0 cap</span><strong id="readiness-autonomy" data-state="unknown">Not checked</strong></li>
   </ul>
   <p id="mobile-readiness-note" class="u-mobile-status" role="status" aria-live="polite">Read-only preview. Tap Check readiness after signing in as the Hatchable owner.</p>
@@ -85,8 +85,8 @@ main.u-mobile-main{max-width:760px;margin:0 auto;padding:20px 16px calc(32px + e
 
  <div data-step-panel="4" hidden>
   <h3>Atomic reservation &amp; single execution</h3>
-  <p class="muted">The server re-verifies <code>profileVersion</code>, <code>stopVersion</code>, replay fence, and idempotency key before reserving one write. The mobile route remains gated behind <code>ULTRON_GITHUB_BRANCH_PASSKEY_ENABLED=false</code>.</p>
-  <p class="u-mobile-status">Mobile feature flag: <strong>Disabled</strong> in production.</p>
+  <p class="muted">The server re-verifies <code>profileVersion</code>, <code>stopVersion</code>, replay fence, and idempotency key before reserving one write. The mobile route is gated behind <code>ULTRON_GITHUB_BRANCH_PASSKEY_ENABLED</code>.</p>
+  <p class="u-mobile-status">Preview only: no live execution is dispatched from this interface.</p>
  </div>
 
  <div data-step-panel="5" hidden>

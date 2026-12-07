@@ -5,15 +5,15 @@ import { runInNewContext } from 'node:vm';
 
 const read = (p) => readFileSync(new URL('../cloud/hatchable/public/' + p, import.meta.url), 'utf8');
 
-test('Wave 4 owner-mobile.html renders 5-step mobile execution UX with canonical tokens', () => {
+test('Wave 4 owner-mobile.html renders 5-step mobile execution UX with canonical tokens and truthful defaults', () => {
   const html = read('owner-mobile.html');
   assert.match(html, /ULTRON \/ APPROVALS/);
   assert.match(html, /Mobile execution/);
   assert.match(html, /Proposed interface · No live execution/);
   assert.match(html, /Step 1 of 5/);
   assert.match(html, /Owner release receipt/);
-  assert.match(html, /Mobile feature flag/);
-  assert.match(html, /Council acceptance/);
+  assert.match(html, /Mobile feature flag.*Not checked/);
+  assert.match(html, /Council acceptance.*Not checked/);
   assert.match(html, /Preview next step/);
   assert.match(html, /src="\.\/mobile-execution\.js"/);
   assert.match(html, /href="\/workspace-shell\.css"/);
@@ -26,8 +26,9 @@ test('Wave 4 mobile-execution.js is strictly read-only with no POST or credentia
   assert.doesNotMatch(js, /ULTRON_GITHUB_APP_PRIVATE_KEY|owner-private\.jwk/);
 });
 
-function createStepperFixture({ proofStatus = 200, proofBody = {}, autoStatus = 200, autoBody = {} } = {}) {
+function createStepperFixture({ proofStatus = 200, proofBody = {}, autoStatus = 200, autoBody = {}, throwError = false } = {}) {
   const js = read('mobile-execution.js');
+  const state = { proofStatus, proofBody, autoStatus, autoBody, throwError };
   const makeNode = (dataset = {}) => ({
     textContent: '',
     hidden: false,
@@ -51,7 +52,6 @@ function createStepperFixture({ proofStatus = 200, proofBody = {}, autoStatus = 
     'readiness-council': makeNode(),
     'readiness-autonomy': makeNode(),
   };
-  ids['readiness-mobile-flag'].textContent = 'Disabled';
 
   const stepBtns = [1, 2, 3, 4, 5].map((n) => makeNode({ stepBtn: String(n) }));
   const stepPanels = [1, 2, 3, 4, 5].map((n) => makeNode({ stepPanel: String(n) }));
@@ -59,11 +59,12 @@ function createStepperFixture({ proofStatus = 200, proofBody = {}, autoStatus = 
 
   const fetch = async (path, opts = {}) => {
     calls.push({ path, method: opts.method || 'GET' });
+    if (state.throwError) throw new Error('network_failure');
     if (path === '/api/brain/release-proof') {
-      return { ok: proofStatus >= 200 && proofStatus < 300, status: proofStatus, json: async () => proofBody };
+      return { ok: state.proofStatus >= 200 && state.proofStatus < 300, status: state.proofStatus, json: async () => state.proofBody };
     }
     if (path === '/api/brain/autonomy') {
-      return { ok: autoStatus >= 200 && autoStatus < 300, status: autoStatus, json: async () => autoBody };
+      return { ok: state.autoStatus >= 200 && state.autoStatus < 300, status: state.autoStatus, json: async () => state.autoBody };
     }
     throw new Error('Unexpected fetch: ' + path);
   };
@@ -76,7 +77,7 @@ function createStepperFixture({ proofStatus = 200, proofBody = {}, autoStatus = 
     fetch,
   });
 
-  return { ids, stepBtns, stepPanels, calls };
+  return { ids, stepBtns, stepPanels, calls, state };
 }
 
 test('Wave 4 stepper advances and rewinds across all 5 steps', () => {
@@ -97,7 +98,7 @@ test('Wave 4 stepper advances and rewinds across all 5 steps', () => {
   assert.equal(f.ids['mobile-step-prev'].disabled, false);
 });
 
-test('Wave 4 readiness check reports truthful verified/outstanding/disabled states', async () => {
+test('Wave 4 readiness check reports Not checked when GET omits mobile flag', async () => {
   const f = createStepperFixture({
     proofStatus: 200,
     proofBody: { deployment: { verified: true }, council: { verified: false } },
@@ -109,16 +110,59 @@ test('Wave 4 readiness check reports truthful verified/outstanding/disabled stat
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(f.calls.map((c) => c.method), ['GET', 'GET']);
   assert.equal(f.ids['readiness-release-receipt'].textContent, 'Verified');
-  assert.equal(f.ids['readiness-mobile-flag'].textContent, 'Disabled');
+  assert.equal(f.ids['readiness-mobile-flag'].textContent, 'Not checked (not reported by GET)');
+  assert.equal(f.ids['readiness-mobile-flag'].dataset.state, 'unknown');
   assert.equal(f.ids['readiness-council'].textContent, 'Outstanding');
   assert.equal(f.ids['readiness-autonomy'].textContent, 'Valid · v7 ($0 cap)');
 });
 
-test('Wave 4 readiness check fails closed on 401 without enabling mobile execution', async () => {
-  const f = createStepperFixture({ proofStatus: 401, autoStatus: 401 });
+test('Wave 4 readiness check reports Enabled or Disabled when explicitly supplied by GET', async () => {
+  const f = createStepperFixture({
+    proofStatus: 200,
+    proofBody: { deployment: { verified: true }, council: { verified: true }, mobileFeatureFlag: 'enabled' },
+    autoStatus: 200,
+    autoBody: { ok: true, profile: { paused: false, maxPaidCents: 0, version: 8 } },
+  });
+
   f.ids['mobile-check-readiness'].listeners.click();
   await new Promise((r) => setImmediate(r));
-  assert.equal(f.ids['readiness-release-receipt'].textContent, 'Sign-in required');
+  assert.equal(f.ids['readiness-mobile-flag'].textContent, 'Enabled');
+  assert.equal(f.ids['readiness-mobile-flag'].dataset.state, 'verified');
+
+  f.state.proofBody = { deployment: { verified: true }, council: { verified: true } };
+  f.state.autoBody = { ok: true, mobileBranchPasskeyEnabled: false, profile: { paused: false, maxPaidCents: 0, version: 8 } };
+  f.ids['mobile-check-readiness'].listeners.click();
+  await new Promise((r) => setImmediate(r));
   assert.equal(f.ids['readiness-mobile-flag'].textContent, 'Disabled');
-  assert.equal(f.ids['readiness-council'].textContent, 'Outstanding');
+  assert.equal(f.ids['readiness-mobile-flag'].dataset.state, 'disabled');
+});
+
+test('Wave 4 failed refresh after success clears all stale statuses including Council and 401', async () => {
+  const f = createStepperFixture({
+    proofStatus: 200,
+    proofBody: { deployment: { verified: true }, council: { verified: true }, mobileFeatureFlag: 'disabled' },
+    autoStatus: 200,
+    autoBody: { ok: true, profile: { paused: false, maxPaidCents: 0, version: 9 } },
+  });
+
+  f.ids['mobile-check-readiness'].listeners.click();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(f.ids['readiness-council'].textContent, 'Verified');
+
+  f.state.proofStatus = 503;
+  f.ids['mobile-check-readiness'].listeners.click();
+  await new Promise((r) => setImmediate(r));
+  for (const id of ['readiness-release-receipt', 'readiness-mobile-flag', 'readiness-council', 'readiness-autonomy']) {
+    assert.equal(f.ids[id].textContent, 'Unavailable');
+    assert.equal(f.ids[id].dataset.state, 'unavailable');
+  }
+
+  f.state.proofStatus = 401;
+  f.state.autoStatus = 401;
+  f.ids['mobile-check-readiness'].listeners.click();
+  await new Promise((r) => setImmediate(r));
+  for (const id of ['readiness-release-receipt', 'readiness-mobile-flag', 'readiness-council', 'readiness-autonomy']) {
+    assert.equal(f.ids[id].textContent, 'Sign-in required');
+    assert.equal(f.ids[id].dataset.state, 'unavailable');
+  }
 });
