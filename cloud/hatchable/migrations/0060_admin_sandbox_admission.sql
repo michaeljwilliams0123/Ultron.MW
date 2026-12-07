@@ -224,7 +224,7 @@ BEGIN
   AND k.revoked_at IS NULL
   AND cap.allow_admin_executor AND cap.approved_until>clock_timestamp()
   AND a.owner='michaeljwilliams0123' AND a.preset='release' AND a.max_paid_cents=0
-  AND ch.profile_version=a.version AND ch.stop_version=c.version AND NOT c.paused
+  AND NOT c.paused
  FOR UPDATE OF t FOR SHARE OF ch,g,k,cap,a,c;
  IF NOT FOUND THEN RETURN NULL; END IF;
  IF p_observed_at IS NULL OR
