@@ -11,6 +11,10 @@ const GRANT_ID=/^[A-Za-z0-9_.:-]{8,128}$/;
 const OWNER='michaeljwilliams0123';
 let ready=false,reason='not-checked',sourceSha=null,prepared=null,grantRequest=null;
 let signedEnvelope=null,grantId=null,submitted=false,completed=false,submitting=false;
+let mobileChallenge=null,mobilePlan=null,preparing=false;
+const mobile=id=>el(id);
+const mobileDisable=(id,value)=>{const n=mobile(id);if(n)n.disabled=value;};
+function invalidateMobile(){mobileChallenge=null;mobilePlan=null;mobileDisable('gh-mobile-submit',true);}
 const disabled=(id,value)=>{el(id).disabled=value;};
 // The unsigned plan and (only after submit) the grant identifier are safe
 // to restore for manual submission/reconciliation. Never store an envelope,
@@ -49,6 +53,7 @@ function restorePrepared(){
  }catch{/* Missing or damaged local state must never trigger a submission. */}
 }
 function resetPrepared(){
+ invalidateMobile();mobileDisable('gh-mobile-prepare',true);
  prepared=null;grantRequest=null;signedEnvelope=null;grantId=null;submitted=false;completed=false;
  el('gh-branch').value='';el('gh-grant').value='';el('gh-envelope').value='';
  for(const id of ['gh-copy','gh-paste','gh-submit','gh-reconcile'])disabled(id,true);
@@ -96,16 +101,22 @@ async function check(){
  await loadReceipt().catch(()=>receiptStatus('Persisted GitHub branch receipt unavailable.'));
  const p=auto.profile;
  sourceSha=connect?.github?.mainSha??null;
- el('gh-source').value=SHA.test(sourceSha||'')?sourceSha:'';
+ el('gh-source').value=prepared?.sourceSha||(SHA.test(sourceSha||'')?sourceSha:'');
  reason=!p||p.paused||p.maxPaidCents!==0?
   'Cloud runtime is paused or paid cap differs from $0':
   !Array.isArray(keys.credentials)||keys.credentials.length===0?
-  'Owner passkey not enrolled; finish Windows Hello registration first':
+  'Owner passkey not enrolled; complete trusted-device enrollment first':
   !Array.isArray(p.allowedOperations)||!p.allowedOperations.includes('repair.branch.create')?
   'repair.branch.create is not enabled in the owner autonomy profile':
   !ciMatches(connect,sourceSha)?
   'Current-main CI is not observed as successful':'ready';
  ready=reason==='ready';
+ const select=mobile('gh-mobile-credential');
+ if(select){const previous=select.value;select.replaceChildren();for(const key of keys.credentials||[]){
+  if(!key.revokedAt&&typeof key.credentialId==='string'){const option=document.createElement('option');option.value=key.credentialId;option.textContent=key.label||'Owner passkey';select.append(option);}}
+  if([...select.options].some(o=>o.value===previous))select.value=previous;
+ }
+ mobileDisable('gh-mobile-prepare',!ready||!prepared||submitted||submitting||!select?.value||!navigator.credentials?.get);
  disabled('gh-prepare',!ready);
  status(ready?
   'Ready to prepare one owner-signed GitHub branch at verified main '+sourceSha.slice(0,12)+'.':
@@ -145,8 +156,10 @@ function checkEnvelope(text){
  return {envelope,grantId:claims.grantId,seconds:once?null:Math.floor(remaining/1000)};
 }
 async function prepare(){
- if(submitting){status('Submission in progress; do not prepare another grant.');return;}
+ if(preparing||submitting||(submitted&&!completed)){status('An existing attempt must be reconciled before preparing another grant.');return;}
  if(!ready){status('Not ready: '+reason+'. No GitHub write sent.');return;}
+ preparing=true;
+ try{
  resetPrepared();
  if(!await check())return;
  const data=await requireOk('/api/brain/github-branch-canary',
@@ -159,8 +172,10 @@ async function prepare(){
  el('gh-branch').value=prepared.branch;
  el('gh-grant').value=JSON.stringify(grantRequest,null,2);
  disabled('gh-copy',false);disabled('gh-paste',false);
+ mobileDisable('gh-mobile-prepare',!mobile('gh-mobile-credential')?.value||!navigator.credentials?.get);
  status('One exact GitHub branch prepared: '+prepared.branch+
-  '. Sign locally using owner-grant.mjs sign-branch-once (no countdown); never upload your owner key.');
+  '. Prepare mobile passkey approval or use the existing local signing method.');
+ }finally{preparing=false;}
 }
 async function copy(){
  if(!prepared)throw Error('prepare-GitHub-branch-first');
@@ -170,7 +185,8 @@ async function copy(){
 }
 async function paste(){
  if(!prepared||submitted)throw Error('prepare-new-GitHub-branch-first');
- signedEnvelope=null;grantId=null;disabled('gh-submit',true);
+ if(preparing||submitting)throw Error('authorization-in-progress');
+ invalidateMobile();signedEnvelope=null;grantId=null;disabled('gh-submit',true);
  let raw=el('gh-envelope').value;
  if(navigator.clipboard?.readText)raw=await navigator.clipboard.readText();
  const valid=checkEnvelope(raw);
@@ -181,7 +197,7 @@ async function paste(){
   'Branch grant matched ('+valid.seconds+' seconds remain). One GitHub branch write can be authorized.');
 }
 async function submit(){
- if(submitted||submitting){
+ if(preparing||submitted||submitting){
   status('Already submitted or in progress; use Reconcile, never re-submit this grant.');
   return;
  }
@@ -218,6 +234,7 @@ async function submit(){
  }
 }
 async function reconcile(){
+ if(submitting||preparing){status('Authorization in progress; reconcile after the attempt returns.');return;}
  if(!submitted||!prepared||!grantId){status('No previously submitted branch attempt to reconcile.');return;}
  const res=await call('/api/brain/github-branch-canary',
   {mode:'reconcile',prepared,grantId});
@@ -232,6 +249,52 @@ async function reconcile(){
  }else status('Reconciliation '+String(res.data?.status||res.data?.error||'unavailable')+
   '. No repeat GitHub write was sent.');
 }
+function decodeWebAuthn(value){const padded=value.replace(/-/g,'+').replace(/_/g,'/');return Uint8Array.from(atob(padded+'='.repeat((4-padded.length%4)%4)),c=>c.charCodeAt(0));}
+function encodeWebAuthn(value){return btoa(String.fromCharCode(...new Uint8Array(value))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+async function prepareMobile(){
+ if(preparing||submitting||submitted||!prepared||!grantRequest)throw Error('prepare-unsubmitted-branch-first');
+ const credentialId=mobile('gh-mobile-credential')?.value;
+ if(!credentialId||!navigator.credentials?.get)throw Error('enrolled-passkey-required');
+ submitting=true;invalidateMobile();mobileDisable('gh-mobile-prepare',true);
+ try{
+  const plan=prepared,request=grantRequest;
+  const c=await requireOk('/api/brain/github-branch-passkey',{mode:'prepare',prepared:plan,credentialId,
+   expectedProfileVersion:request.profileVersion,expectedStopVersion:request.stopVersion});
+  if(prepared!==plan||c.status!=='prepared'||c.credentialId!==credentialId||c.rpId!==location.hostname||
+   !/^passkey-[A-Za-z0-9-]{16,96}$/.test(c.grantId||'')||!/^[-_A-Za-z0-9]{43}$/.test(c.challenge||'')||
+   !Number.isFinite(Date.parse(c.expiresAt))||Date.parse(c.expiresAt)<=Date.now())throw Error('invalid-passkey-challenge');
+  mobileChallenge=c;mobilePlan=plan;signedEnvelope=null;grantId=null;disabled('gh-submit',true);
+  el('gh-envelope').value='';
+  mobileDisable('gh-mobile-submit',false);
+  status('Review exact branch '+plan.branch+' at '+plan.sourceSha+'; tap Authorize with passkey. One branch, $0.');
+ }finally{submitting=false;mobileDisable('gh-mobile-prepare',submitted);}
+}
+async function submitMobile(){
+ if(preparing||submitting||submitted||!mobileChallenge||mobilePlan!==prepared)throw Error('prepare-mobile-approval-first');
+ const c=mobileChallenge,plan=prepared;
+ if(Date.parse(c.expiresAt)<=Date.now()||sourceSha!==plan.sourceSha||mobile('gh-mobile-credential')?.value!==c.credentialId){
+  invalidateMobile();throw Error('prepare-fresh-mobile-challenge');
+ }
+ submitting=true;mobileDisable('gh-mobile-submit',true);mobileDisable('gh-mobile-prepare',true);
+ try{
+  // Call WebAuthn immediately from the explicit tap, before any network await.
+  const credential=await navigator.credentials.get({publicKey:{challenge:decodeWebAuthn(c.challenge),
+   rpId:c.rpId,allowCredentials:[{type:'public-key',id:decodeWebAuthn(c.credentialId)}],
+   userVerification:'required',timeout:Math.min(120000,Date.parse(c.expiresAt)-Date.now())}});
+  if(!credential||credential.type!=='public-key'||encodeWebAuthn(credential.rawId)!==c.credentialId)
+   throw Error('passkey-not-confirmed');
+  const a=credential.response;
+  const proof={grantId:c.grantId,credentialId:c.credentialId,authenticatorData:encodeWebAuthn(a.authenticatorData),
+   clientDataJSON:encodeWebAuthn(a.clientDataJSON),signature:encodeWebAuthn(a.signature)};
+  grantId=c.grantId;submitted=true;disabled('gh-submit',true);disabled('gh-reconcile',false);
+  persistPrepared();invalidateMobile();
+  const res=await call('/api/brain/github-branch-passkey',{mode:'submit',prepared:plan,proof});
+  if(res.ok&&res.data.status==='success'&&res.data.branch===plan.branch&&res.data.providerReadbackStatus==='matched'){
+   completed=true;persistPrepared();await loadReceipt().catch(()=>receiptStatus('Persisted GitHub branch receipt unavailable.'));
+   status('Mobile authorization executed: '+plan.branch+'. Independently verify the receipt before full acceptance.');
+  }else status('Mobile attempt: '+String(res.data?.status||res.data?.reason||'unknown')+'. Do not repeat; reconcile existing attempt.');
+ }finally{submitting=false;invalidateMobile();mobileDisable('gh-mobile-prepare',submitted);}
+}
 function wire(id,fn){
  el(id).addEventListener('click',async()=>{
   try{await fn();}catch(e){status('Not confirmed: '+String(e?.message||e));}
@@ -240,6 +303,10 @@ function wire(id,fn){
 for(const id of ['gh-prepare','gh-copy','gh-paste','gh-submit','gh-reconcile'])disabled(id,true);
 wire('gh-check',check);wire('gh-prepare',prepare);wire('gh-copy',copy);
 wire('gh-paste',paste);wire('gh-submit',submit);wire('gh-reconcile',reconcile);
+if(mobile('gh-mobile-prepare')){
+ wire('gh-mobile-prepare',prepareMobile);wire('gh-mobile-submit',submitMobile);
+ mobile('gh-mobile-credential').addEventListener('change',()=>{invalidateMobile();});
+}
 restorePrepared();
 loadReceipt().catch(()=>receiptStatus('Persisted GitHub branch receipt unavailable.'));
 })();
