@@ -111,7 +111,39 @@ test('independent PostgreSQL sessions serialize sandbox admin admission and pres
   await sql("UPDATE brain_admin_sandbox_attempts SET state='reconcile-required',finished_at=clock_timestamp()");
   assert.equal(await sql(call('b')),'');
   assert.equal(await state(),'reconcile-required|1|t','unresolved write holds slot without consuming the other grant');
-  console.log('Sandbox admission evidence: distinct backends, observed lock wait, one committed reservation, losing grant unconsumed, unresolved slot retained.');
+  // Negative readback persists durable evidence without releasing the unresolved slot.
+  const reconcileAdapter=()=>createPostgresAdminSandboxAdmission({db:{query:async(statement,params)=>{
+   const literal=v=>typeof v==='string'?"'"+v.replaceAll("'","''")+"'":String(v);
+   const value=await sql('SELECT pg_backend_pid(); PREPARE rec_exec AS '+statement+
+    '; EXECUTE rec_exec('+params.map(literal).join(',')+');');
+   const [backend,outcome]=value.split('\n');
+   assert.match(backend,/^\d+$/);
+   return {rows:[{outcome:outcome||null}]};
+  }}});
+  const nowIso=new Date().toISOString();
+  const negRec=await reconcileAdapter().ledger.reconcile({
+   schema:'ultron.admin.reconcile.v1',idempotencyKey:'admin:sandbox-a',planDigest:'a'.repeat(64),
+   grantId:'grant-a',installationId:123,expectedValue:false,observedValue:false,targetValue:true,
+   evidenceDigest:'c'.repeat(64),observedAt:nowIso
+  });
+  assert.equal(negRec.outcome,'held-negative-readback');
+  assert.equal(await sql(call('b')),'');
+  // Competing independent PostgreSQL reconcilers race on positive readback: exactly one resolves.
+  const recArgs={
+   schema:'ultron.admin.reconcile.v1',idempotencyKey:'admin:sandbox-a',planDigest:'a'.repeat(64),
+   grantId:'grant-a',installationId:123,expectedValue:false,observedValue:true,targetValue:true,
+   evidenceDigest:'d'.repeat(64),observedAt:nowIso
+  };
+  const racers=await Promise.allSettled([
+   reconcileAdapter().ledger.reconcile(recArgs),
+   reconcileAdapter().ledger.reconcile(recArgs)
+  ]);
+  assert.equal(racers.filter(x=>x.status==='fulfilled'&&x.value.outcome==='reconciled-verified').length,1);
+  assert.equal(racers.filter(x=>x.status==='rejected'&&/already resolved/.test(x.reason.message)).length,1);
+  assert.equal(await sql("SELECT state FROM brain_admin_sandbox_attempts WHERE idempotency_key='admin:sandbox-a'"),'reconciled-verified');
+  assert.equal(await sql("SELECT count(*) FROM brain_admin_sandbox_reconciliations WHERE idempotency_key='admin:sandbox-a'"),'2');
+  assert.equal(await sql(call('b')),'admin:sandbox-b');
+  console.log('Sandbox admission evidence: distinct backends, observed lock wait, one committed reservation, losing grant unconsumed, unresolved slot retained, competing reconcilers serialized.');
  }finally{
   if(holder&&!holder.stdin.writableEnded)holder.stdin.end('ROLLBACK;\n');
   if(holderDone)await holderDone;
