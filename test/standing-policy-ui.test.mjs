@@ -73,3 +73,41 @@ test('browser uses server-prepared policy and checks exact readback before repor
   assert.match(js,/activePolicy\?\.policy_id!==policy.policyId/);
   assert.doesNotMatch(js,/crypto.randomUUID/);
 });
+
+test('refresh shows a stale stop binding and does not submit an owner action', async () => {
+  const js = fs.readFileSync(new URL('../cloud/hatchable/public/standing-policy.js', import.meta.url), 'utf8');
+  const elements = new Map(['sp-status', 'sp-refresh', 'sp-enroll', 'sp-revoke'].map(id => [id, {
+    textContent: '', addEventListener(type, callback) { this[type] = callback; }
+  }]));
+  const writes = [];
+  let stopVersion = 9;
+  let paused = false;
+  let observed = true;
+  const policy = { policy_id: 'srp-test-fixture', policy_version: 1, enabled: true, stop_version: 7 };
+  vm.runInNewContext(js, {
+    document: { getElementById: id => elements.get(id) },
+    fetch: async (path, init) => {
+      if (init.method !== 'GET') writes.push(path);
+      return { ok: true, json: async () => path.endsWith('/autonomy')
+        ? {ok: observed, profile: {stopVersion, paused}}
+        : {ok: true, policy} };
+    },
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  const rendered = () => elements.get('sp-status').textContent;
+  assert.match(rendered(), /Automatic releases are blocked.*policy stop version 7.*runtime stop version 9/i);
+  assert.match(rendered(), /enroll.*with your passkey/i);
+  stopVersion = 7;
+  await elements.get('sp-refresh').click();
+  assert.match(rendered(), /stop versions match.*other release checks/i);
+  assert.doesNotMatch(rendered(), /automatic releases are blocked/i);
+  paused = true;
+  await elements.get('sp-refresh').click();
+  assert.match(rendered(), /runtime is paused/i);
+  observed = false;
+  await elements.get('sp-refresh').click();
+  assert.match(rendered(), /state unavailable/i);
+  assert.ok(elements.get('sp-enroll').disabled);
+  assert.ok(elements.get('sp-revoke').disabled);
+  assert.deepEqual(writes, []);
+});
