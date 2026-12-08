@@ -4,15 +4,28 @@
 DO $$
 DECLARE old_name text;
 BEGIN
- IF NOT EXISTS (SELECT 1 FROM pg_constraint
-   WHERE conrelid='brain_admin_passkey_stepup_challenges'::regclass
-     AND conname='brain_admin_stepup_resource_scope_v2') THEN
-   SELECT conname INTO STRICT old_name FROM pg_constraint pc
-    WHERE pc.conrelid='brain_admin_passkey_stepup_challenges'::regclass AND contype='c'
-      AND conkey @> ARRAY[
-        (SELECT attnum FROM pg_attribute WHERE attrelid=pc.conrelid AND attname='operation'),
-        (SELECT attnum FROM pg_attribute WHERE attrelid=pc.conrelid AND attname='resource')
-      ]::smallint[];
+ -- Use project-scoped SQL metadata: Hatchable rejects direct system catalogs.
+ IF NOT EXISTS (
+   SELECT 1 FROM information_schema.table_constraints
+   WHERE table_schema=current_schema()
+     AND table_name='brain_admin_passkey_stepup_challenges'
+     AND constraint_type='CHECK'
+     AND constraint_name='brain_admin_stepup_resource_scope_v2'
+ ) THEN
+   SELECT tc.constraint_name INTO STRICT old_name
+   FROM information_schema.table_constraints tc
+   JOIN information_schema.constraint_column_usage ccu
+     ON ccu.constraint_catalog=tc.constraint_catalog
+    AND ccu.constraint_schema=tc.constraint_schema
+    AND ccu.constraint_name=tc.constraint_name
+    AND ccu.table_schema=tc.table_schema
+    AND ccu.table_name=tc.table_name
+   WHERE tc.table_schema=current_schema()
+     AND tc.table_name='brain_admin_passkey_stepup_challenges'
+     AND tc.constraint_type='CHECK'
+   GROUP BY tc.constraint_name
+   HAVING count(*) FILTER (WHERE ccu.column_name='operation')>0
+      AND count(*) FILTER (WHERE ccu.column_name='resource')>0;
    EXECUTE format('ALTER TABLE brain_admin_passkey_stepup_challenges DROP CONSTRAINT %I',old_name);
    ALTER TABLE brain_admin_passkey_stepup_challenges ADD CONSTRAINT brain_admin_stepup_resource_scope_v2 CHECK (
      (operation IN ('actions.dispatch','actions.rerun_failed','actions.cancel',
