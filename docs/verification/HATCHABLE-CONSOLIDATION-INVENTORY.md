@@ -1,0 +1,11 @@
+# Consolidation inventory — #725
+
+Run `node scripts/hatchable-consolidation-inventory.mjs` from the exact candidate source checkout with the pinned PGlite dev dependency. It applies all migrations to an isolated in-memory database and prints schema-only metadata: base tables, incoming and outgoing foreign keys, constraint definitions, indexes, user triggers and dependent views. It does not query production or export production row values.
+
+Observed at main 7bc6872177640d9412f88e31afb6b1a3e04e9c41: 66 migrations, 73 application tables, 50 tables participating in foreign keys, 37 with user triggers, 2 with dependent views, zero tables without any of the inventoried safeguards. This is a source-derived inventory, not proof of live schema parity. The candidate function is deliberately conservative: missing evidence, populated tables, references, or any inventoried dependency block candidate eligibility; even eligible results never authorize retirement. Other dependency classes (functions, dynamic SQL, external consumers, privileges, sequences, RLS, etc.) require separate review.
+
+A final migration design must reach the provider quota before the first blocked additive migration, preserve all data and runtime consumers, and accommodate old active code while the platform migrates. Do not rewrite applied migration files, forge migration ledger entries, or use direct production DDL to bypass deploy validation. An offline green migration chain does not prove a production cutover.
+
+The existing MCP architecture (docs/integrations/SPEC.md) remains unchanged: native Hatchable resource and separate OAuth identities. No new broker, Cloudflare storage authority or token custody. Provider feedback #2933 is the least-disruptive route if a no-cost capacity exception is granted.
+
+Verification: `node --test test/hatchable-consolidation-inventory.test.mjs test/hatchable-table-quota.test.mjs`.
