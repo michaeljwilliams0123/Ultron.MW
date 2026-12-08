@@ -427,6 +427,60 @@ test('bound executor dispatch is atomic, one-shot and preserves losing reservati
   assert.equal((await db.query('SELECT count(*)::int AS count FROM brain_admin_sandbox_executor_bindings')).rows[0].count,1);
  }finally{await db.close()}
 });
+test('server-issued exact-intent ticket gates atomic bound dispatch and cannot be replayed',async()=>{
+ const {PGlite}=await import('@electric-sql/pglite');
+ const db=new PGlite();
+ try{
+  const {prepare,clock}=await prepareDatabase(db);
+  await db.exec(await read('0062_admin_sandbox_executor_binding.sql'));
+  await db.exec(await read('0063_admin_sandbox_intent_tickets.sql'));
+  const {createAdminSandboxIntentTickets}=await import('../cloud/hatchable/lib/admin-sandbox-intent-tickets.js');
+  const tickets=createAdminSandboxIntentTickets({db,clock});
+  const f=await prepare('ticket-forward',true);
+  const unverified=await prepare('ticket-unverified',true,false);
+  const identity={schema:'ultron.admin-sandbox-executor-identity.v1',sha:'a'.repeat(40),workflowRunId:12345,
+   workflowAttempt:1,tokenIdDigest:'b'.repeat(64),expiresAt:Math.floor(Date.now()/1000)+120,
+   authorizesExecution:false,providerWrites:0};
+  await assert.rejects(tickets.issue(unverified.r,identity),/unavailable/);
+  await assert.rejects(tickets.issue(f.r,{...identity,expiresAt:Math.floor(Date.now()/1000)-1}),/unavailable/);
+  await assert.rejects(tickets.issue({...f.r,planDigest:'0'.repeat(64)},identity),/unavailable/);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM brain_admin_sandbox_intent_tickets')).rows[0].n,0);
+  const ticket=await tickets.issue(f.r,identity);
+  assert.match(ticket,/^[a-f0-9]{64}$/);
+  await assert.rejects(tickets.issue(f.r,identity),/unavailable/);
+  const another=await prepare('ticket-other',true);
+  await assert.rejects(tickets.issue(another.r,identity),/unavailable/);
+  assert.equal((await db.query('SELECT consumed_at FROM brain_admin_passkey_stepup_challenges WHERE challenge_id=$1',[f.cid])).rows[0].consumed_at,null);
+  const svc=createPostgresAdminSandboxAdmission({db,clock});
+  assert.deepEqual(await svc.ledger.reserve(f.r),{created:true});
+  for(const [record,id,secret] of [
+   [{...f.r,planDigest:'0'.repeat(64)},identity,ticket],
+   [f.r,{...identity,workflowRunId:12346},ticket],
+   [f.r,{...identity,sha:'c'.repeat(40)},ticket],
+   [f.r,{...identity,tokenIdDigest:'e'.repeat(64)},ticket],
+   [{...f.r,installationId:999},identity,ticket],
+   [{...f.r,precondition:{value:true}},identity,ticket],
+   [f.r,identity,'0'.repeat(64)]
+  ])await assert.rejects(tickets.claim(record,id,secret),/unavailable/);
+  assert.equal((await db.query('SELECT dispatch_claimed_at FROM brain_admin_sandbox_attempts WHERE idempotency_key=$1',[f.r.idempotencyKey])).rows[0].dispatch_claimed_at,null);
+  const race=await Promise.allSettled([tickets.claim(f.r,identity,ticket),tickets.claim(f.r,identity,ticket)]);
+  assert.equal(race.filter(x=>x.status==='fulfilled').length,1);
+  assert.equal(race.filter(x=>x.status==='rejected').length,1);
+  const persisted=(await db.query('SELECT ticket_digest,consumed_at FROM brain_admin_sandbox_intent_tickets')).rows;
+  assert.equal(persisted.length,1);assert.notEqual(persisted[0].ticket_digest,ticket);assert.ok(persisted[0].consumed_at);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM brain_admin_sandbox_executor_bindings')).rows[0].n,1);
+  await assert.rejects(db.query('DELETE FROM brain_admin_sandbox_intent_tickets'),/immutable/);
+  await svc.ledger.mark({...f.r,state:'verified',dispatchStatus:200});
+  const next=await prepare('ticket-next',false);
+  const second={...identity,workflowRunId:12347,tokenIdDigest:'d'.repeat(64)};
+  const nextTicket=await tickets.issue(next.r,second);
+  assert.deepEqual(await svc.ledger.reserve(next.r),{created:true});
+  await assert.rejects(tickets.claim(next.r,second,ticket),/unavailable/);
+  await db.query('UPDATE brain_runtime_control SET paused=TRUE,version=version+1 WHERE id=1');
+  await assert.rejects(tickets.claim(next.r,second,nextTicket),/unavailable/);
+  assert.equal((await db.query('SELECT consumed_at FROM brain_admin_sandbox_intent_tickets WHERE idempotency_key=$1',[next.r.idempotencyKey])).rows[0].consumed_at,null);
+ }finally{await db.close()}
+});
 test('0060 uses only project-scoped constraint discovery supported by Hatchable',async()=>{
  const sql=await read('0060_admin_sandbox_admission.sql');
  assert.doesNotMatch(sql,/\b(?:pg_constraint|pg_attribute|pg_catalog)\b/i);

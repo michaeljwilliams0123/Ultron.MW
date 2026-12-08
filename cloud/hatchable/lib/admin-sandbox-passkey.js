@@ -14,7 +14,7 @@ const exact=(o,keys)=>o!==null&&typeof o==='object'&&!Array.isArray(o)&&
 const encoded=(s,min,max)=>typeof s==='string'&&s.length>=min&&s.length<=max&&/^[A-Za-z0-9_-]+$/.test(s);
 const grantValid=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{6,256}$/.test(s);
 
-async function binding(plan,{historical=false}={}){
+export async function validateAdminSandboxPlanBinding(plan,{historical=false}={}){
  const now=Date.now();
  const expires=typeof plan?.expiresAt==='string'?Date.parse(plan.expiresAt):NaN;
  if(!exact(plan,['schema','owner','repository','operation','params','expected','idempotencyKey','expiresAt','maxCostCents'])||
@@ -110,7 +110,7 @@ const CLAIM=`WITH matched AS MATERIALIZED (
 export async function handleAdminSandboxPasskey({db,body,publicJwk}){
  try{
   const historical=body?.mode==='status';
-  const b=await binding(body?.plan,{historical});
+  const b=await validateAdminSandboxPlanBinding(body?.plan,{historical});
   if(!b||!encoded(body.credentialId,16,1024))return hold('step-up-request-invalid');
   if(body.mode==='prepare-signed'&&exact(body,['mode','plan','credentialId','envelope'])&&exact(body.envelope,['payload','signature'])){
    let grant;

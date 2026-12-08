@@ -34,3 +34,27 @@ test('executor identity expires during independent main verification',async()=>{
  let current=now;
  await assert.rejects(verify({}, {clock:()=>current,readMain:async()=>{current=(epoch+120)*1000;return sha}}),/untrusted/);
 });
+test('private coordinator requires signed OIDC and derives exact plan binding from trusted installation configuration',async()=>{
+ const {createAdminSandboxIntentCoordinator}=await import('../cloud/hatchable/lib/admin-sandbox-intent-tickets.js');
+ const {createHash}=await import('node:crypto');
+ const plan={schema:'ultron.admin.plan.v1',owner:'michaeljwilliams0123',repository:'michaeljwilliams0123/Ultron.MW-Admin-Sandbox',
+  operation:'repository.settings.update',params:{setting:'delete_branch_on_merge',value:true},expected:{value:false},
+  idempotencyKey:'admin:sandbox-coordinator-fixture',expiresAt:new Date(Date.now()+90000).toISOString(),maxCostCents:0};
+ const grantId='fixture-owner-grant';
+ const args=[];
+ const coordinator=createAdminSandboxIntentCoordinator({installationId:123,fetchJwks,readMain:async()=>sha,
+  db:{query:async(sql,p)=>{args.push(p);return {rows:[{key:sql.includes('brain_issue_')?p[0]:p[1]}]}}}});
+ const body={mode:'issue',plan,grantId};
+ await assert.rejects(coordinator.handle({body,token:token({actor:'other'})}),/unavailable/);
+ await assert.rejects(coordinator.handle({body:{...body,installationId:999},token:token()}),/unavailable/);
+ await assert.rejects(coordinator.handle({body:{...body,plan:{...plan,repository:repo}},token:token()}),/unavailable/);
+ assert.equal(args.length,0);
+ const issued=await coordinator.handle({body,token:token()});
+ assert.match(issued.ticket,/^[a-f0-9]{64}$/);
+ assert.equal(issued.authorizesExecution,false);
+ assert.deepEqual(args[0].slice(1,6),[plan.idempotencyKey,createHash('sha256').update(JSON.stringify(plan)).digest('hex'),grantId,123,false]);
+ assert.equal(args[0][0],createHash('sha256').update(issued.ticket).digest('hex'));
+ const claimed=await coordinator.handle({body:{...body,mode:'claim',ticket:issued.ticket},token:token()});
+ assert.equal(claimed.status,'dispatch-claimed');assert.equal(claimed.providerWrites,0);
+ assert.equal(JSON.stringify(claimed).includes(issued.ticket),false);
+});
