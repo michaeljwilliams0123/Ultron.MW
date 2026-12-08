@@ -1,0 +1,14 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {checkQuota,collectMigrations} from '../scripts/check-hatchable-table-quota.mjs';
+const file='0060_admin_sandbox_admission.sql';
+const migrations=collectMigrations().filter(m=>/^006[0-3]_/.test(m.filename));
+const tables=Array.from({length:67},(_,i)=>({table_name:'t'+i,table_type:'BASE TABLE'})).concat([{table_name:'__hatchable_migrations',table_type:'BASE TABLE'},{table_name:'v',table_type:'VIEW'}]);
+const input={tables,applied:[],migrations,limit:50};
+test('reproduces production quota failure before deployment',()=>{const r=checkQuota(input);assert.equal(r.ok,false);assert.equal(r.current,67);assert.equal(r.steps[0].projected,69);assert.equal(r.projected,73);assert.equal(r.firstBlocked,file);});
+test('exact cap and already existing table are admitted',()=>{assert.equal(checkQuota({...input,limit:73}).ok,true);assert.equal(checkQuota({...input,tables:[...tables,{table_name:'brain_admin_sandbox_attempts',table_type:'BASE TABLE'}],limit:73}).projected,73);});
+test('applied files are not replayed',()=>assert.equal(checkQuota({...input,applied:migrations.map(m=>m.filename),limit:67}).ok,true));
+test('unknown unapplied migration fails closed',()=>assert.throws(()=>checkQuota({...input,migrations:[{filename:'0064_unknown.sql',sql:'SELECT 1;'}]}),/unreviewed/));
+test('changed reviewed SQL fails closed',()=>assert.throws(()=>checkQuota({...input,migrations:[{filename:file,sql:migrations[0].sql+' CREATE TABLE third(id int);'}]}),/manifest/));
+test('invalid or duplicate catalog fails closed',()=>{assert.throws(()=>checkQuota({...input,tables:[]}));assert.throws(()=>checkQuota({...input,tables:[...tables,tables[0]]}));});
+test('unknown applied migration and view collisions fail closed',()=>{assert.throws(()=>checkQuota({...input,applied:['0064_unknown.sql']}));assert.throws(()=>checkQuota({...input,tables:[...tables,{table_name:'brain_admin_sandbox_attempts',table_type:'VIEW'}]}));});
