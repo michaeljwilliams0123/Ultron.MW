@@ -378,7 +378,7 @@ jobs:
                 core.notice('Published an exact-head Council hold: '+reason);
               },
               publish:async({target})=>{
-                const body=gate.buildGateCheckRun(result,{sha,prNumber:number,
+                const body=gate.buildGateCheckRun(result,{sha,baseSha:target.baseSha,prNumber:number,
                   detailsUrl:'https://github.com/'+owner+'/'+repo+'/actions/runs/'+context.runId});
                 const output={...body.output};
                 if(remediation?.authorization==='held'&&remediation.sourceSha===sha&&
