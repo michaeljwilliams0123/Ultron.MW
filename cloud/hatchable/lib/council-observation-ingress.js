@@ -105,7 +105,9 @@ export async function issueObservationAttempt(db, body, { identity, fetchImpl = 
   if (beforeEndpoint) {
     const snap = await readGithubSnapshot(beforeEndpoint, { fetchImpl });
     beforeReadId = randomHex64();
-    beforeObservedAt = isoAt(startedMs + 1);
+    const beforeMs = Math.max(now(), startedMs + 1);
+    if (beforeMs >= expiresMs) return fail('attempt-expired');
+    beforeObservedAt = isoAt(beforeMs);
     beforeSnapshot = {
       repository: REPOSITORY,
       repositoryId: REPOSITORY_ID,
@@ -223,31 +225,35 @@ export async function recordObservation(db, body, { identity, fetchImpl = fetch,
   let readSequence = null;
 
   if (lease.role_id === 'Sentinel') {
-    const t0 = Math.max(currentMs, startedMs);
-    if (t0 + 2 >= expiresMs) return fail('attempt-expired');
     const firstSnap = await readGithubPublic('/git/ref/heads/main', { fetchImpl });
+    const firstMs = Math.max(now(), startedMs);
+    if (firstMs >= expiresMs) return fail('attempt-expired');
     const metaSnap = await readGithubPublic('/', { fetchImpl });
+    const metaMs = Math.max(now(), firstMs + 1);
+    if (metaMs >= expiresMs) return fail('attempt-expired');
     const lastSnap = await readGithubPublic('/git/ref/heads/main', { fetchImpl });
+    const lastMs = Math.max(now(), metaMs + 1);
+    if (lastMs >= expiresMs) return fail('attempt-expired');
 
     const first = {
       endpoint: '/repos/' + REPOSITORY + '/git/ref/heads/main',
       readId: randomHex64(),
       attemptId: lease.attempt_id,
-      observedAt: isoAt(t0),
+      observedAt: isoAt(firstMs),
       response: firstSnap
     };
     const metadata = {
       endpoint: '/repos/' + REPOSITORY,
       readId: randomHex64(),
       attemptId: lease.attempt_id,
-      observedAt: isoAt(t0 + 1),
+      observedAt: isoAt(metaMs),
       response: metaSnap
     };
     const last = {
       endpoint: '/repos/' + REPOSITORY + '/git/ref/heads/main',
       readId: randomHex64(),
       attemptId: lease.attempt_id,
-      observedAt: isoAt(t0 + 2),
+      observedAt: isoAt(lastMs),
       response: lastSnap
     };
     const reqObj = {
@@ -270,8 +276,7 @@ export async function recordObservation(db, body, { identity, fetchImpl = fetch,
     ];
   } else {
     const beforeMs = Date.parse(lease.before_observed_at);
-    const afterMs = Math.max(currentMs, beforeMs + 1);
-    if (!lease.before_snapshot || !lease.before_read_id || !Number.isFinite(beforeMs) || afterMs >= expiresMs) {
+    if (!lease.before_snapshot || !lease.before_read_id || !Number.isFinite(beforeMs)) {
       return fail('attempt-before-snapshot-missing');
     }
     const before = {
@@ -284,6 +289,8 @@ export async function recordObservation(db, body, { identity, fetchImpl = fetch,
       ? '/git/ref/heads/' + scope.branch
       : '/issues/' + scope.issueNumber + '/labels';
     const afterSnap = await readGithubSnapshot(afterPath, { fetchImpl });
+    const afterMs = Math.max(now(), beforeMs + 1);
+    if (afterMs >= expiresMs) return fail('attempt-expired');
     const after = {
       repository: REPOSITORY,
       repositoryId: REPOSITORY_ID,
@@ -320,11 +327,22 @@ export async function recordObservation(db, body, { identity, fetchImpl = fetch,
     ];
   }
 
+  const recordedMs = Math.max(now(), Date.parse(readSequence.at(-1).observedAt));
+  if (recordedMs >= expiresMs) return fail('attempt-expired');
+
+  // Serialize admission with revocation on the same lease row. Evaluate the
+  // database clock after locking so lock waits cannot extend the lease.
   const insertRes = await db.query(
-    `INSERT INTO brain_council_observations
+    `WITH locked_attempt AS MATERIALIZED (
+       SELECT revoked_at, expires_at FROM brain_council_observation_attempts
+       WHERE attempt_id = $2 FOR UPDATE
+     )
+     INSERT INTO brain_council_observations
       (observation_digest, attempt_id, execution_key, role_id, operation, objective_id,
        source_sha, schema_version, observation, read_sequence, oidc_actor, oidc_workflow, recorded_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12,$13)
+     SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12,$13::timestamptz
+     FROM locked_attempt
+     WHERE revoked_at IS NULL AND expires_at > GREATEST($13::timestamptz, clock_timestamp())
      ON CONFLICT DO NOTHING
      RETURNING *`,
     [
@@ -340,18 +358,23 @@ export async function recordObservation(db, body, { identity, fetchImpl = fetch,
       JSON.stringify(readSequence),
       identity.actor,
       identity.workflow || identity.source || 'council-oidc',
-      isoAt(now())
+      isoAt(recordedMs)
     ]
   );
 
   if (!insertRes.rows[0]) {
-    const dedup = await readObservation(db, { attemptId: lease.attempt_id }) ||
-      await readObservation(db, { observationDigest: verifiedRecord.observationDigest });
+    const latest = (await db.query(
+      'SELECT * FROM brain_council_observation_attempts WHERE attempt_id = $1', [lease.attempt_id]
+    )).rows[0];
+    if (!latest) return fail('attempt-not-found');
+    if (latest.revoked_at) return fail('attempt-revoked');
+    const dedup = await readObservation(db, { attemptId: lease.attempt_id });
+    if (!dedup) return fail('attempt-expired');
     return {
       ok: true,
       deduplicated: true,
-      observation: dedup ? dedup.observation : verifiedRecord,
-      record: dedup || null
+      observation: dedup.observation,
+      record: dedup
     };
   }
 

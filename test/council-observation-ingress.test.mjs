@@ -89,8 +89,10 @@ function makeMemoryDb() {
         const row = attempts.get(params[0]);
         return { rows: row ? [row] : [] };
       }
-      if (q.startsWith('INSERT INTO brain_council_observations')) {
+      if (q.includes('INSERT INTO brain_council_observations')) {
         const [observation_digest, attempt_id, execution_key, role_id, operation, objective_id, source_sha, schema_version, observation, read_sequence, oidc_actor, oidc_workflow, recorded_at] = params;
+        const lockedAttempt = attempts.get(attempt_id);
+        if (!lockedAttempt || lockedAttempt.revoked_at || Date.parse(lockedAttempt.expires_at) <= Date.parse(recorded_at)) return { rows: [] };
         if (observations.has(attempt_id) || attemptsByDigest.has(observation_digest)) {
           return { rows: [] };
         }
@@ -415,4 +417,116 @@ test('B4: PostgreSQL (PGlite) migration enforces append-only observations and re
     db.query('DELETE FROM brain_council_observations WHERE attempt_id = $1', [lease.attempt.attemptId]),
     /council-observations-append-only/
   );
+});
+test('late Sentinel provider read cannot mint an observation', async () => {
+  const db = makeMemoryDb();
+  const clock = makeClock();
+  const lease = await issueObservationAttempt(db, {
+    role: 'Sentinel', operation: 'github.repo.inspect', objectiveId: OBJ, sourceSha: SHA, ttlSeconds: 10
+  }, { identity: IDENTITY, now: clock });
+  const fetch = makeGitHubFetch();
+  const result = await recordObservation(db, {
+    attemptId: lease.attempt.attemptId, role: 'Sentinel', operation: 'github.repo.inspect', objectiveId: OBJ, sourceSha: SHA
+  }, { identity: IDENTITY, now: clock, fetchImpl: async (...args) => {
+    const response = await fetch(...args);
+    clock.advance(4000);
+    return response;
+  } });
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'attempt-expired');
+  assert.equal(db.observations.size, 0);
+});
+
+test('revocation during provider read prevents durable receipt', async () => {
+  const db = makeMemoryDb();
+  const clock = makeClock();
+  const lease = await issueObservationAttempt(db, {
+    role: 'Sentinel', operation: 'github.repo.inspect', objectiveId: OBJ, sourceSha: SHA, ttlSeconds: 60
+  }, { identity: IDENTITY, now: clock });
+  const fetch = makeGitHubFetch();
+  let revoked = false;
+  const result = await recordObservation(db, {
+    attemptId: lease.attempt.attemptId, role: 'Sentinel', operation: 'github.repo.inspect', objectiveId: OBJ, sourceSha: SHA
+  }, { identity: IDENTITY, now: clock, fetchImpl: async (...args) => {
+    const response = await fetch(...args);
+    if (!revoked) {
+      revoked = true;
+      assert.equal((await revokeObservationAttempt(db, { attemptId: lease.attempt.attemptId }, { identity: IDENTITY, now: clock })).ok, true);
+    }
+    return response;
+  } });
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'attempt-revoked');
+  assert.equal(db.observations.size, 0);
+});
+
+test('Sentinel evidence timestamps reflect completed provider reads', async () => {
+  const db = makeMemoryDb();
+  const clock = makeClock();
+  const start = clock();
+  const lease = await issueObservationAttempt(db, {
+    role: 'Sentinel', operation: 'github.repo.inspect', objectiveId: OBJ, sourceSha: SHA, ttlSeconds: 60
+  }, { identity: IDENTITY, now: clock });
+  const fetch = makeGitHubFetch();
+  const result = await recordObservation(db, {
+    attemptId: lease.attempt.attemptId, role: 'Sentinel', operation: 'github.repo.inspect', objectiveId: OBJ, sourceSha: SHA
+  }, { identity: IDENTITY, now: clock, fetchImpl: async (...args) => {
+    const response = await fetch(...args);
+    clock.advance(1000);
+    return response;
+  } });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.record.read_sequence.map(x => Date.parse(x.observedAt)), [start + 1000, start + 2000, start + 3000]);
+});
+test('database admission refuses a lease revoked during independent readback', { skip: !PGlite }, async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(LEDGER_SQL);
+    await db.exec(OBS_SQL);
+    const clock = makeClock();
+    const lease = await issueObservationAttempt(db, {
+      role: 'Sentinel', operation: 'github.repo.inspect', objectiveId: OBJ, sourceSha: SHA, ttlSeconds: 60
+    }, { identity: IDENTITY, now: clock });
+    const fetch = makeGitHubFetch();
+    let revoked = false;
+    const result = await recordObservation(db, {
+      attemptId: lease.attempt.attemptId, role: 'Sentinel', operation: 'github.repo.inspect', objectiveId: OBJ, sourceSha: SHA
+    }, { identity: IDENTITY, now: clock, fetchImpl: async (...args) => {
+      const response = await fetch(...args);
+      if (!revoked) {
+        revoked = true;
+        assert.equal((await revokeObservationAttempt(db, { attemptId: lease.attempt.attemptId }, { identity: IDENTITY, now: clock })).ok, true);
+      }
+      return response;
+    } });
+    assert.deepEqual(result, { ok: false, reason: 'attempt-revoked' });
+    assert.equal((await db.query('SELECT COUNT(*)::int AS c FROM brain_council_observations')).rows[0].c, 0);
+  } finally {
+    await db.close();
+  }
+});
+
+test('late Builder initial read and late effect read both fail closed', async () => {
+  const db = makeMemoryDb();
+  const clock = makeClock();
+  db.seedExecution({ execution_key: KEY, role_id: 'Builder', operation: 'branch.create', source_sha: SHA, state: 'dispatched' });
+  const intent = { role: 'Builder', operation: 'branch.create', objectiveId: OBJ, sourceSha: SHA, executionKey: KEY, branch: BRANCH, ttlSeconds: 10 };
+  const fetch = makeGitHubFetch();
+  const expiredIssue = await issueObservationAttempt(db, intent, {
+    identity: IDENTITY, now: clock, fetchImpl: async (...args) => {
+      const response = await fetch(...args); clock.advance(11000); return response;
+    }
+  });
+  assert.deepEqual(expiredIssue, { ok: false, reason: 'attempt-expired' });
+  assert.equal(db.attempts.size, 0);
+  const effectFetch = makeGitHubFetch();
+  const lease = await issueObservationAttempt(db, intent, { identity: IDENTITY, now: clock, fetchImpl: effectFetch });
+  assert.equal(lease.ok, true);
+  const result = await recordObservation(db, {
+    attemptId: lease.attempt.attemptId, role: 'Builder', operation: 'branch.create', objectiveId: OBJ, sourceSha: SHA, executionKey: KEY
+  }, { identity: IDENTITY, now: clock, fetchImpl: async (...args) => {
+    const response = await effectFetch(...args); clock.advance(11000); return response;
+  } });
+  assert.deepEqual(result, { ok: false, reason: 'attempt-expired' });
+  assert.equal(db.observations.size, 0);
 });
