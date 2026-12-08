@@ -427,3 +427,7 @@ test('bound executor dispatch is atomic, one-shot and preserves losing reservati
   assert.equal((await db.query('SELECT count(*)::int AS count FROM brain_admin_sandbox_executor_bindings')).rows[0].count,1);
  }finally{await db.close()}
 });
+test('0060 uses only project-scoped constraint discovery supported by Hatchable',async()=>{
+ const sql=await read('0060_admin_sandbox_admission.sql');
+ assert.doesNotMatch(sql,/\b(?:pg_constraint|pg_attribute|pg_catalog)\b/i);
+});
