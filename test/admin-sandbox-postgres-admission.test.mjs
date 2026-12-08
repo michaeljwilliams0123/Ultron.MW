@@ -481,3 +481,7 @@ test('server-issued exact-intent ticket gates atomic bound dispatch and cannot b
   assert.equal((await db.query('SELECT consumed_at FROM brain_admin_sandbox_intent_tickets WHERE idempotency_key=$1',[next.r.idempotencyKey])).rows[0].consumed_at,null);
  }finally{await db.close()}
 });
+test('0060 uses only project-scoped constraint discovery supported by Hatchable',async()=>{
+ const sql=await read('0060_admin_sandbox_admission.sql');
+ assert.doesNotMatch(sql,/\b(?:pg_constraint|pg_attribute|pg_catalog)\b/i);
+});
