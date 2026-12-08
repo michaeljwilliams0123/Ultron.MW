@@ -395,3 +395,35 @@ test('active or unattributed dispatch cannot release the execution slot on match
   await assert.rejects(db.query("UPDATE brain_admin_sandbox_attempts SET state='reconciled-verified',reconciled_at=clock_timestamp(),reconcile_evidence_digest=$2 WHERE idempotency_key=$1",[first.r.idempotencyKey,'c'.repeat(64)]),/immutable|evidence/);
  }finally{await db.close();}
 });
+test('bound executor dispatch is atomic, one-shot and preserves losing reservations',async()=>{
+ const {PGlite}=await import('@electric-sql/pglite');
+ const db=new PGlite();
+ try {
+  const {prepare,clock}=await prepareDatabase(db);
+  await db.exec(await read('0062_admin_sandbox_executor_binding.sql'));
+  const f=await prepare('bound-forward',true);
+  const svc=createPostgresAdminSandboxAdmission({db,clock});
+  assert.deepEqual(await svc.ledger.reserve(f.r),{created:true});
+  const identity={schema:'ultron.admin-sandbox-executor-identity.v1',sha:'a'.repeat(40),
+   workflowRunId:12345,workflowAttempt:1,tokenIdDigest:'b'.repeat(64),
+   expiresAt:Math.floor(Date.now()/1000)+120,authorizesExecution:false,providerWrites:0};
+  const bound=createPostgresAdminSandboxAdmission({db,clock,executorIdentity:identity});
+  const competing=createPostgresAdminSandboxAdmission({db,clock,executorIdentity:{...identity,workflowRunId:12346,tokenIdDigest:'c'.repeat(64)}});
+  const results=await Promise.allSettled([bound.ledger.assertDispatch(f.r),competing.ledger.assertDispatch(f.r)]);
+  assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
+  assert.equal(results.filter(x=>x.status==='rejected').length,1);
+  const receipts=(await db.query('SELECT idempotency_key,workflow_run_id,token_id_digest FROM brain_admin_sandbox_executor_bindings')).rows;
+  assert.equal(receipts.length,1);
+  assert.equal(receipts[0].idempotency_key,f.r.idempotencyKey);
+  const winner=Number(receipts[0].workflow_run_id)===identity.workflowRunId?identity:{...identity,workflowRunId:12346,tokenIdDigest:'c'.repeat(64)};
+  await assert.rejects(db.query('DELETE FROM brain_admin_sandbox_executor_bindings'),/immutable/);
+  await svc.ledger.mark({...f.r,state:'verified',dispatchStatus:200});
+  const next=await prepare('bound-next',false);
+  assert.deepEqual(await svc.ledger.reserve(next.r),{created:true});
+  for(const denied of [winner,{...winner,workflowRunId:54321},{...winner,tokenIdDigest:'d'.repeat(64)},{...winner,workflowRunId:54321,tokenIdDigest:'d'.repeat(64),expiresAt:Math.floor(Date.now()/1000)-1}]){
+   await assert.rejects(createPostgresAdminSandboxAdmission({db,clock,executorIdentity:denied}).ledger.assertDispatch(next.r),/authority lost|identity invalid/);
+  }
+  assert.equal((await db.query('SELECT dispatch_claimed_at FROM brain_admin_sandbox_attempts WHERE idempotency_key=$1',[next.r.idempotencyKey])).rows[0].dispatch_claimed_at,null);
+  assert.equal((await db.query('SELECT count(*)::int AS count FROM brain_admin_sandbox_executor_bindings')).rows[0].count,1);
+ }finally{await db.close()}
+});

@@ -234,3 +234,27 @@ This is source-only candidate wiring. A hosted execution endpoint, mobile
 owner confirmation UI, independent production credential configuration and
 live forward/restoration evidence remain outstanding. Do not enable flags,
 publish the route or treat synthetic test receipts as production approval.
+### #629: authenticated executor binding candidate (A5-A7)
+
+Migration 0062 adds an immutable binding between an already reserved sandbox
+attempt and a verified exact-main workflow run/attempt and SHA-256 digest of
+its OIDC token identifier. The bound dispatch function locks the attempt and
+current owner authority, rechecks stop, profile, grant and token expiry,
+and atomically claims dispatch with the binding. Duplicate run, token or
+attempt cannot claim a second dispatch. An ambiguous database result is
+not retry authority.
+
+The private Node entry point executeAuthenticatedAdminSandboxWithInstallation
+verifies the signed OIDC identity, checks canonical main again before
+dispatch, and selects only the bound admission path. The older unbound
+entry point remains an isolated candidate for existing test fixtures; never
+wire it to a hosted execution endpoint. Trusted dependencies (canonical-main
+readback, database and App configuration) must be supplied by the server,
+not request JSON. Identity is not an owner grant.
+
+No production workflow, environment, endpoint, flag or credential is enrolled
+by this change. Before activation, require independently reviewed hosted
+transport and enrollment, native PostgreSQL contention evidence, server-owned
+single-use intent admission, and separate owner-authorized live forward and
+restoration receipts. Do not expose database credentials to GitHub Actions
+or enable the legacy unbound path.

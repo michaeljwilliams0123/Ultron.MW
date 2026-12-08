@@ -64,3 +64,44 @@ test('HTTP 503 is preserved as uncertain and never retried',async()=>{
  const h=fixture({httpFailure:true});const result=await executeAdminSandboxWithInstallation(h.args);
  assert.equal(result.state,'reconcile-required');assert.equal(h.calls.filter(c=>c.method==='PATCH').length,1);assert.deepEqual(h.records,[{state:'reconcile-required',status:503}]);
 });
+test('authenticated runtime refuses missing OIDC before provider activity',async()=>{
+ const {executeAuthenticatedAdminSandboxWithInstallation}=await import('../src/admin-sandbox-runtime.mjs');
+ const h=fixture();
+ const result=await executeAuthenticatedAdminSandboxWithInstallation(h.args);
+ assert.equal(result.state,'held');
+ assert.equal(h.calls.length,0);
+});
+test('authenticated runtime binds verified workflow to the exact dispatch before PATCH',async()=>{
+ const {executeAuthenticatedAdminSandboxWithInstallation}=await import('../src/admin-sandbox-runtime.mjs');
+ const {sign}=await import('node:crypto');
+ const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+ const sha='a'.repeat(40),repo='michaeljwilliams0123/Ultron.MW',environment='production-admin-sandbox';
+ const epoch=Math.floor(Date.now()/1000),workflow=repo+'/.github/workflows/admin-sandbox-execute.yml@refs/heads/main';
+ const claims={iss:'https://token.actions.githubusercontent.com',aud:'ultron.admin-sandbox-executor.v1',repository:repo,repository_id:'1424939667',repository_owner:'michaeljwilliams0123',repository_owner_id:'308995719',ref:'refs/heads/main',ref_type:'branch',environment,workflow_ref:workflow,workflow_sha:sha,sha,event_name:'workflow_dispatch',runner_environment:'github-hosted',actor:'michaeljwilliams0123',actor_id:'308995719',run_id:'12345',run_attempt:'1',jti:'runtime-fixture-jti',iat:epoch-1,nbf:epoch-1,exp:epoch+120,sub:'repo:'+repo+':environment:'+environment};
+ const enc=o=>Buffer.from(JSON.stringify(o)).toString('base64url');
+ const data=enc({alg:'RS256',kid:'fixture'})+'.'+enc(claims);
+ const oidcToken=data+'.'+sign('RSA-SHA256',Buffer.from(data),privateKey).toString('base64url');
+ const fetchJwks=async()=>({ok:true,json:async()=>({keys:[{...publicKey.export({format:'jwk'}),kid:'fixture',alg:'RS256'}]})});
+ const h=fixture();
+ let claimsCount=0,reads=0;
+ const original=h.args.db.query;
+ h.args.db.query=async(sql,args)=>{
+  if(sql.includes('brain_claim_bound_admin_sandbox_dispatch')){
+   claimsCount++;
+   assert.deepEqual(args.slice(0,5),[h.args.plan.idempotencyKey,h.digest,'grant-runtime',456,false]);
+   assert.equal(args[5],sha);assert.equal(args[6],12345);assert.equal(args[7],1);
+   assert.match(args[8],/^[a-f0-9]{64}$/);assert.equal(args[9],claims.exp);
+   return original('SET dispatch_claimed_at',args);
+  }
+  if(sql.includes('SET dispatch_claimed_at'))assert.fail('unbound dispatch forbidden in authenticated composition');
+  return original(sql,args);
+ };
+ const result=await executeAuthenticatedAdminSandboxWithInstallation({...h.args,oidcToken,fetchJwks,readMain:async()=>{reads++;return sha}});
+ assert.equal(result.state,'verified');assert.equal(result.productionAccepted,false);
+ assert.equal(claimsCount,1);assert.equal(reads,2);
+ assert.equal(h.calls.filter(c=>c.method==='PATCH').length,1);
+ assert.doesNotMatch(JSON.stringify(result),/runtime-fixture-jti|fixture-sandbox-token/);
+ const drift=fixture();let driftReads=0;
+ const held=await executeAuthenticatedAdminSandboxWithInstallation({...drift.args,oidcToken,fetchJwks,readMain:async()=>++driftReads===1?sha:'b'.repeat(40)});
+ assert.equal(held.state,'reconcile-required');assert.equal(drift.calls.some(c=>c.method==='PATCH'),false);
+});

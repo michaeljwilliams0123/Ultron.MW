@@ -23,3 +23,14 @@ test('independent main observation is mandatory and a forged signature never rea
  let reads=0;const parts=token().split('.');parts[2]=(parts[2][0]==='A'?'B':'A')+parts[2].slice(1);
  await assert.rejects(verify({}, {token:parts.join('.'),readMain:async()=>{reads++;return sha}}));assert.equal(reads,0);
 });
+test('executor identity exposes only a hashed token identifier and exact canonical run',async()=>{
+ const v=await verify();
+ assert.equal(v.jti,undefined);
+ assert.match(v.tokenIdDigest,/^[a-f0-9]{64}$/);
+ assert.equal(v.tokenIdDigest,(await import('node:crypto')).createHash('sha256').update(claims.jti).digest('hex'));
+ for(const run_id of ['01','1e3',' 12345','12345.0',true]) await assert.rejects(verify({run_id}));
+});
+test('executor identity expires during independent main verification',async()=>{
+ let current=now;
+ await assert.rejects(verify({}, {clock:()=>current,readMain:async()=>{current=(epoch+120)*1000;return sha}}),/untrusted/);
+});

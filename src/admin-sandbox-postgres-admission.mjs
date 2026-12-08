@@ -35,7 +35,7 @@ function intent(record){
   throw Error('Admin sandbox attempt invalid');
  return [record.idempotencyKey,record.planDigest,record.grantId,record.installationId,record.precondition.value];
 }
-export function createPostgresAdminSandboxAdmission({db,clock=()=>new Date().toISOString()}={}){
+export function createPostgresAdminSandboxAdmission({db,clock=()=>new Date().toISOString(),executorIdentity}={}){
  if(typeof db?.query!=='function'||typeof clock!=='function')throw Error('Admin sandbox PostgreSQL required');
  const rows=async(sql,args=[])=>{
   let result;
@@ -70,6 +70,20 @@ export function createPostgresAdminSandboxAdmission({db,clock=()=>new Date().toI
  // An ambiguous commit or competing claim must hold the slot, never permit replay.
  const assertDispatch=async(record)=>{
   const args=intent(record);
+  // Only trusted server composition may supply a verified workflow identity.
+  // This candidate remains private; no HTTP caller can select it.
+  if(executorIdentity!==undefined){
+   const x=executorIdentity;
+   if(x?.schema!=='ultron.admin-sandbox-executor-identity.v1'||x.authorizesExecution!==false||
+    x.providerWrites!==0||!(/^[a-f0-9]{40}$/).test(x.sha||'')||!SHA.test(x.tokenIdDigest||'')||
+    !Number.isSafeInteger(x.workflowRunId)||x.workflowRunId<1||x.workflowAttempt!==1||
+    !Number.isSafeInteger(x.expiresAt)||x.expiresAt*1000<=Date.parse(clock()))
+    throw Error('Admin sandbox executor identity invalid');
+   const bound=await rows('SELECT brain_claim_bound_admin_sandbox_dispatch($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS key',
+    [...args,x.sha,x.workflowRunId,x.workflowAttempt,x.tokenIdDigest,x.expiresAt]);
+   if(bound.length!==1||bound[0].key!==args[0])throw Error('Admin sandbox dispatch authority lost');
+   return;
+  }
   const found=await rows(`UPDATE brain_admin_sandbox_attempts t SET dispatch_claimed_at=clock_timestamp()
    ${LIVE} WHERE ${CURRENT} AND ch.consumed_at IS NOT NULL AND t.state='reserved'
    AND t.dispatch_claimed_at IS NULL AND t.grant_id=g.grant_id

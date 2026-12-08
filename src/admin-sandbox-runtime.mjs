@@ -1,5 +1,6 @@
 // Trusted Node composition only; no public route, no credential material returned.
 // The caller must supply server-owned configuration and database access.
+import {verifyAdminSandboxExecutorIdentity} from '../cloud/hatchable/lib/admin-sandbox-executor-identity.js';
 import {generateAppJwt} from '../scripts/verify-admin-operator.mjs';
 import {createAdminSandboxGitHubTransport} from './admin-github-transport.mjs';
 import {createPostgresAdminSandboxAdmission} from './admin-sandbox-postgres-admission.mjs';
@@ -11,7 +12,21 @@ const check=(condition)=>{if(!condition)throw Error('sandbox-installation-unveri
 const exactPermissions=p=>p&&Object.keys(p).length===2&&p.administration==='write'&&p.metadata==='read';
 const exactRepo=r=>r?.id===ID&&r.full_name===REPO;
 const held=(reason)=>({state:'held',reason,productionAccepted:false});
-export async function executeAdminSandboxWithInstallation({db,plan,configuration,fetchImpl=globalThis.fetch,clock=iso}={}){
+// Existing isolated runtime candidate; not a hosted execution route.
+export async function executeAdminSandboxWithInstallation(options={}){
+ return executeWithInstallation(options);
+}
+// Source-only composition. A future server-owned route must supply its own
+// trusted dependencies, OIDC token and canonical-main readback, not caller configuration.
+export async function executeAuthenticatedAdminSandboxWithInstallation(options={}){
+ const {oidcToken,fetchJwks,readMain,clock=iso}=options;
+ let executorIdentity;
+ try{
+  executorIdentity=await verifyAdminSandboxExecutorIdentity({token:oidcToken,fetchJwks,readMain,clock:()=>Date.parse(clock())});
+ }catch{return Object.freeze({...held('sandbox-executor-identity-unavailable'),tokenRevoked:null});}
+ return executeWithInstallation(options,{executorIdentity,readMain});
+}
+async function executeWithInstallation({db,plan,configuration,fetchImpl=globalThis.fetch,clock=iso}={},binding){
  let token,executionStarted=false,result;
  let tokenRevoked=null;
  const send=async(path,method,credential,body)=>{
@@ -28,7 +43,12 @@ export async function executeAdminSandboxWithInstallation({db,plan,configuration
  try{
   plan=JSON.parse(JSON.stringify(plan));
   const validation=validateAdminSandboxPlan(plan,clock());
-  const admission=createPostgresAdminSandboxAdmission({db,clock});
+  const admission=createPostgresAdminSandboxAdmission({db,clock,executorIdentity:binding?.executorIdentity});
+  const ledger=binding?Object.freeze({...admission.ledger,assertDispatch:async(record)=>{
+   // Recheck canonical main immediately before claiming the durable dispatch.
+   check(await binding.readMain()===binding.executorIdentity.sha);
+   await admission.ledger.assertDispatch(record);
+  }}):admission.ledger;
   const controls=await admission.control.read();check(controls.paused===false&&controls.revoked===false);
   await admission.authority.verify(plan,validation.planDigest);
   // No mint before a valid, unconsumed, owner-verified grant.
@@ -64,10 +84,10 @@ export async function executeAdminSandboxWithInstallation({db,plan,configuration
    repository:REPO,repositoryId:ID,installationId,actorRef,expiresAt,
    permissions:Object.freeze({administration:'write',metadata:'read'})});
   const github=createAdminSandboxGitHubTransport({fetchImpl,getToken:async()=>{
-   check(Date.parse(clock())<expiry);return {token};
+   check(Date.parse(clock())<expiry&&(!binding||Date.parse(clock())<binding.executorIdentity.expiresAt*1000));return {token};
   }});
   executionStarted=true;
-  result=await executeAdminSandboxOperation(plan,{...admission,clock,github,identity:{read:async()=>{
+  result=await executeAdminSandboxOperation(plan,{...admission,ledger,clock,github,identity:{read:async()=>{
    check(Date.parse(clock())<expiry);await verifyInstallation();return identity;
   }}});
  }catch{

@@ -25,7 +25,7 @@ test('independent PostgreSQL sessions serialize sandbox admin admission and pres
  const prelude="SET statement_timeout='15s'; SET search_path TO "+schema+";";
  const sql=async(s)=>(await run(bin,[...args,'-c',prelude+s],{timeout:20000})).stdout.trim();
  const migrations=['0008_admin_grants.sql','0010_runtime_stop.sql','0016_owner_autonomy_profile.sql',
-  '0033_owner_passkey_authority.sql','0034_owner_passkey_enrollment.sql','0046_admin_passkey_stepup.sql','0060_admin_sandbox_admission.sql'];
+  '0033_owner_passkey_authority.sql','0034_owner_passkey_enrollment.sql','0046_admin_passkey_stepup.sql','0060_admin_sandbox_admission.sql','0062_admin_sandbox_executor_binding.sql'];
  const hash='f'.repeat(64);
  const resource=d=>'ultron:github:michaeljwilliams0123/Ultron.MW-Admin-Sandbox:sha256:'+d;
  const call=k=>"SELECT brain_reserve_admin_sandbox('admin:sandbox-"+k+"','"+k.repeat(64)+"','grant-"+k+"',123,false)";
@@ -93,7 +93,12 @@ test('independent PostgreSQL sessions serialize sandbox admin admission and pres
    repository:'michaeljwilliams0123/Ultron.MW-Admin-Sandbox',operation:'repository.settings.update',
    idempotencyKey:'admin:sandbox-a',planDigest:'a'.repeat(64),grantId:'grant-a',
    installationId:123,precondition:{value:false}};
-  const claimAdapter=()=>createPostgresAdminSandboxAdmission({db:{query:async(statement,params)=>{
+  const bindingExpiry=Math.floor(Date.now()/1000)+120;
+  const claimAdapter=(run)=>createPostgresAdminSandboxAdmission({executorIdentity:{
+   schema:'ultron.admin-sandbox-executor-identity.v1',sha:'a'.repeat(40),workflowRunId:run,
+   workflowAttempt:1,tokenIdDigest:(run===12345?'b':'c').repeat(64),expiresAt:bindingExpiry,
+   authorizesExecution:false,providerWrites:0
+  },db:{query:async(statement,params)=>{
    const literal=v=>typeof v==='string'?"'"+v.replaceAll("'","''")+"'":String(v);
    const value=await sql('SELECT pg_backend_pid(); PREPARE claim_dispatch AS '+statement+
     '; EXECUTE claim_dispatch('+params.map(literal).join(',')+');');
@@ -101,11 +106,14 @@ test('independent PostgreSQL sessions serialize sandbox admin admission and pres
    assert.match(backend,/^\d+$/);
    return {rows:key?[{key}]:[]};
   }}});
-  const claims=await Promise.allSettled([claimAdapter().ledger.assertDispatch(claimRecord),
-   claimAdapter().ledger.assertDispatch(claimRecord)]);
+  const claims=await Promise.allSettled([claimAdapter(12345).ledger.assertDispatch(claimRecord),
+   claimAdapter(12346).ledger.assertDispatch(claimRecord)]);
   assert.equal(claims.filter(x=>x.status==='fulfilled').length,1);
   assert.equal(claims.filter(x=>x.status==='rejected'&&/authority lost/.test(x.reason.message)).length,1);
   assert.equal(await sql('SELECT count(*) FROM brain_admin_sandbox_attempts WHERE dispatch_claimed_at IS NOT NULL'),'1');
+  assert.equal(await sql('SELECT count(*) FROM brain_admin_sandbox_executor_bindings'),'1');
+  const winner=Number(await sql('SELECT workflow_run_id FROM brain_admin_sandbox_executor_bindings'));
+  assert.ok([12345,12346].includes(winner));
   await assert.rejects(sql("UPDATE brain_admin_sandbox_attempts SET state='aborted-before-dispatch',finished_at=clock_timestamp()"),/check constraint/);
 
   await sql("UPDATE brain_admin_sandbox_attempts SET state='reconcile-required',dispatch_status=200,finished_at=clock_timestamp()");
@@ -143,6 +151,10 @@ test('independent PostgreSQL sessions serialize sandbox admin admission and pres
   assert.equal(await sql("SELECT state FROM brain_admin_sandbox_attempts WHERE idempotency_key='admin:sandbox-a'"),'reconciled-verified');
   assert.equal(await sql("SELECT count(*) FROM brain_admin_sandbox_reconciliations WHERE idempotency_key='admin:sandbox-a'"),'2');
   assert.equal(await sql(call('b')),'admin:sandbox-b');
+  const nextRecord={...claimRecord,idempotencyKey:'admin:sandbox-b',planDigest:'b'.repeat(64),grantId:'grant-b'};
+  await assert.rejects(claimAdapter(winner).ledger.assertDispatch(nextRecord),/authority lost/);
+  assert.equal(await sql("SELECT count(*) FROM brain_admin_sandbox_attempts WHERE idempotency_key='admin:sandbox-b' AND dispatch_claimed_at IS NULL"),'1');
+  assert.equal(await sql('SELECT count(*) FROM brain_admin_sandbox_executor_bindings'),'1');
   console.log('Sandbox admission evidence: distinct backends, observed lock wait, one committed reservation, losing grant unconsumed, unresolved slot retained, competing reconcilers serialized.');
  }finally{
   if(holder&&!holder.stdin.writableEnded)holder.stdin.end('ROLLBACK;\n');
