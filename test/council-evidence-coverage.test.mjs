@@ -14,9 +14,9 @@ const trustedChecks=()=>({
  pr:{number:PR,state:'open',head:{sha:SHA,repo:REPO},
    base:{sha:BASE,ref:'main',repo:REPO}},
  comparison:{status:'ahead',behind_by:0,merge_base_commit:{sha:BASE}},
- checkRuns:{check_runs:['test','fixed-comparison','attested-receipt'].map((name,i)=>({
+ checkRuns:{total_count:4,check_runs:['test','fixed-comparison','reef-runtime-probe','attested-receipt'].map((name,i)=>({
    id:100+i,name,head_sha:SHA,status:'completed',conclusion:'success',
-   app:{id:15368,slug:'github-actions'}
+   started_at:'2026-11-26T12:00:00Z',completed_at:'2026-11-26T12:01:00Z',app:{id:15368,slug:'github-actions'}
  }))}
 });
 const trustedFiles=()=>({

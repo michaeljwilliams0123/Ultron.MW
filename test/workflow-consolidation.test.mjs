@@ -75,7 +75,7 @@ test('secondary Admin verifier is owner-gated in the protected canary lane',()=>
 
 test('required check `test` is still produced only by verify.yml, with parallel prerequisites',()=>{
   assert.deepEqual(scanWorkflow(read('.github/workflows/verify.yml')).jobs,
-    ['regression-a','regression-b','integration','test','attested-receipt','fixed-comparison']);
+    ['source-preflight','regression-a','regression-b','integration','test','attested-receipt','fixed-comparison']);
   assert.match(read('.github/workflows/verify.yml'),/^name: Ultron core verification$/m);
   for(const file of list().filter(f=>f!=='verify.yml'))
     assert.doesNotMatch(read('.github/workflows/'+file),/^  test:\s*$/m,file+' must not define a job named test');

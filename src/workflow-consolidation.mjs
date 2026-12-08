@@ -43,7 +43,7 @@ export const LANES=Object.freeze({
 });
 
 export const LEGACY_WORKFLOWS=Object.freeze([
-  wf('verify.yml','ci','lane',['regression-a','regression-b','integration','test','attested-receipt','fixed-comparison'],{pinnedBy:[
+  wf('verify.yml','ci','lane',['source-preflight','regression-a','regression-b','integration','test','attested-receipt','fixed-comparison'],{pinnedBy:[
     pin('scripts/write-github-verification-receipt.mjs',".github/workflows/verify.yml@",'Sigstore receipt signer workflow ref'),
     pin(HATCH+'mahoraga-actions.js','/actions/workflows/verify.yml','Hatchable dispatches and reads verify.yml by path'),
     pin('src/ci-job-presence.mjs',".github/workflows/verify.yml",'#351 job-presence classifier'),

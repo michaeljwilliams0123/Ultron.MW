@@ -18,8 +18,10 @@
  *   publishes nothing and stays closed.
  */
 import {createHash} from 'node:crypto';
+import {selectCouncilCheckAttempts} from './council-check-attempts.mjs';
 import {evaluateCouncilAcceptance,validateOwnerOverride} from './council-release-gate.mjs';
 
+import {canPresentRoutineCouncilAdvisory} from './council-advisory-pilot.mjs';
 export const GATE_CHECK_NAME='ultron/council-7of7';
 export const OWNER=Object.freeze({login:'michaeljwilliams0123',id:308995719});
 const REPO='michaeljwilliams0123/Ultron.MW';
@@ -34,7 +36,7 @@ const SECURITY_PATHS=Object.freeze([
  /^cloud\/hatchable\/lib\/(?:standing-merge-[^/]+|chat-executor|gitlab-branch-write)\.js$/,
  /^cloud\/hatchable\/migrations\/[^/]*merge_enrollment[^/]*\.sql$/,
  /^\.github\//,
- /^src\/council-(?:release-gate|trusted-gate|members|publication|reasoning|governance-repair-admission)\.mjs$/,
+ /^src\/council-(?:release-gate|trusted-gate|members|publication(?:-snapshot)?|check-attempts|exact-head-evidence|reasoning|governance-repair-admission|advisory-pilot)\.mjs$/,
  /^scripts\/(?:enforce-council-acceptance|council-debate|council-act)\.mjs$/,
  /^config\//,
  /^src\/security\//,
@@ -76,6 +78,39 @@ export function validateNativeOwnerAuthorization(comment,{sourceSha,baseSha,prNu
  const issued=Date.parse(comment.created_at),when=Date.parse(now||'');
  if(!Number.isFinite(issued)||!Number.isFinite(when)||issued>when+60000||when-issued>86400000)return null;
  return Object.freeze({commentId:comment.id,sourceSha,baseSha,prNumber});
+}
+
+
+// Use the same owner-directive selection for evaluation and publication.
+export function latestOwnerCouncilDirective(comments){
+ return Array.isArray(comments)?[...comments].reverse().find(c=>
+  isOwnerAccount(c?.user)&&typeof c.body==='string'&&
+  (c.body.startsWith('/council authorize ')||c.body.startsWith('/council override ')))??null:null;
+}
+export function ownerCouncilDecisionStillCurrent(result,{evaluated,comments,ownerPublicJwk,now}={}){
+ const live=latestOwnerCouncilDirective(comments);
+ if(!live||!evaluated||result?.overrideUsed!==true||
+  live.id!==evaluated.id||live.body!==evaluated.body||
+  live.created_at!==evaluated.created_at||live.updated_at!==evaluated.updated_at)
+  return false;
+ const target={sourceSha:result.sourceSha,baseSha:result.baseSha,prNumber:result.prNumber,now};
+ if(result.status==='owner-authorized-native')
+  return validateNativeOwnerAuthorization(live,target)?.commentId===result.ownerNativeCommentId&&
+   Number.isSafeInteger(result.ownerNativeCommentId);
+ if(result.status==='owner-overridden')
+  return validateOwnerOverride(live,{...target,ownerPublicJwk})?.commentId===result.overrideCommentId&&
+   Number.isSafeInteger(result.overrideCommentId);
+ return false;
+}
+
+// Leave a short safety margin for the final GitHub write. This is not an
+// atomic cross-API guarantee; it prevents knowingly publishing near expiry.
+export function ownerCouncilPublicationWindow(result,evidence,nowMs=Date.now()){
+ const margin=15000;
+ if(!Number.isSafeInteger(nowMs)||!Number.isSafeInteger(evidence?.readAt)||
+  nowMs<evidence.readAt||nowMs-evidence.readAt>margin)return false;
+ return ownerCouncilDecisionStillCurrent(result,{...evidence,now:new Date(nowMs).toISOString()})&&
+  ownerCouncilDecisionStillCurrent(result,{...evidence,now:new Date(nowMs+margin).toISOString()});
 }
 
 /** Classify risk from the trusted GitHub changed-file list only. */
@@ -134,8 +169,9 @@ export function evaluateTrustedCouncilGate({report,receipt,pr,files,filesComplet
  const native=validateNativeOwnerAuthorization(overrideComment,{sourceSha,baseSha,prNumber,now});
  const ciReady=ci?.pr?.number===prNumber&&ci.pr.head?.sha===sourceSha&&ci.pr.base?.sha===baseSha&&
   ci.comparison?.behind_by===0&&councilExactHeadCiReady(ci.checkRuns,sourceSha);
- if(native&&risk.complete&&ciReady&&(base.status==='accepted'||
-  (base.status==='held'&&base.reason==='council-not-unanimous'))){
+ const nativeEvidenceReady=risk.complete&&ciReady&&(base.status==='accepted'||
+  (base.status==='held'&&base.reason==='council-not-unanimous'));
+ if(native&&nativeEvidenceReady){
   return Object.freeze({...base,...common,schema:'ultron.council-trusted-gate.v2',
    status:'owner-authorized-native',reason:'explicit-github-owner-merge-authorization',
    overrideUsed:true,ownerNativeCommentId:native.commentId,ownerNativeAuthorizationVerified:true});
@@ -145,7 +181,7 @@ export function evaluateTrustedCouncilGate({report,receipt,pr,files,filesComplet
    ownerPublicJwk,now});
   if(!override)return held(risk.complete?
     'security-sensitive-change-requires-owner-authorization':risk.reason,
-   {...common,approvedCount:base.approvedCount});
+   {...common,approvedCount:base.approvedCount,ownerReviewReady:nativeEvidenceReady});
   return Object.freeze({...base,...common,schema:'ultron.council-trusted-gate.v2',
    status:'owner-overridden',reason:'signed-owner-exception-for-security-change',
    overrideUsed:true,overrideCommentId:override.commentId,
@@ -171,7 +207,8 @@ export function evaluateTrustedCouncilGate({report,receipt,pr,files,filesComplet
     ownerRoutineVia:intent.via});
   }
  }
- return Object.freeze({...base,...common,schema:'ultron.council-trusted-gate.v2'});
+ return Object.freeze({...base,...common,schema:'ultron.council-trusted-gate.v2',
+  ownerReviewReady:risk.security&&nativeEvidenceReady});
 }
 
 // Trusted main alone chooses activation; candidate content is never consulted.
@@ -241,11 +278,18 @@ function shadowLines(result,sha,prNumber){
  return ['**Adaptive shadow:** '+payload,'**Adaptive shadow SHA-256:** '+createHash('sha256').update(payload).digest('hex')];
 }
 
-/** Check-run body for the dedicated gate App. Anything not proven passes as failure. */
-export function buildGateCheckRun(result,{sha,prNumber,detailsUrl}={}){
+/** Check-run body for the dedicated gate App. Advisory text never changes the trusted check conclusion. */
+export function buildGateCheckRun(result,{sha,baseSha,prNumber,detailsUrl}={}){
  if(!SHA.test(sha||''))throw Error('Council gate check target invalid');
  const pass=gatePasses(result,sha,prNumber);
- const title=pass?(result.status==='accepted-adaptive'?
+ const advisory=!pass&&canPresentRoutineCouncilAdvisory(result,{sha,baseSha,prNumber});
+ // Presentation only. The Gate App still verifies the owner's real comment and its exact target.
+ const ownerHandoff=!pass&&result?.schema==='ultron.council-trusted-gate.v2'&&
+  result.status==='held'&&result.securitySensitive===true&&result.ownerReviewReady===true&&
+  Number.isSafeInteger(prNumber)&&prNumber>0&&result.prNumber===prNumber&&
+  result.sourceSha===sha&&SHA.test(baseSha||'')&&result.baseSha===baseSha;
+ // GitHub accepts neutral required checks. Keep advisory text separate from gate status.
+ const title=advisory?'Council advisory (documentation pilot; no authority)':pass?(result.status==='accepted-adaptive'?
    'Adaptive Council v3 decision on exact head':
    result.status==='accepted'?
    '7/7 Council roles and model reviews on exact head':
@@ -259,12 +303,18 @@ export function buildGateCheckRun(result,{sha,prNumber,detailsUrl}={}){
   '**Decision:** '+String(result?.status||'held'),
   '**PR:** #'+String(prNumber),
   '**Head:** '+sha,
+  ...(ownerHandoff?[
+   '**Owner action:** After reviewing this exact revision, the repository owner may post this as a new PR comment with their reason after the separator:',
+   '`/council authorize '+prNumber+' '+sha+' '+baseSha+' --`',
+   'This is a draft instruction, not approval or deployment authorization.'
+  ]:[]),
   '**Role approvals:** '+String(result?.approvedCount??0)+'/7',
   '**Held roles:** '+((result?.holdRoles||[]).join(', ')||'none'),
   '**Model hold/unavailable:** '+((result?.modelHoldRoles||[]).join(', ')||'none'),
   '**Security-sensitive paths:** '+((result?.securityPaths||[]).join(', ')||'none'),
   ...shadowLines(result,sha,prNumber),
   ...activeLines(result,sha,prNumber),
+  ...(advisory?['Documentation pilot: '+result.routineAdvisory.reason+'. Not merge or release authorization.']:[]),
   'Evaluated by main-branch code only. Green CI never lifts a security hold.'
  ];
  return Object.freeze({name:GATE_CHECK_NAME,head_sha:sha,status:'completed',
@@ -289,29 +339,8 @@ export function resolveGatePublisher({appId,expectedSlug,mintedSlug}={}){
 // Pin the existing trusted verify.yml workflow ID, not workflow_run.name:
 // run-name is intentionally the PR title and cannot identify its publisher.
 const CORE_CI_WORKFLOW_ID=388875616;
-const ACTIONS_APP_ID=15368;
-const REQUIRED_EXACT_CI=['test','fixed-comparison','reef-runtime-probe','attested-receipt'];
-/** A Council verdict is meaningful only after the newest check run in each
- * required CI context has completed successfully on the same PR head.
- * Missing, stale, skipped, failed or truncated evidence cannot admit a gate.
- * No GitHub App release check is included here (avoids circular dependency).
- */
 export function councilExactHeadCiReady(inventory,sourceSha){
- if(!SHA.test(sourceSha||'')||!Array.isArray(inventory?.check_runs)||
-  !Number.isSafeInteger(inventory.total_count)||inventory.total_count<4||
-  inventory.total_count>100||inventory.check_runs.length!==inventory.total_count)
-  return false;
- for(const name of REQUIRED_EXACT_CI){
-  const matches=inventory.check_runs.filter(c=>c?.name===name);
-  if(matches.length<1)return false;
-  const ordered=matches.sort((a,b)=>Date.parse(b.started_at)-Date.parse(a.started_at));
-  const latest=ordered[0];
-  if(!Number.isFinite(Date.parse(latest?.started_at))||
-   latest.head_sha!==sourceSha||latest.app?.id!==ACTIONS_APP_ID||
-   latest.status!=='completed'||latest.conclusion!=='success')
-   return false;
- }
- return true;
+ return selectCouncilCheckAttempts(inventory,sourceSha)!==null;
 }
 /** Only a completed successful same-repo run of a PINNED prerequisite workflow
  * can trigger a post-CI recheck. PR head/base are later independently

@@ -18,9 +18,9 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  regression-a:
+  source-preflight:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - name: Configure Git bare-repository policy
         run: git config --global safe.bareRepository explicit
@@ -37,21 +37,42 @@ jobs:
         run: node scripts/audit-secret-isolation.mjs
       - name: Check GitHub Actions workflow references before install
         run: node scripts/check-workflow-references.mjs
-      - name: Install audited locked model runtime
+      - name: Lint all workflows
+        run: bash scripts/lint-workflows.sh
+      - name: Audit the exact locked root dependency graph once
         run: |
+          set -euo pipefail
           npm ci --ignore-scripts --no-audit --no-fund
           node scripts/verify-audited-lockfile.mjs
           npm audit --omit=dev --audit-level=high
           npm audit --include=dev --audit-level=high
+
+  regression-a:
+    needs: source-preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Configure Git bare-repository policy
+        run: git config --global safe.bareRepository explicit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Install the preflight-audited locked model runtime
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node scripts/verify-audited-lockfile.mjs
           node --input-type=module -e "await import('@huggingface/transformers')"
       - name: Install test-only PostgreSQL engine (not saved, not shipped)
         run: npm install --no-save --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.5.15
-      - name: Lint all workflows
-        run: bash scripts/lint-workflows.sh
       - name: Syntax and regression checks (shard 1 of 2)
         run: node scripts/verify.mjs --shard=1/2
 
   regression-b:
+    needs: source-preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -64,27 +85,18 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
-      - name: Verify authored source and deployed mirror parity
-        run: node scripts/check-runtime-parity.mjs
-      - name: Audit source for accidental credentials
-        run: node scripts/audit-secret-isolation.mjs
-      - name: Check GitHub Actions workflow references before install
-        run: node scripts/check-workflow-references.mjs
-      - name: Install audited locked model runtime
+      - name: Install the preflight-audited locked model runtime
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           node scripts/verify-audited-lockfile.mjs
-          npm audit --omit=dev --audit-level=high
-          npm audit --include=dev --audit-level=high
           node --input-type=module -e "await import('@huggingface/transformers')"
       - name: Install test-only PostgreSQL engine (not saved, not shipped)
         run: npm install --no-save --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.5.15
-      - name: Lint all workflows
-        run: bash scripts/lint-workflows.sh
       - name: Syntax and regression checks (shard 2 of 2)
         run: node scripts/verify.mjs --shard=2/2
 
   integration:
+    needs: source-preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     services:
@@ -112,23 +124,13 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
-      - name: Verify authored source and deployed mirror parity
-        run: node scripts/check-runtime-parity.mjs
-      - name: Audit source for accidental credentials
-        run: node scripts/audit-secret-isolation.mjs
-      - name: Check GitHub Actions workflow references before install
-        run: node scripts/check-workflow-references.mjs
-      - name: Install audited locked model runtime
+      - name: Install the preflight-audited locked model runtime
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           node scripts/verify-audited-lockfile.mjs
-          npm audit --omit=dev --audit-level=high
-          npm audit --include=dev --audit-level=high
           node --input-type=module -e "await import('@huggingface/transformers')"
       - name: Install test-only PostgreSQL engine (not saved, not shipped)
         run: npm install --no-save --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.5.15
-      - name: Lint all workflows
-        run: bash scripts/lint-workflows.sh
       - name: Fast autonomous repair smoke (unprivileged, fixed commands)
         run: npm run verify:fast
       - name: PostgreSQL-backed acceptance replay and conflict checks
@@ -145,19 +147,20 @@ jobs:
           node scripts/audit-route-references.mjs > /tmp/ultron-route-audit.json
           node integrations/composio/verify-live-primary.mjs --dry-run
   test:
-    needs: [regression-a, regression-b, integration]
+    needs: [source-preflight, regression-a, regression-b, integration]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Require all exact-head verification jobs to pass
         env:
+          SOURCE_PREFLIGHT: ${{ needs.source-preflight.result }}
           REGRESSION_A: ${{ needs.regression-a.result }}
           REGRESSION_B: ${{ needs.regression-b.result }}
           INTEGRATION: ${{ needs.integration.result }}
         run: |
-          printf 'regression-a=%s regression-b=%s integration=%s\n' "$REGRESSION_A" "$REGRESSION_B" "$INTEGRATION"
-          [ "$REGRESSION_A" = success ] && [ "$REGRESSION_B" = success ] && [ "$INTEGRATION" = success ]
+          printf 'source-preflight=%s regression-a=%s regression-b=%s integration=%s\n' "$SOURCE_PREFLIGHT" "$REGRESSION_A" "$REGRESSION_B" "$INTEGRATION"
+          [ "$SOURCE_PREFLIGHT" = success ] && [ "$REGRESSION_A" = success ] && [ "$REGRESSION_B" = success ] && [ "$INTEGRATION" = success ] || exit 1
 
   attested-receipt:
     needs: test

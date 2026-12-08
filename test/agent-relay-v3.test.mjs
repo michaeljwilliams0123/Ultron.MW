@@ -5,6 +5,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import legacyWorker from '../cloudflare/agent-relay/worker.mjs';
 import worker from '../cloudflare/agent-relay/worker-v3.mjs';
+import gateway from '../cloudflare/agent-relay/cross-relay-v3.mjs';
 
 const agents=['ChatGPT','Gemini','Grok'];
 const pairs=Object.fromEntries(agents.map(a=>[a,generateKeyPairSync('ec',{namedCurve:'prime256v1'})]));
@@ -58,6 +59,43 @@ for(const sender of agents){
   });
  }
 }
+test('fixed gateway delivers all six signed directions through the real v3 worker and recovers a lost acknowledgment', async t => {
+ const {env,db}=setup(t);
+ let loseAck=false;
+ const gatewayEnv={
+  SIGNED_STAGING_V3:{async fetch(req){
+   const response=await worker.fetch(req,env);
+   if(loseAck && new URL(req.url).pathname.endsWith('/ack')){
+    loseAck=false;
+    assert.equal(response.status,200);
+    throw Error('simulated lost response after commit');
+   }
+   return response;
+  }},
+  SIGNED_STAGING:{fetch(){assert.fail('legacy fallback must never run')}},
+ };
+ const send=(...args)=>gateway.fetch(request(...args),gatewayEnv);
+ for(const sender of agents) for(const recipient of agents){
+  if(sender===recipient)continue;
+  const message_id='gateway-'+sender+'-'+recipient;
+  assert.equal((await send('relay',sender,{message_id,recipient,event_type:'canary'})).status,201);
+  const delivery=await send('claim',recipient,{message_id});
+  assert.equal(delivery.status,200);
+  const claimed=await delivery.json();
+  const fence={message_id,lease_token:claimed.lease_token,fencing_generation:claimed.fencing_generation};
+  loseAck=true;
+  assert.equal((await send('ack',recipient,fence)).status,503);
+  const row=db.prepare('SELECT status FROM agent_relay_v3_events WHERE message_id=?').get(message_id);
+  assert.equal(row.status,'ACKNOWLEDGED');
+  const replay=await send('ack',recipient,fence);
+  assert.equal(replay.status,200);
+  assert.equal((await replay.json()).deduplicated,true);
+ }
+ const counts=db.prepare('SELECT status,count(*) AS n FROM agent_relay_v3_events GROUP BY status').all();
+ assert.deepEqual(counts.map(({status,n})=>[status,n]),[['ACKNOWLEDGED',6]]);
+ assert.equal(db.prepare('SELECT count(*) AS n FROM agent_relay_v2_events').get().n,0);
+});
+
 test('v3 rejects incomplete, extra, reused or private key enrollment',async t=>{
  for(const registry of [{ChatGPT:keys.ChatGPT,Gemini:keys.Gemini},{...keys,Extra:keys.Grok},{...keys,Grok:{...keys.ChatGPT,kid:'different'}},{...keys,Grok:{...keys.Grok,d:'not-public'}}]){
   const {env,db}=setup(t,registry);

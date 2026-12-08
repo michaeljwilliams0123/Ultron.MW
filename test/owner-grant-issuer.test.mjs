@@ -75,3 +75,27 @@ test('PR-comment owner grants never exceed the verifier five-minute TTL includin
    now:new Date(now).toISOString(),subtle:webcrypto.subtle});
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test('#527: explicit branch-once signing has no countdown, without changing legacy grants',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'ultron-owner-once-'));
+ try{
+  const privateFile=join(dir,'private.jwk'),publicFile=join(dir,'public.jwk');
+  await generateOwnerKeyPair({privateFile,publicFile});
+  const {BRANCH_POLICY_SHA}=await import('../cloud/hatchable/lib/security-adjudicator.js');
+  const task='hb-'+'1'.repeat(24);
+  const branch={...request,operation:'repair.branch.create',actor:'worker:builder',
+   objectiveId:'ultron-task-'+task,policySha:BRANCH_POLICY_SHA,
+   resource:'github:branch:michaeljwilliams0123/Ultron.MW:ultron/canary-'+task+':sha256:'+'a'.repeat(64)};
+  const now=Date.UTC(2026,10,12,20,0);
+  const envelope=await signOwnerGrant({privateFile,request:branch,now,untilConsumed:true});
+  const claims=JSON.parse(envelope.payload);
+  assert.equal(claims.schema,'ultron.security-branch-grant.v2');
+  assert.equal(claims.expiresAt,null);
+  const publicJwk=JSON.parse(await readFile(publicFile,'utf8'));
+  await verifyDelegatedGrant({envelope,publicJwk,request:branch,
+   now:new Date(now+365*86400000).toISOString(),subtle:webcrypto.subtle,allowBranchOnce:true});
+  await assert.rejects(signOwnerGrant({privateFile,request,now,untilConsumed:true}));
+  const legacy=await signOwnerGrant({privateFile,request:branch,now});
+  assert.equal(JSON.parse(legacy.payload).schema,'ultron.security-grant.v1');
+ }finally{await rm(dir,{recursive:true,force:true});}
+});

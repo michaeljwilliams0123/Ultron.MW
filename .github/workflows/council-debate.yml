@@ -68,6 +68,7 @@ jobs:
     permissions:
       contents: read
       checks: read
+      actions: read
       issues: write
       pull-requests: write
       id-token: write
@@ -208,7 +209,7 @@ jobs:
             securitySignal = securitySignal || riskWords.some(word =>
               [title,body,originalIssueBody].some(value =>
                 String(value).toLowerCase().includes(word)));
-            core.exportVariable('ORIGINAL_SECURITY_SIGNAL',securitySignal?'1':'0');
+            core.exportVariable('ORIGINAL_SECURITY_SIGNAL',isPr==='true'?'1':securitySignal?'1':'0');
             fs.writeFileSync(path.join(dir, 'title.txt'), title.slice(0, 240));
             fs.writeFileSync(path.join(dir, 'body.txt'), body.slice(0, 8000));
             core.exportVariable('OWNER_MODE', ownerMode);
@@ -240,7 +241,7 @@ jobs:
                 const [checks,comparison] = await Promise.all([
                   github.rest.checks.listForRef({
                     owner:context.repo.owner,repo:context.repo.repo,
-                    ref:sha,per_page:100
+                    ref:sha,per_page:100,filter:'all'
                   }),
                   github.rest.repos.compareCommits({
                     owner:context.repo.owner,repo:context.repo.repo,
@@ -250,7 +251,12 @@ jobs:
                 if (checks.data?.total_count>100)
                   throw Error('check-inventory-truncated');
                 ciBaseSha = current.base.sha;
-                observed={pr:current,comparison:comparison.data,checkRuns:checks.data};
+                const {pathToFileURL}=require('node:url');
+                const {verifiedCouncilCheckInventory}=await import(pathToFileURL(
+                  path.join(process.env.GITHUB_WORKSPACE,'src/council-check-attempts.mjs')).href);
+                const checked=await verifiedCouncilCheckInventory(checks.data,sha,
+                  async endpoint=>(await github.request('GET '+endpoint)).data);
+                observed={pr:current,comparison:comparison.data,checkRuns:checked};
               } catch (error) {
                 core.warning?.('Council CI evidence remains unverified: '+error.message);
               }
@@ -279,6 +285,12 @@ jobs:
                   after.base?.sha!==before.base?.sha||
                   after.base?.sha !== ciBaseSha)
                   throw Error('council-patch-head-or-base-drift');
+                const {pathToFileURL}=require('node:url');
+                const {classifyTrustedRisk}=await import(pathToFileURL(path.join(
+                  process.env.GITHUB_WORKSPACE,'src/council-trusted-gate.mjs')).href);
+                const risk=classifyTrustedRisk({files:observedFiles,filesComplete:observedFiles.length===after.changed_files&&observedFiles.length<3000});
+                const inventoryComplete=risk.complete&&observedFiles.length<=80;
+                core.exportVariable('ORIGINAL_SECURITY_SIGNAL',risk.security?'1':'0');
                 const complete=observedFiles.length===after.changed_files&&
                   observedFiles.length<=80&&
                   observedFiles.every(f=>!f.patch||f.patch.length<=2400);
@@ -290,7 +302,7 @@ jobs:
                 const file=path.join(dir,'exact-head-pr-files.json');
                 fs.writeFileSync(file,JSON.stringify({
                   sourceSha:sha,baseSha:ciBaseSha,
-                  prNumber:itemNumber,complete,files:selected
+                  prNumber:itemNumber,complete,inventoryComplete,files:selected
                 }));
                 core.exportVariable('COUNCIL_PR_FILES_FILE',file);
                 // Full source stays in runner memory. Only bounded AST
@@ -300,10 +312,11 @@ jobs:
                   const mod=await import(pathToFileURL(path.join(
                     process.env.GITHUB_WORKSPACE,'src/council-taint-evidence.mjs')).href);
                   const sources=[];
-                  const candidates=observedFiles.filter(f=>
+                  const allCandidates=observedFiles.filter(f=>
                     f.status!=='removed'&&
-                    /\.(?:mjs|cjs|js|ts|tsx|jsx)$/.test(f.filename)
-                  ).slice(0,6);
+                    /\.(?:mjs|cjs|js|ts|tsx|jsx)$/.test(f.filename));
+                  const rank=f=>risk.securityPaths.includes(f.filename)?0:f.filename.startsWith('test/')?2:1;
+                  const candidates=[...allCandidates].sort((a,b)=>rank(a)-rank(b)||a.filename.localeCompare(b.filename)).slice(0,mod.COUNCIL_SOURCE_SCAN_CAP);
                   for(const f of candidates){
                     let source=null;
                     try{
@@ -319,8 +332,8 @@ jobs:
                     }catch{}
                     sources.push({filename:f.filename,source});
                   }
-                  const evidence=mod.scanCouncilChangedFiles({
-                    sourceSha:sha,prNumber:itemNumber,sources
+                  const evidence=mod.scanCouncilChangedFilesInBatches({
+                    sourceSha:sha,prNumber:itemNumber,sources,candidateTotal:allCandidates.length
                   });
                   const evidencePath=path.join(dir,'exact-head-ast-taint.json');
                   fs.writeFileSync(evidencePath,JSON.stringify(evidence));

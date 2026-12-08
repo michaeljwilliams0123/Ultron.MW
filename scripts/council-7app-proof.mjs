@@ -26,7 +26,7 @@ export async function proveMemberApp({role,issueNumber,runUrl,sha,env=process.en
   const normalized=normalizeCouncilRole(role);
   const credentials=resolveScopedMemberCredentials(normalized,env);
   if(!credentials)throw Error('council-member-credentials-missing:'+normalized);
-  const token=await mintInstallationToken(credentials,fetchImpl);
+  const token=await mintInstallationToken(credentials,fetchImpl,{permissions:{metadata:'read',issues:'write'}});
   const result=await proveIdentity({role:normalized,token,issueNumber,runUrl,sha,expectedAppId:Number(credentials.appId),fetchImpl});
   if(!result.authenticated)throw Error('council-member-proof-unauthenticated:'+normalized);
   const expectedSlug='ultron-mw-'+normalized.toLowerCase();

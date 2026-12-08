@@ -104,14 +104,16 @@ test('verify.yml defines exactly the jobs the presence classifier expects, with 
   const jobs=jobBlocks(workflow);
   assert.deepEqual(Object.keys(jobs).sort(),[...VERIFY_WORKFLOW.jobs].sort());
   // Stable required aggregate; every prerequisite runs on the exact source.
-  assert.match(jobs.test,/needs: \[regression-a, regression-b, integration\]/);
+  assert.match(jobs.test,/needs: \[source-preflight, regression-a, regression-b, integration\]/);
   assert.match(jobs.test,/always\(\)/);
   for(const name of ['regression-a','regression-b','integration']){
-    assert.doesNotMatch(jobs[name],/^    (if|needs):/m);
+    assert.doesNotMatch(jobs[name],/^    if:/m);
+    assert.match(jobs[name],/^    needs: source-preflight$/m);
     assert.match(jobs[name],/ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
   }
   assert.match(jobs['regression-a'],/node scripts\/verify\.mjs --shard=1\/2/);
   assert.match(jobs['regression-b'],/node scripts\/verify\.mjs --shard=2\/2/);
+  assert.doesNotMatch(jobs['source-preflight'],/^    (if|needs):/m);
   // fixed-comparison: root job that always runs on pull_request, exact head and base.
   assert.doesNotMatch(jobs['fixed-comparison'],/^    needs:/m);
   assert.match(jobs['fixed-comparison'],/^    if: github\.event_name == 'pull_request'\n/m);
@@ -184,4 +186,13 @@ test('parallel graph requires every observed prerequisite and preserves legacy r
    assert.notEqual(classify([...partial,job(stage,conclusion)]).state,'green',stage+' '+conclusion);
   }
  }
+});
+
+
+test('a failed source preflight is reported even beside a green aggregate',()=>{
+ const names=['test','fixed-comparison','attested-receipt','regression-a','regression-b','integration'];
+ const x=classifyVerifyRun({run:run({conclusion:'failure'}),pullRequest:pr,
+  jobs:page([...names.map(name=>job(name)),job('source-preflight','failure')])});
+ assert.equal(x.state,'red');
+ assert.deepEqual([...x.failed],['source-preflight']);
 });
