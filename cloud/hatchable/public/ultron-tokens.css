@@ -1,0 +1,83 @@
+/* Canonical Ultron.MW design tokens — single source of truth (docs/design/ULTRON-DESIGN.md). */
+:root {
+  color-scheme: light;
+
+  /* Core palette */
+  --u-paper: #fafafa;
+  --u-surface: #ffffff;
+  --u-surface-soft: #f0f5f1;
+  --u-surface-tint: #eef4ee;
+  --u-surface-subtle: #f7faf7;
+  --u-ink: #202124;
+  --u-muted: #58616b;
+  --u-line: #dfe2e5;
+  --u-line-strong: #c8d6cf;
+
+  /* Sidebar & navigation */
+  --u-side: #24262a;
+  --u-side-hover: #3a3d42;
+  --u-side-border: #39504a;
+  --u-side-input: #203833;
+  --u-side-text: #e1e3e6;
+  --u-side-muted: #c2c7cc;
+
+  /* Action & selection */
+  --u-accent: #17695e;
+  --u-accent-hover: #13584f;
+  --u-soft: #e7f2ed;
+
+  /* Semantic status */
+  --u-good: #2b967b;
+  --u-warn: #b98c3d;
+  --u-bad: #b3544b;
+  --u-danger-text: #a43b32;
+  --u-approval-bg: #fff8e9;
+  --u-approval-line: #e5d5b1;
+
+  /* Focus */
+  --u-focus: #17695e;
+  --u-focus-side: #a9eadb;
+
+  /* Typography */
+  --u-font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --u-font-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+  --u-text-chat: 16px;
+  --u-text-body: 14px;
+  --u-text-meta: 12px;
+  --u-h1: clamp(26px, 3vw, 34px);
+  --u-h2: 22px;
+  --u-h3: 16px;
+  --u-lh-chat: 1.65;
+  --u-lh-body: 1.6;
+  --u-measure: 75ch;
+
+  /* Spacing & radii */
+  --u-space-1: 4px;
+  --u-space-2: 8px;
+  --u-space-3: 12px;
+  --u-space-4: 16px;
+  --u-space-6: 24px;
+  --u-space-8: 32px;
+  --u-radius-control: 8px;
+  --u-radius-panel: 12px;
+  --u-radius-composer: 22px;
+  --u-radius-pill: 999px;
+
+  /* Layout */
+  --u-nav: 252px;
+  --u-header: 68px;
+  --u-content-max: 1320px;
+  --u-chat-max: 880px;
+
+  /* Legacy aliases */
+  --bg: var(--u-paper);
+  --panel: var(--u-surface);
+  --text: var(--u-ink);
+  --muted: var(--u-muted);
+  --accent: var(--u-accent);
+  --line: var(--u-line);
+  --border: var(--u-line);
+  --good: var(--u-good);
+  --warn: var(--u-warn);
+  --bad: var(--u-bad);
+}

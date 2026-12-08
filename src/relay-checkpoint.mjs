@@ -46,11 +46,41 @@ export const spec = [
   }
 ];
 
+class RelayReadError extends Error {}
+
 function fail(code, stage) {
-  const e = new Error(`${code}: ${stage}`);
+  const e = new RelayReadError(`${code}: ${stage}`);
   e.code = code;
   e.stage = stage;
   throw e;
+}
+
+// Diagnostics are additive: legacy state/code and fail-closed validation remain intact.
+function providerDiagnostic(error) {
+  const raw = error?.error ?? error?.result?.error ?? error?.structuredContent?.error ?? error;
+  const objects = [raw, error, raw?.response, error?.response, error?.structuredContent, ...(Array.isArray(error?.content) ? error.content.filter(item => item?.type === "text") : [])];
+  const status = objects.flatMap(o => [o?.status, o?.statusCode]).find(v => /^[1-5]\d\d$/.test(String(v)));
+  const message = objects.flatMap(o => [typeof o === "string" ? o : o?.message ?? o?.text, o?.code ?? o?.error_code]).filter(v => typeof v === "string").join(" ");
+  const reportedStatus = status ?? message.match(/\bHTTP(?: error)?(?: status(?: code)?)?[: ]+(401|403|404|429|5\d\d)\b/i)?.[1];
+  const providerStatus = reportedStatus == null ? null : Number(reportedStatus);
+  const headers = objects.map(o => o?.headers).filter(Boolean);
+  const header = name => headers.map(h => typeof h.get === "function" ? h.get(name) : Object.entries(h).find(([k]) => k.toLowerCase() === name)?.[1]).find(v => v != null);
+  let diagnosticState = "CONNECTOR_ERROR";
+  if (/action not found|tool not found|not a function/i.test(message)) diagnosticState = "ACTION_UNAVAILABLE";
+  else if (providerStatus === 429 || /rate[ -]?limit|resource.exhausted/i.test(message) || (providerStatus === 403 && (String(header("x-ratelimit-remaining")) === "0" || header("retry-after") != null))) diagnosticState = "CONNECTOR_RATE_LIMITED";
+  else if ([401, 403].includes(providerStatus) || /unauthenticated|forbidden|permission.denied/i.test(message)) diagnosticState = "CONNECTOR_AUTH_HOLD";
+  // Never include provider messages, header values, or raw response bodies in receipts.
+  return { diagnosticState, providerStatus };
+}
+
+function rejectProviderError(response, stage) {
+  if (response?.error || response?.isError || response?.result?.error || response?.structuredContent?.error) {
+    const e = new RelayReadError("RELAY_READ_INCOMPLETE");
+    e.code = "RELAY_READ_INCOMPLETE";
+    e.stage = stage;
+    Object.assign(e, providerDiagnostic(response));
+    throw e;
+  }
 }
 
 // Sheets value cells are scalar JSON values (or an absent/empty cell).
@@ -69,6 +99,7 @@ function validRow(row) {
 }
 
 export function normalizeRange(response, expected) {
+  rejectProviderError(response, expected);
   const r = response?.result;
   if (
     response?.error ||
@@ -257,10 +288,15 @@ export function makeReadReceipt(snapshot, expected = {}) {
 }
 
 function recordError(errors, stage, e) {
+  const local = e instanceof RelayReadError;
+  const diagnostic = local && e.diagnosticState ? { diagnosticState: e.diagnosticState, providerStatus: e.providerStatus ?? null }
+    : local ? { diagnosticState: /row ID|interior gap|duplicate ID|ack identity|checkpoint anchor/.test(e.stage) ? "LEDGER_INTEGRITY_HOLD" : "RESPONSE_SCHEMA_INVALID", providerStatus: null }
+    : providerDiagnostic(e);
   errors.push({
     stage,
-    code: e?.code ?? "RELAY_READ_INCOMPLETE",
-    detail: String(e?.stage ?? e?.name ?? "Error").slice(0, 160)
+    code: local ? e.code : "RELAY_READ_INCOMPLETE",
+    detail: local ? e.stage : "connector error",
+    ...diagnostic
   });
 }
 
@@ -273,6 +309,7 @@ export async function runRelayRead(adapter, anchor, expected = {}) {
 
   try {
     const x = await adapter.metadata();
+    rejectProviderError(x, "metadata");
     if (
       x?.error ||
       x?.isError ||
@@ -302,6 +339,7 @@ export async function runRelayRead(adapter, anchor, expected = {}) {
 
   try {
     const x = await adapter.document();
+    rejectProviderError(x, "handoff");
     const d = x?.result;
     if (x?.error || x?.isError || !d?.documentId || !d.revisionId || !Array.isArray(d.paragraphs) || !d.paragraphs.length) {
       fail("RELAY_READ_INCOMPLETE", "handoff");
@@ -316,6 +354,7 @@ export async function runRelayRead(adapter, anchor, expected = {}) {
 
   try {
     const x = await adapter.main();
+    rejectProviderError(x, "main");
     mainSha = x?.result?.commit?.sha;
     if (x?.error || x?.isError || !/^[a-f0-9]{40}$/.test(mainSha ?? "")) {
       fail("RELAY_READ_INCOMPLETE", "main");

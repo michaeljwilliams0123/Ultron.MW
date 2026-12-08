@@ -441,10 +441,42 @@ other `policySha` is refused before reservation. The generic
 (`operation-requires-dedicated-route`), and `consumeDelegatedGrant` refuses
 branch grants, so a branch grant can only be spent by this route.
 
+**#527: event-bound owner approval (optional).** With the updated hosted
+verifier and console, save the exact `ownerGrantRequest` JSON and use the
+existing owner's private JWK on the owner's trusted device:
+
+```sh
+node scripts/owner-grant.mjs sign-branch-once /absolute/private.jwk /absolute/request.json /absolute/envelope.json
+```
+
+The `ultron.security-branch-grant.v2` envelope signs `expiresAt: null`.
+It has no wall-clock deadline for signing, submission or execution. It is
+accepted only by the dedicated branch canary verifier for the canonical
+`ultron/canary-hb-<24 hex digits>` branch, exact plan digest, Builder actor,
+task ID, policy hash and signed profile/stop versions. The existing nonce and
+grant rows encode this mode as PostgreSQL `timestamptz 'infinity'`; finite
+legacy grants and all other operations retain their existing TTLs. No
+database schema migration is required. The reservation consumes the nonce
+once; do not prune these records or replay a spent signature. The live
+profile, stop version, active owner passkey and $0 ceiling are still checked
+at reservation and before every mutation. Changing the profile or stop
+version invalidates the prior signature; the old key cannot authorize a
+new submission after rotation. If main moved, prepare a new exact plan.
+The console retains the unsigned plan in browser storage (when available),
+so a reload does not force a new signing request. After submission it retains
+only the plan and grant ID for reconciliation; it never stores the signed
+envelope. Keep the prepared request and envelope private; do not place either
+in GitHub comments or logs. Never upload the private key. The owner still
+explicitly submits the signed envelope, and successful branch creation is
+not production acceptance or release authorization. Provider credentials
+retain their own normal expiration rules and ambiguous writes are reconciled,
+not retried. The old `sign` command remains compatible with legacy hosts.
+
 **Stop/pause/grant re-check per write.** Every provider request the pipeline
 makes goes through a write guard. GETs pass. Each non-GET first re-runs the
 durable authorization check (current profile and stop versions, not paused,
-$0 ceiling, `repair.branch.create` allowed, owner passkey, unexpired grant).
+$0 ceiling, `repair.branch.create` allowed, owner passkey, exact unspent
+reservation and unexpired finite grant or event-bound branch grant).
 The first non-GET also CAS-claims the row `reserved` -> `in_flight` and checks
 again after the claim. So a stop, pause or profile change made at any point
 before the commit POST, or between the commit POST and the ref POST, stops the

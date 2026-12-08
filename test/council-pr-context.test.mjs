@@ -159,3 +159,33 @@ test('test evidence prioritization is stable and preserves duplicate changed lin
  assert.match(out,/assert\.equal\(result,expected\)/);
 });
 
+
+test('observedFiles preserves test and source inventory when patch excerpts hit context budget',()=>{
+ const bigPatch=['@@ -1,40 +1,40 @@',...Array.from({length:35},(_,i)=>'+ const line'+i+' = "value_'+i+'";')].join('\n');
+ const files=[
+  file('cloud/hatchable/api/brain/release-passkey.js',bigPatch),
+  file('cloud/hatchable/lib/release-passkey.js',bigPatch),
+  file('cloud/hatchable/lib/standing-merge-policy.js',bigPatch),
+  file('cloud/hatchable/public/release-owner.html',bigPatch),
+  file('cloud/hatchable/public/release-owner.js',bigPatch),
+  file('src/council-trusted-gate.mjs',bigPatch),
+  file('src/merge-change-inventory.mjs',bigPatch),
+  file('test/council-trusted-gate.test.mjs','@@ -1 +1 @@\n+ assert.ok(true);'),
+  file('test/hatchable-release-passkey.test.mjs','@@ -1 +1 @@\n+ assert.ok(true);'),
+  file('test/merge-change-inventory.test.mjs','@@ -1 +1 @@\n+ assert.ok(true);'),
+  file('test/standing-merge-policy.test.mjs','@@ -1 +1 @@\n+ assert.ok(true);')
+ ];
+ const ctx=buildCouncilPrContext({sourceSha:sha,prNumber:673,files});
+ assert.equal(ctx.filesObserved,11);
+ assert.ok(ctx.filesRendered<11);
+ assert.equal(ctx.observedFiles.length,11);
+ assert.deepEqual(
+  ctx.observedFiles.filter(f=>f.tag==='test').map(f=>f.path),
+  [
+   'test/council-trusted-gate.test.mjs',
+   'test/hatchable-release-passkey.test.mjs',
+   'test/merge-change-inventory.test.mjs',
+   'test/standing-merge-policy.test.mjs'
+  ]
+ );
+});

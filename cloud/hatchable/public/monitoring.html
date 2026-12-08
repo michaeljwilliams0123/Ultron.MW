@@ -27,6 +27,14 @@
 .monitor-foot{padding:22px;background:#edf3ef;border:1px solid #dbe3df;border-radius:12px;margin-top:18px}
 .monitor-foot h2{margin-top:0;font-size:17px}
 .monitor-links{display:flex;gap:16px;flex-wrap:wrap}
+.evidence-panel{margin-top:18px;padding:22px;background:var(--u-surface,#fff);border:1px solid var(--u-line,#dfe2e5);border-radius:13px}
+.evidence-states{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0;padding:0;list-style:none}
+.evidence-state-pill{padding:4px 9px;border-radius:999px;border:1px solid var(--u-line,#dfe2e5);background:var(--u-surface-soft,#f4f7f5);font:600 11px/1.4 var(--u-font-mono,monospace);color:var(--u-muted,#58616b)}
+.evidence-state-pill[data-active="true"]{background:var(--u-accent,#17695e);color:#fff;border-color:var(--u-accent,#17695e)}
+.evidence-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px;margin:14px 0}
+.evidence-field{padding:10px 12px;border:1px solid var(--u-line,#dfe2e5);border-radius:8px;background:var(--u-surface-soft,#f4f7f5)}
+.evidence-field span{display:block;font:600 10px/1.4 var(--u-font-mono,monospace);text-transform:uppercase;color:var(--u-muted,#58616b)}
+.evidence-field code{display:block;margin-top:4px;font-size:12px;overflow-wrap:anywhere}
 .monitor button{min-width:120px}
 .monitor time,.monitor code{font-family:'IBM Plex Mono',monospace}
 @media(max-width:740px){.monitor-grid{grid-template-columns:1fr}.monitor{padding:20px 16px}}
@@ -75,6 +83,36 @@
    <p>HTTP 5xx history is not returned by these application endpoints. Read the Hatchable function logs to validate that scheduled runs recover.</p>
    <small>Source: Hatchable function execution logs (separate authorization)</small>
   </article>
+ </section>
+ <section class="evidence-panel" id="evidence-lifecycle" aria-labelledby="evidence-lifecycle-title">
+  <div class="monitor-head">
+   <div>
+    <h2 id="evidence-lifecycle-title">Historical completed branch receipt &amp; reference lifecycle</h2>
+    <p class="monitor-muted">Historical scope: <code>GET /api/brain/github-branch-canary</code> returns only the latest historical completed branch receipt. It cannot observe live requested, admitted, running, failed, or mobile executions.</p>
+   </div>
+   <button type="button" id="evidence-refresh">Inspect historical receipt</button>
+  </div>
+  <p class="monitor-muted"><small>Reference execution lifecycle model (separate from historical receipt GET):</small></p>
+  <ul class="evidence-states" aria-label="Reference execution lifecycle model">
+   <li class="evidence-state-pill" id="evidence-pill-requested" data-active="false">requested</li>
+   <li class="evidence-state-pill" id="evidence-pill-admitted" data-active="false">admitted</li>
+   <li class="evidence-state-pill" id="evidence-pill-running" data-active="false">running</li>
+   <li class="evidence-state-pill" id="evidence-pill-provider-acknowledged" data-active="false">provider-acknowledged</li>
+   <li class="evidence-state-pill" id="evidence-pill-verified" data-active="false">verified</li>
+   <li class="evidence-state-pill" id="evidence-pill-reconcile-required" data-active="false">reconcile-required</li>
+   <li class="evidence-state-pill" id="evidence-pill-failed" data-active="false">failed</li>
+  </ul>
+  <p id="evidence-status" class="monitor-muted" role="status" aria-live="polite">Historical branch receipt has not been inspected.</p>
+  <div class="evidence-meta">
+   <div class="evidence-field"><span>Historical receipt state</span><code id="evidence-lifecycle-state">Not inspected</code></div>
+   <div class="evidence-field"><span>Receipt source SHA</span><code id="evidence-source-sha">Not recorded</code></div>
+   <div class="evidence-field"><span>Receipt commit SHA</span><code id="evidence-commit-sha">Not recorded</code></div>
+   <div class="evidence-field"><span>Idempotency key</span><code id="evidence-idempotency-key">Not recorded</code></div>
+   <div class="evidence-field"><span>Provider readback</span><code id="evidence-readback-status">Not verified</code></div>
+   <div class="evidence-field"><span>Receipt digest</span><code id="evidence-receipt-digest">Not recorded</code></div>
+   <div class="evidence-field"><span>Audit ID</span><code id="evidence-audit-id">Not recorded</code></div>
+   <div class="evidence-field"><span>Receipt updated time</span><code id="evidence-observed-at">Not recorded</code></div>
+  </div>
  </section>
  <section class="monitor-foot" aria-labelledby="monitor-boundary-title">
   <h2 id="monitor-boundary-title">Coverage and release boundary</h2>
@@ -153,5 +191,6 @@
  void run();
 })();
 </script>
+<script src="/evidence-dashboard.js" defer></script>
 </body>
 </html>

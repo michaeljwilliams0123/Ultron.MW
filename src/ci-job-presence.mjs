@@ -14,7 +14,7 @@ export const ATTESTED_PR_AUTHORS=Object.freeze([
 ]);
 export const VERIFY_WORKFLOW=Object.freeze({
   name:'Ultron core verification',path:'.github/workflows/verify.yml',
-  jobs:Object.freeze(['regression-a','regression-b','integration','test','attested-receipt','fixed-comparison']),
+  jobs:Object.freeze(['source-preflight','regression-a','regression-b','integration','test','attested-receipt','fixed-comparison']),
 });
 /** Jobs verify.yml must create (and not skip) for one event. */
 export function expectedVerifyJobs({event,pullRequest}={}){
@@ -70,7 +70,10 @@ export function classifyVerifyRun({run,jobs,pullRequest,annotations=[]}={}){
   // Historical runs have only the stable aggregate. Once a parallel stage
   // is observed, the complete new graph is required in the current attempt.
   const parallel=['regression-a','regression-b','integration'];
-  if(byName.has('regression-a')||byName.has('regression-b')||byName.has('integration'))expected.push(...parallel);
+  // Historical attempts predate the source-only job. When it is present,
+  // inspect its conclusion directly in addition to the aggregate.
+  if(byName.has('source-preflight'))expected.push('source-preflight');
+  if(byName.has('source-preflight')||parallel.some(name=>byName.has(name)))expected.push(...parallel);
   const missing=[],skipped=[],failed=[],pending=[],notSuccess=[],failedDetails=[],otherDetails=[];
   let allSucceeded=true;
   for(const n of expected){
