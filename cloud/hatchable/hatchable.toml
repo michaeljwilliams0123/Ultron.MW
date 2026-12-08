@@ -230,3 +230,10 @@ description = "Existing Composio connected-account ID for the ultron-admin GitHu
 name = "ULTRON_COMPOSIO_GITHUB_AUTH_CONFIG_ID"
 required = false
 description = "Existing Composio GitHub auth-config ID used only for connection readiness verification."
+
+[[config]]
+name = "admin_sandbox_passkey_enabled"
+type = "boolean"
+label = "Enable isolated Admin Sandbox passkey ceremony"
+help = "Default off. Only after migration 0060 and owner review. Allows proof preparation and verification, not GitHub writes or grant issuance."
+default = false

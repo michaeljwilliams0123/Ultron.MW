@@ -14,7 +14,8 @@ import {createHash} from 'node:crypto';
 
 const REPO='michaeljwilliams0123/Ultron.MW';
 const REPO_ID=1424939667;
-const REST='/repos/michaeljwilliams0123/Ultron.MW';
+const PRIMARY=Object.freeze({repository:REPO,repositoryId:REPO_ID});
+const SANDBOX=Object.freeze({repository:'michaeljwilliams0123/Ultron.MW-Admin-Sandbox',repositoryId:1475989901});
 const SHA=/^[a-f0-9]{40}$/;
 const ID_KEY=/^admin:[a-z0-9][a-z0-9-]{7,90}$/;
 const ALLOWED_WORKFLOWS=new Set([
@@ -75,14 +76,16 @@ function requiredExpectedRun(plan,kind){
   (kind==='cancel'?plan.expected.status==='in_progress':
    plan.expected.conclusion==='failure');
 }
-export function validateAdminPlan(plan,now){
+export function validateAdminPlan(plan,now){return validatePlan(plan,now,PRIMARY);}
+export function validateAdminSandboxPlan(plan,now){return validatePlan(plan,now,SANDBOX);}
+function validatePlan(plan,now,scope){
  const time=instant(now),expires=instant(plan?.expiresAt);
  check(Number.isFinite(time),'Admin plan time invalid');
  check(plan&&typeof plan==='object'&&!Array.isArray(plan) &&
   Object.keys(plan).every(k=>PLAN_KEYS.has(k))&&
   Object.keys(plan).length===PLAN_KEYS.size &&
   plan.schema==='ultron.admin.plan.v1' &&
-  plan.owner==='michaeljwilliams0123' && plan.repository===REPO &&
+  plan.owner==='michaeljwilliams0123' && plan.repository===scope.repository &&
   Object.hasOwn(METHODS,plan.operation) &&
   ID_KEY.test(plan.idempotencyKey||'') &&
   plan.maxCostCents===0 &&
@@ -120,17 +123,18 @@ export function validateAdminPlan(plan,now){
    ok=exactKeys(p,['webhookId'])&&positiveId(p.webhookId)&&
     exactKeys(plan.expected,['active'])&&plan.expected.active===true;break;
  }
- check(ok,'Admin plan rejected: operation or scope mismatch');
+ check(ok && (scope!==SANDBOX || (plan.operation==='repository.settings.update' &&
+  p.setting==='delete_branch_on_merge')),'Admin plan rejected: operation or scope mismatch');
  return Object.freeze({planDigest:createHash('sha256')
   .update(JSON.stringify(plan)).digest('hex'),
   operation:plan.operation,
   requiresStepUp:METHODS[plan.operation].mode==='step-up'});
 }
-function assertIdentity(identity,operation,now){
+function assertIdentity(identity,operation,now,scope){
  const permission=METHODS[operation].permission;
  const valid=identity&&identity.source==='github-installation-token-readback'&&
   identity.verified===true&&identity.principal==='admin-app'&&
-  identity.repository===REPO&&identity.repositoryId===REPO_ID&&
+  identity.repository===scope.repository&&identity.repositoryId===scope.repositoryId&&
   positiveId(identity.installationId)&&
   /^github-app:[a-z0-9][a-z0-9-]{2,70}$/.test(identity.actorRef||'')&&
   instant(identity.expiresAt)>now&&
@@ -148,7 +152,8 @@ function assertApproval(approval,planDigest,requiresStepUp,now){
    (!requiresStepUp && approval.source==='owner-standing-authorization'));
  check(valid,'Admin authorization invalid or missing');
 }
-function getPreconditionPath(plan){
+function getPreconditionPath(plan,scope){
+ const REST='/repos/'+scope.repository;
  switch(plan.operation){
   case 'actions.dispatch':
   case 'actions.enable':
@@ -161,7 +166,9 @@ function getPreconditionPath(plan){
   case 'webhooks.ping':return REST+'/hooks/'+plan.params.webhookId;
  }
 }
-function assertPrecondition(plan,observed){
+function assertPrecondition(plan,observed,scope){
+ if(scope===SANDBOX)check(observed?.id===scope.repositoryId&&observed?.full_name===scope.repository,
+  'Admin precondition failed: sandbox repository identity mismatch');
  let ok=false;
  switch(plan.operation){
   case 'actions.dispatch':ok=observed?.state==='active';break;
@@ -183,7 +190,8 @@ function assertPrecondition(plan,observed){
  }
  check(ok,'Admin precondition failed: stale or changed GitHub state');
 }
-function mutation(plan){
+function mutation(plan,scope){
+ const REST='/repos/'+scope.repository;
  const p=plan.params;
  switch(plan.operation){
   case 'actions.dispatch':
@@ -204,7 +212,8 @@ function mutation(plan){
    return {method:'POST',path:REST+'/hooks/'+p.webhookId+'/pings'};
  }
 }
-function verifiedPostcondition(plan,observed){
+function verifiedPostcondition(plan,observed,scope){
+ if(scope===SANDBOX&&(observed?.id!==scope.repositoryId||observed?.full_name!==scope.repository))return false;
  switch(plan.operation){
   case 'actions.enable':return observed?.state==='active';
   case 'actions.disable':return observed?.state==='disabled_manually';
@@ -231,24 +240,30 @@ async function markOrResidual(services,record,response){
  *  ledger.reserve(record) -> {created:boolean}, ledger.mark(record),
  *  github.request(method,path,optionalJson) -> HTTP-like response.
  */
-export async function executeAdminOperation(plan,services){
+export async function executeAdminOperation(plan,services){return execute(plan,services,PRIMARY);}
+
+// Trusted composition only: a separate fixed target, never selected by plan data.
+export async function executeAdminSandboxOperation(plan,services){return execute(plan,services,SANDBOX);}
+async function execute(plan,services,scope){
  check(services?.clock&&services?.control?.read&&services?.identity?.read&&
   services?.authority?.verify&&services?.ledger?.reserve&&
   services?.ledger?.mark&&services?.github?.request,
   'Admin trusted service adapter missing');
+ if(scope===SANDBOX)check(typeof services.ledger.assertDispatch==='function',
+  'Admin sandbox durable dispatch fence required');
  plan=snapshotPlan(plan);
  const now=services.clock(),time=instant(now);
- const validation=validateAdminPlan(plan,now);
+ const validation=validatePlan(plan,now,scope);
  const controls=await services.control.read();
  check(controls?.paused===false&&controls.revoked===false,
   'Admin stopped: paused or revoked');
  const identity=await services.identity.read();
- assertIdentity(identity,plan.operation,time);
+ assertIdentity(identity,plan.operation,time,scope);
  const approval=await services.authority.verify(plan,validation.planDigest);
  assertApproval(approval,validation.planDigest,validation.requiresStepUp,time);
- const path=getPreconditionPath(plan);
+ const path=getPreconditionPath(plan,scope);
  const before=await services.github.request('GET',path);
- assertPrecondition(plan,before);
+ assertPrecondition(plan,before,scope);
  const assertCurrentAuthority=async()=>{
   // An initial valid installation is not a permanent authorization. Refresh
   // the trusted identity after each asynchronous boundary, including reserve.
@@ -258,9 +273,9 @@ export async function executeAdminOperation(plan,services){
    'Admin stopped: paused or revoked');
   // Sample the clock after asynchronous reads so expired grants cannot race.
   const checkedAt=services.clock(),checkedTime=instant(checkedAt);
-  validateAdminPlan(plan,checkedAt);
-  assertIdentity(identity,plan.operation,checkedTime);
-  assertIdentity(currentIdentity,plan.operation,checkedTime);
+  validatePlan(plan,checkedAt,scope);
+  assertIdentity(identity,plan.operation,checkedTime,scope);
+  assertIdentity(currentIdentity,plan.operation,checkedTime,scope);
   check(currentIdentity.installationId===identity.installationId&&
    currentIdentity.actorRef===identity.actorRef,
    'Admin identity changed before dispatch');
@@ -270,7 +285,7 @@ export async function executeAdminOperation(plan,services){
  const beforeReserve=await assertCurrentAuthority();
  const intent={schema:'ultron.admin.attempt.v1',
   idempotencyKey:plan.idempotencyKey,planDigest:validation.planDigest,
-  repository:REPO,operation:plan.operation,installationId:identity.installationId,
+  repository:scope.repository,operation:plan.operation,installationId:identity.installationId,
   grantId:approval.grantId,precondition:plan.expected,
   state:'reserved',observedAt:beforeReserve};
  const claim=await services.ledger.reserve(intent);
@@ -281,20 +296,47 @@ export async function executeAdminOperation(plan,services){
   // Reservation may itself wait long enough for authority to change.
   await assertCurrentAuthority();
  }catch{
-  return markOrResidual(services,{...intent,state:'reconcile-required'},
-   {state:'reconcile-required',reason:'authority-changed-before-dispatch',
+  const state=scope===SANDBOX?'aborted-before-dispatch':'reconcile-required';
+  return markOrResidual(services,{...intent,state},
+   {state,reason:'authority-changed-before-dispatch',
     operation:plan.operation,idempotencyKey:plan.idempotencyKey});
  }
- const request=mutation(plan);
+ if(scope===SANDBOX){
+  try{
+   assertPrecondition(plan,await services.github.request('GET',path),scope);
+   await assertCurrentAuthority();
+  }catch{
+   // No provider mutation has been invoked. Preserve the consumed grant
+   // and close only this exact reservation; a fresh attempt needs a new grant.
+   return markOrResidual(services,{...intent,state:'aborted-before-dispatch'},
+    {state:'aborted-before-dispatch',reason:'sandbox-precondition-or-authority-changed-before-dispatch',
+     operation:plan.operation,idempotencyKey:plan.idempotencyKey});
+  }
+  try{
+   await services.ledger.assertDispatch(intent);
+   const checkedAt=services.clock(),checkedTime=instant(checkedAt);
+   validatePlan(plan,checkedAt,scope);
+   assertIdentity(identity,plan.operation,checkedTime,scope);
+   assertApproval(approval,validation.planDigest,validation.requiresStepUp,checkedTime);
+  }catch{
+   // The claim may have committed or belong to a competing execution.
+   // Never mark another claim aborted, even when this caller sent nothing.
+   return Object.freeze({state:'reconcile-required',reason:'sandbox-dispatch-claim-unavailable',
+    operation:plan.operation,idempotencyKey:plan.idempotencyKey});
+  }
+ }
+ const request=mutation(plan,scope);
+ let acknowledgedStatus;
  try{
   const result=await services.github.request(request.method,request.path,request.data);
   const code=Number(result?.status);
   if(!Number.isInteger(code)||code<200||code>=300)
    throw Error('GitHub mutation returned invalid status');
+  acknowledgedStatus=code;
   let state='dispatched-unverified';
   if(['actions.enable','actions.disable','repository.settings.update'].includes(plan.operation)){
    const after=await services.github.request('GET',path);
-   if(verifiedPostcondition(plan,after))state='verified';
+   if(verifiedPostcondition(plan,after,scope))state='verified';
    else state='reconcile-required';
   }
   return markOrResidual(services,{...intent,state,dispatchStatus:code},
@@ -305,8 +347,100 @@ export async function executeAdminOperation(plan,services){
   const status=Number(error?.status);
   return markOrResidual(services,{...intent,state:'reconcile-required',
    errorName:String(error?.name??'Error').slice(0,80),
-   ...(Number.isInteger(status)&&status>=400&&status<=599?{dispatchStatus:status}:{})},
+   ...(acknowledgedStatus!==undefined?{dispatchStatus:acknowledgedStatus}:
+    Number.isInteger(status)&&status>=400&&status<=599?{dispatchStatus:status}:{})},
    {state:'reconcile-required',operation:plan.operation,
-    reason:'write-outcome-unknown',idempotencyKey:plan.idempotencyKey});
+    reason:acknowledgedStatus!==undefined?'write-acknowledged-readback-unavailable':'write-outcome-unknown',
+    idempotencyKey:plan.idempotencyKey});
  }
+}
+
+
+export async function reconcileAdminSandboxAttempt(attempt,services){
+ check(services?.clock&&services?.control?.read&&services?.identity?.read&&
+  services?.ledger?.reconcile&&services?.github?.request,
+  'Admin trusted service adapter missing');
+ check(attempt?.schema==='ultron.admin.attempt.v1'&&
+  attempt.repository===SANDBOX.repository&&
+  attempt.operation==='repository.settings.update'&&
+  ID_KEY.test(attempt.idempotencyKey||'')&&
+  /^[a-f0-9]{64}$/.test(attempt.planDigest||'')&&
+  typeof attempt.grantId==='string'&&attempt.grantId.length>=6&&attempt.grantId.length<=256&&
+  positiveId(attempt.installationId)&&
+  exactKeys(attempt.precondition,['value'])&&
+  typeof attempt.precondition.value==='boolean',
+  'Admin reconciliation attempt invalid');
+ let minObservedTime=-Infinity;
+ for(const stamp of [attempt.observedAt,attempt.createdAt,attempt.dispatchClaimedAt]){
+  if(stamp!==undefined){
+   const parsed=instant(stamp);
+   check(Number.isFinite(parsed),'Admin reconciliation attempt timestamp invalid');
+   if(parsed>minObservedTime)minObservedTime=parsed;
+  }
+ }
+ const now=services.clock(),time=instant(now);
+ check(Number.isFinite(time),'Admin reconciliation time invalid');
+ const controls=await services.control.read();
+ check(controls?.paused===false&&controls.revoked===false,'Admin stopped: paused or revoked');
+ const identity=await services.identity.read();
+ assertIdentity(identity,'repository.settings.update',time,SANDBOX);
+ check(identity.installationId===attempt.installationId,
+  'Admin reconciliation installation identity mismatch');
+ const observed=await services.github.request('GET','/repos/'+SANDBOX.repository);
+ check(observed?.id===SANDBOX.repositoryId&&
+  observed?.full_name===SANDBOX.repository&&
+  typeof observed?.delete_branch_on_merge==='boolean',
+  'Admin reconciliation provider readback invalid');
+ const checkedAt=services.clock(),checkedTime=instant(checkedAt);
+ check(Number.isFinite(checkedTime),'Admin reconciliation time invalid');
+ const observedAt=observed.observedAt!==undefined?observed.observedAt:checkedAt;
+ const observedTime=instant(observedAt);
+ check(Number.isFinite(observedTime)&&
+  observedTime>=minObservedTime&&
+  observedTime<=checkedTime+5000&&
+  checkedTime-observedTime<=60*1000,
+  'Admin reconciliation evidence stale or invalid');
+ const currentControls=await services.control.read();
+ check(currentControls?.paused===false&&currentControls.revoked===false,'Admin stopped: paused or revoked');
+ const currentIdentity=await services.identity.read();
+ assertIdentity(identity,'repository.settings.update',checkedTime,SANDBOX);
+ assertIdentity(currentIdentity,'repository.settings.update',checkedTime,SANDBOX);
+ check(currentIdentity.installationId===identity.installationId&&
+  currentIdentity.actorRef===identity.actorRef,
+  'Admin identity changed during reconciliation');
+ const expectedValue=attempt.precondition.value;
+ const targetValue=!expectedValue;
+ const observedValue=observed.delete_branch_on_merge;
+ const evidenceDigest=createHash('sha256').update(JSON.stringify({
+  schema:'ultron.admin.sandbox-reconcile-evidence.v1',
+  repository:SANDBOX.repository,repositoryId:SANDBOX.repositoryId,
+  idempotencyKey:attempt.idempotencyKey,planDigest:attempt.planDigest,
+  grantId:attempt.grantId,installationId:identity.installationId,
+  actorRef:identity.actorRef,expectedValue,observedValue,targetValue,observedAt
+ })).digest('hex');
+ const persisted=await services.ledger.reconcile({
+  schema:'ultron.admin.reconcile.v1',
+  idempotencyKey:attempt.idempotencyKey,
+  planDigest:attempt.planDigest,
+  grantId:attempt.grantId,
+  installationId:identity.installationId,
+  expectedValue,observedValue,targetValue,evidenceDigest,observedAt
+ });
+ if(observedValue===targetValue&&persisted?.outcome==='reconciled-verified'){
+  return Object.freeze({
+   state:'reconciled-verified',resolved:true,
+   operation:attempt.operation,idempotencyKey:attempt.idempotencyKey,
+   planDigest:attempt.planDigest,observedValue,evidenceDigest,
+   reconciliationId:persisted.reconciliationId??null
+  });
+ }
+ const heldOutcome=observedValue===targetValue?'held-unattributed-readback':'held-negative-readback';
+ check(persisted?.outcome===heldOutcome,
+  'Admin sandbox reconciliation unavailable or already resolved');
+ return Object.freeze({
+  state:'reconcile-required',resolved:false,reason:heldOutcome==='held-unattributed-readback'?'provider-effect-unattributed':'provider-effect-not-observed',
+  operation:attempt.operation,idempotencyKey:attempt.idempotencyKey,
+  planDigest:attempt.planDigest,observedValue,evidenceDigest,
+  reconciliationId:persisted.reconciliationId??null
+ });
 }

@@ -89,7 +89,8 @@ export async function signOwnerGrant({privateFile,request,now=Date.now(),untilCo
   request:{actor:request.actor,objectiveId:request.objectiveId,
    operation:request.operation,resource:request.resource,
    administrativeChange:request.administrativeChange},
-  now:new Date(now).toISOString(),subtle:webcrypto.subtle,allowBranchOnce:untilConsumed
+  now:new Date(now).toISOString(),subtle:webcrypto.subtle,allowBranchOnce:untilConsumed,
+  allowAdminSandbox:request.operation==='repository.settings.update'
  });
  return envelope;
 }

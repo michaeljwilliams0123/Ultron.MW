@@ -101,6 +101,15 @@ test('admin challenge replay and post-consumption mutation are rejected',async()
   await db.query("INSERT INTO brain_authority_grants(grant_id,objective_id,actor,operation,resource,policy_sha,expires_at) VALUES($1,$2,'mcp:ultron','actions.disable',$3,$4,now()+interval '4 minutes')",[grant,'phase0-testing',resource,digest]);
   const values=['admin-stepup-challenge-0001','z'.repeat(43),credentialId,grant,'mcp:ultron','actions.disable',resource,digest];
   await db.query("INSERT INTO brain_admin_passkey_stepup_challenges(challenge_id,challenge,credential_id,owner_grant_id,actor,operation,resource,policy_sha,administrative_change,profile_version,stop_version,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,TRUE,1,1,now()+interval '3 minutes')",values);
+  // A matching grant must not turn the primary-only challenge into a sandbox approval.
+  // This preserves 0046's boundary while a separate sandbox ceremony is designed.
+  const sandboxGrant='admin-sandbox-plan-grant-0001';
+  const sandboxResource='ultron:github:michaeljwilliams0123/Ultron.MW-Admin-Sandbox:sha256:'+digest;
+  await db.query("INSERT INTO brain_authority_grants(grant_id,objective_id,actor,operation,resource,policy_sha,expires_at) VALUES($1,$2,'mcp:ultron','repository.settings.update',$3,$4,now()+interval '4 minutes')",[sandboxGrant,'phase0-testing',sandboxResource,digest]);
+  await assert.rejects(db.query("INSERT INTO brain_admin_passkey_stepup_challenges(challenge_id,challenge,credential_id,owner_grant_id,actor,operation,resource,policy_sha,administrative_change,profile_version,stop_version,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,TRUE,1,1,now()+interval '3 minutes')",
+   ['admin-stepup-sandbox-0001','q'.repeat(43),credentialId,sandboxGrant,'mcp:ultron','repository.settings.update',sandboxResource,digest]),{code:'23514'});
+  assert.deepEqual((await db.query("SELECT challenge_id, resource FROM brain_admin_passkey_stepup_challenges ORDER BY challenge_id")).rows,
+   [{challenge_id:values[0],resource}]);
   await assert.rejects(db.query("UPDATE brain_admin_passkey_stepup_challenges SET consumed_at=now() WHERE challenge_id=$1",[values[0]]),/check constraint|verification-required|unverified/);
   await db.query("UPDATE brain_admin_passkey_stepup_challenges SET verified_at=now(),consumed_at=now() WHERE challenge_id=$1",[values[0]]);
   await assert.rejects(db.query("UPDATE brain_admin_passkey_stepup_challenges SET consumed_at=now()+interval '1 second' WHERE challenge_id=$1",[values[0]]),/immutable|consumed|denied/);

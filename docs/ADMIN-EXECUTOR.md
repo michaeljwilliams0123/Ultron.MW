@@ -72,3 +72,189 @@ protected release. The administrator identity and live canary requirements in
 automation/council does not get these privileges from this PR.
 
 No paid services may be activated without separate permission; **$0/day paid spend**.
+
+### #629: isolated Admin Sandbox write acceptance candidate
+
+The trusted server may explicitly compose `executeAdminSandboxOperation` with
+`createAdminSandboxGitHubTransport` and the existing authenticated identity,
+owner-step-up, stop-state and durable reservation services. The entry point
+is restricted to repository `michaeljwilliams0123/Ultron.MW-Admin-Sandbox`
+(ID `1475989901`), operation `repository.settings.update`, and the single
+boolean setting `delete_branch_on_merge`. Neither user plans nor environment
+variables can select another repository. The primary executor remains unchanged
+in scope. Both sandbox precondition reads and the postcondition read require
+the exact numeric repository ID and full name.
+
+No automatic activation, provider-dispatch route, or credential enrollment
+is supplied by this change. The candidate proof-only route is described below.
+Migration `0046_admin_passkey_stepup.sql` only admits the canonical
+Ultron.MW resource for GitHub administrative challenges; it rejects the
+Admin Sandbox resource even with a matching fixture grant. A sandbox ceremony
+must persist a distinct, exact resource binding and prove it cannot consume
+primary-repository approvals. Do not substitute the primary repository's
+challenge or relax its existing fence. The deployment must independently verify
+that these services belong to the same sandbox installation and bind the
+credential to that verified identity. A caller-supplied simulated authority
+or in-memory ledger is not acceptable for production.
+
+From a trusted, authenticated environment with the existing Admin Operator
+App configuration, an operator may explicitly verify write permission:
+
+```sh
+node scripts/verify-admin-operator.mjs --write-permission
+```
+
+The default command remains read-only. The explicit probe requests a temporary
+token for exactly the sandbox repository ID with `administration:write` and
+implicit `metadata:read`, reads the current setting, and revokes that token.
+No repository mutation is performed; the probe is not a write receipt. A
+failed revocation prevents a success result. Keep private keys and tokens in
+the trusted environment; never paste them into a PR, issue, or chat.
+
+After deploying reviewed trusted composition, independently observe the
+initial setting, authorize an exact forward plan with a fresh owner step-up,
+execute once, independently read back the repository identity and setting,
+and capture its durable receipt. Then authorize a distinct inverse plan and
+idempotency key and verify restoration. If a write outcome is uncertain,
+reconcile instead of replaying or blindly compensating. Do not disable required
+workflows, change primary repository settings, or enable the pilot.
+
+Regression tests (offline doubles only):
+
+```sh
+node --test test/admin-sandbox-scope.test.mjs test/verify-admin-sandbox-write-permission.test.mjs
+```
+
+Production acceptance requires authenticated provider observations, durable
+receipts and independently verified compensation at the deployed source SHA.
+
+
+### #629: durable sandbox admission candidate (migration 0060)
+
+A single durable slot covers the fixed sandbox setting. A second request
+cannot consume its approval while the first is reserved or unresolved.
+Verified completion frees the slot. If the executor stops before invoking
+the provider mutation, a durable `aborted-before-dispatch` record also frees the
+slot without restoring the consumed grant. A new attempt requires separate
+owner authorization. If the abort record cannot be confirmed, the executor
+reports an uncertain result. An uncertain provider outcome holds the slot; it must not be cleared or retried by timeout. A trusted reconciliation
+path, owner assertion verifier, and deployed composition remain release blockers.
+
+Migration `0060_admin_sandbox_admission.sql` preserves all 0046 resource
+constraints and adds exactly one new Admin resource: the sandbox repository,
+`repository.settings.update`, exact SHA-256 plan digest and policy
+`b0142d77afb574aa567c885d973341f5ab34d146897f9b4bf25dcbf837bc8134`. No credentials are enrolled, no
+capability flag is enabled, and no verified challenge is created by the migration.
+
+`src/admin-sandbox-postgres-admission.mjs` supplies `authority.verify`,
+`ledger.reserve`, `ledger.assertDispatch`, `ledger.mark` and `control.read`
+for a **trusted Node runtime**. It does not verify WebAuthn assertions or mint
+credentials. The independent verifier must first authenticate the owner,
+verify the assertion against a registered, Admin-enabled passkey, check the
+counter and persist the verified challenge. The underlying grant must bind
+the plan idempotency key as `objective_id`, exact resource
+`ultron:github:michaeljwilliams0123/Ultron.MW-Admin-Sandbox:sha256:<planDigest>`,
+operation and fixed policy. No unverified grant is accepted. The owner must
+already have selected the release profile; the current stop/profile versions
+and Admin-specific capability are checked without changing defaults.
+
+The PostgreSQL reserve function locks the grant, credential, capability,
+profile, stop state and challenge, consumes the verified challenge and creates
+a unique attempt in one transaction. If a response is lost, the existing claim
+must not be replayed. The sandbox executor now requires a durable dispatch
+fence which checks the same consumed grant and reserved attempt immediately
+before dispatch, then checks the local plan/approval deadlines again.
+There is still a distributed race between the final check and provider write;
+a stop cannot cancel a request already in flight. No automatic rollback or
+abandonment of uncertain writes is enabled. The terminal attempt record is
+immutable and is not a production acceptance receipt by itself.
+
+Run before reviewing any hosted integration:
+
+```sh
+node --test test/admin-sandbox-scope.test.mjs test/admin-sandbox-postgres-admission.test.mjs
+```
+
+The PostgreSQL lifecycle fixture seeds synthetic preverified grants for
+database behavior only; it does not establish a real owner signature. Run with
+the pinned PGlite dependency installed. Also verify concurrent sessions and
+worker death on actual PostgreSQL. Do not deploy this unverified migration
+until those tests and independent review pass.
+
+Remaining: implement and review the hosted owner assertion preparation and
+verification path; wire trusted, exact-installation credential/identity
+services and the private DB adapters into an authenticated execution route;
+collect independently authenticated before/after readback and a durable
+receipt for the forward mutation and separately approved inverse. The
+existing read-only and write-permission probes remain unchanged. A verified
+runtime attempt and a separate independent observation are both required.
+
+### #629: owner-signed sandbox proof (default off)
+
+`POST /api/brain/admin-sandbox-passkey` is a proof-only route. It requires the
+authenticated owner on the Hatchable origin and the explicit
+`admin_sandbox_passkey_enabled` configuration. Leave it off until migration
+0060 and the owner flow are reviewed. It cannot issue grants, enroll credentials,
+dispatch GitHub requests or consume a verified approval.
+
+Send `prepare` with the exact sandbox plan, an existing trusted exact-plan
+`grantId`, and an enrolled, admin-capable `credentialId`. Preserve the plan
+serialization for `submit`, which adds only the WebAuthn proof. The route
+binds the challenge to that plan, credential, grant, current profile and stop
+version. It records verification and the passkey counter together. An inverse
+plan must have its own grant and assertion. A database outcome uncertainty
+is not approval and must be investigated before attempting another write.
+
+Production grant issuance, the owner confirmation UI, authenticated sandbox
+installation wiring, multi-session tests and reconciliation are separate
+requirements. This route does not satisfy production write acceptance.
+
+### #629: signed-grant preparation and trusted Node runtime candidate
+
+The default-off sandbox passkey endpoint also accepts prepare-signed with
+plan, credentialId and an owner-signed envelope (payload and signature).
+The server reads the pinned public key from its own configuration, verifies
+the exact operation/resource/digest, current profile and stop versions, and
+short grant lifetime; then atomically inserts the grant and an unverified
+challenge. Generic delegated grant consumption cannot admit this operation.
+The existing submit mode uses the returned grant ID and requires a genuine
+WebAuthn assertion over that challenge. The owner must supply the envelope
+from the separate owner-controlled signer; never upload the private key.
+
+src/admin-sandbox-runtime.mjs composes the PostgreSQL admission adapter,
+the sandbox executor and the narrow GitHub transport in a trusted Node
+process. It checks the verified owner grant before credential exchange,
+verifies the configured Admin App and its installation on the fixed repository,
+requests one-repository administration-write/metadata-read scope, binds
+readback and dispatch to the same in-memory token, and attempts revocation
+on exit. No token or private key appears in the return value. Uncertain
+effects are never replayed; failed token cleanup is explicit.
+
+This is source-only candidate wiring. A hosted execution endpoint, mobile
+owner confirmation UI, independent production credential configuration and
+live forward/restoration evidence remain outstanding. Do not enable flags,
+publish the route or treat synthetic test receipts as production approval.
+### #629: authenticated executor binding candidate (A5-A7)
+
+Migration 0062 adds an immutable binding between an already reserved sandbox
+attempt and a verified exact-main workflow run/attempt and SHA-256 digest of
+its OIDC token identifier. The bound dispatch function locks the attempt and
+current owner authority, rechecks stop, profile, grant and token expiry,
+and atomically claims dispatch with the binding. Duplicate run, token or
+attempt cannot claim a second dispatch. An ambiguous database result is
+not retry authority.
+
+The private Node entry point executeAuthenticatedAdminSandboxWithInstallation
+verifies the signed OIDC identity, checks canonical main again before
+dispatch, and selects only the bound admission path. The older unbound
+entry point remains an isolated candidate for existing test fixtures; never
+wire it to a hosted execution endpoint. Trusted dependencies (canonical-main
+readback, database and App configuration) must be supplied by the server,
+not request JSON. Identity is not an owner grant.
+
+No production workflow, environment, endpoint, flag or credential is enrolled
+by this change. Before activation, require independently reviewed hosted
+transport and enrollment, native PostgreSQL contention evidence, server-owned
+single-use intent admission, and separate owner-authorized live forward and
+restoration receipts. Do not expose database credentials to GitHub Actions
+or enable the legacy unbound path.

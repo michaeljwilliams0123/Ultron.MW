@@ -12,6 +12,8 @@ const OPERATIONS=new Set([
  'graph.workbook.cell.write','github.issue.write','gitlab.branch.create',
  'owner.passkey.enroll','repair.branch.create','relay.v3.notify','relay.v3.ack'
 ]);
+const ADMIN_SANDBOX_POLICY_SHA='b0142d77afb574aa567c885d973341f5ab34d146897f9b4bf25dcbf837bc8134';
+const ADMIN_SANDBOX_RESOURCE=/^ultron:github:michaeljwilliams0123\/Ultron[.]MW-Admin-Sandbox:sha256:[a-f0-9]{64}$/;
 const GRANT_SCHEMA='ultron.security-grant.v1';
 export const BRANCH_ONCE_SCHEMA='ultron.security-branch-grant.v2';
 const ISSUER='ultron-owner-authority';
@@ -96,7 +98,7 @@ export function verifyOwnerSignatureWithProvider({
 
 export async function verifyDelegatedGrant({
  envelope,publicJwk,request,now=new Date().toISOString(),
- subtle=globalThis.crypto?.subtle,allowBranchOnce=false
+ subtle=globalThis.crypto?.subtle,allowBranchOnce=false,allowAdminSandbox=false
 }={}){
  if(!subtle||!publicJwk||publicJwk.kty!=='EC'||publicJwk.crv!=='P-256')
   refuse('trusted-adjudicator-key-unavailable');
@@ -116,7 +118,16 @@ export async function verifyDelegatedGrant({
     !SHA256.test(grant.policySha||'')||
     typeof grant.administrativeChange!=='boolean')
   refuse('invalid-grant-claims');
- if(!OPERATIONS.has(grant.operation))refuse('unsupported-grant-operation');
+ const sandbox=grant.operation==='repository.settings.update';
+ if(sandbox){
+  if(allowAdminSandbox!==true)refuse('unsupported-grant-operation');
+  if(grant.schema!==GRANT_SCHEMA||grant.actor!=='mcp:ultron'||grant.administrativeChange!==true||
+   grant.policySha!==ADMIN_SANDBOX_POLICY_SHA||!ADMIN_SANDBOX_RESOURCE.test(grant.resource||'')||
+   !/^admin:[a-z0-9][a-z0-9-]{7,90}$/.test(grant.objectiveId||'')||
+   !Number.isSafeInteger(grant.profileVersion)||grant.profileVersion<1||
+   !Number.isSafeInteger(grant.stopVersion)||grant.stopVersion<1)
+   refuse('invalid-admin-sandbox-grant');
+ }else if(!OPERATIONS.has(grant.operation))refuse('unsupported-grant-operation');
  if(grant.operation==='pr.comment'&&
    (typeof grant.resource!=='string'||!PR_COMMENT_RESOURCE.test(grant.resource)||
     grant.administrativeChange!==false))
@@ -150,7 +161,8 @@ export async function verifyDelegatedGrant({
   const end=parseTime(grant.expiresAt);
   if(end<=begin||end-begin>MAX_TTL_MS||
     (grant.operation==='pr.comment'&&end-begin>5*60*1000)||
-    (grant.operation==='repair.branch.create'&&end-begin>5*60*1000))
+    (grant.operation==='repair.branch.create'&&end-begin>5*60*1000)||
+    (sandbox&&end-begin>5*60*1000))
    refuse('grant-ttl-exceeded');
   if(current>=end)refuse('grant-expired');
  }
@@ -183,7 +195,7 @@ export async function verifyDelegatedGrant({
 export async function consumeDelegatedGrant({db,verifiedGrant}={}){
  if(!db?.query||!VERIFIED.has(verifiedGrant))refuse('invalid-verified-grant');
  // #412: branch grants are consumed only by reserveBranchExecution.
- if(verifiedGrant.operation==='repair.branch.create')
+ if(verifiedGrant.operation==='repair.branch.create'||verifiedGrant.operation==='repository.settings.update')
   return {ok:false,error:'operation-requires-dedicated-reservation'};
  if(!Number.isSafeInteger(verifiedGrant.profileVersion)||
    verifiedGrant.profileVersion<1||
