@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile,spawn} from 'node:child_process';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,createHash} from 'node:crypto';
+import {createAdminSandboxIntentTickets} from '../cloud/hatchable/lib/admin-sandbox-intent-tickets.js';
 import {readFileSync} from 'node:fs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {promisify} from 'node:util';
@@ -25,7 +26,7 @@ test('independent PostgreSQL sessions serialize sandbox admin admission and pres
  const prelude="SET statement_timeout='15s'; SET search_path TO "+schema+";";
  const sql=async(s)=>(await run(bin,[...args,'-c',prelude+s],{timeout:20000})).stdout.trim();
  const migrations=['0008_admin_grants.sql','0010_runtime_stop.sql','0016_owner_autonomy_profile.sql',
-  '0033_owner_passkey_authority.sql','0034_owner_passkey_enrollment.sql','0046_admin_passkey_stepup.sql','0060_admin_sandbox_admission.sql','0062_admin_sandbox_executor_binding.sql'];
+  '0033_owner_passkey_authority.sql','0034_owner_passkey_enrollment.sql','0046_admin_passkey_stepup.sql','0060_admin_sandbox_admission.sql','0062_admin_sandbox_executor_binding.sql','0063_admin_sandbox_intent_tickets.sql'];
  const hash='f'.repeat(64);
  const resource=d=>'ultron:github:michaeljwilliams0123/Ultron.MW-Admin-Sandbox:sha256:'+d;
  const call=k=>"SELECT brain_reserve_admin_sandbox('admin:sandbox-"+k+"','"+k.repeat(64)+"','grant-"+k+"',123,false)";
@@ -53,6 +54,23 @@ test('independent PostgreSQL sessions serialize sandbox admin admission and pres
     FROM brain_owner_autonomy_profile a CROSS JOIN brain_runtime_control c WHERE a.id=1 AND c.id=1;
     UPDATE brain_admin_passkey_stepup_challenges SET verified_at=clock_timestamp() WHERE owner_grant_id='grant-${k}';`);
   }
+  const ticketRecord={schema:'ultron.admin.attempt.v1',
+   repository:'michaeljwilliams0123/Ultron.MW-Admin-Sandbox',operation:'repository.settings.update',
+   idempotencyKey:'admin:sandbox-b',planDigest:'b'.repeat(64),grantId:'grant-b',
+   installationId:123,precondition:{value:false}};
+  const ticketIdentity={schema:'ultron.admin-sandbox-executor-identity.v1',sha:'a'.repeat(40),
+   workflowRunId:12347,workflowAttempt:1,tokenIdDigest:'e'.repeat(64),
+   expiresAt:Math.floor(Date.now()/1000)+115,authorizesExecution:false,providerWrites:0};
+  const ticketAdapter=()=>createAdminSandboxIntentTickets({db:{query:async(statement,params)=>{
+   const literal=v=>typeof v==='string'?"'"+v.replaceAll("'","''")+"'":String(v);
+   const result=await sql('SELECT pg_backend_pid(); PREPARE ticket_exec AS '+statement+
+    '; EXECUTE ticket_exec('+params.map(literal).join(',')+');');
+   const [backend,key]=result.split('\n');
+   assert.match(backend,/^\d+$/);
+   return {rows:[{key:key||null}]};
+  }}});
+  const ticket=await ticketAdapter().issue(ticketRecord,ticketIdentity);
+  assert.equal(await sql("SELECT ticket_digest FROM brain_admin_sandbox_intent_tickets WHERE idempotency_key='admin:sandbox-b'"),createHash('sha256').update(ticket).digest('hex'));
   // Hold the first reservation open; observe the second backend actually
   // blocked by that transaction before allowing the first to commit.
   holder=spawn(bin,args,{stdio:['pipe','pipe','pipe']});
@@ -155,6 +173,15 @@ test('independent PostgreSQL sessions serialize sandbox admin admission and pres
   await assert.rejects(claimAdapter(winner).ledger.assertDispatch(nextRecord),/authority lost/);
   assert.equal(await sql("SELECT count(*) FROM brain_admin_sandbox_attempts WHERE idempotency_key='admin:sandbox-b' AND dispatch_claimed_at IS NULL"),'1');
   assert.equal(await sql('SELECT count(*) FROM brain_admin_sandbox_executor_bindings'),'1');
+  const ticketRace=await Promise.allSettled([
+   ticketAdapter().claim(ticketRecord,ticketIdentity,ticket),
+   ticketAdapter().claim(ticketRecord,ticketIdentity,ticket)
+  ]);
+  assert.equal(ticketRace.filter(x=>x.status==='fulfilled').length,1);
+  assert.equal(ticketRace.filter(x=>x.status==='rejected'&&/unavailable/.test(x.reason.message)).length,1);
+  assert.equal(await sql("SELECT count(*) FROM brain_admin_sandbox_intent_tickets WHERE consumed_at IS NOT NULL"),'1');
+  assert.equal(await sql("SELECT count(*) FROM brain_admin_sandbox_executor_bindings WHERE idempotency_key='admin:sandbox-b'"),'1');
+  await assert.rejects(ticketAdapter().claim(ticketRecord,ticketIdentity,ticket),/unavailable/);
   console.log('Sandbox admission evidence: distinct backends, observed lock wait, one committed reservation, losing grant unconsumed, unresolved slot retained, competing reconcilers serialized.');
  }finally{
   if(holder&&!holder.stdin.writableEnded)holder.stdin.end('ROLLBACK;\n');

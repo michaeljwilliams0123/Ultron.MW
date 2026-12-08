@@ -258,3 +258,30 @@ transport and enrollment, native PostgreSQL contention evidence, server-owned
 single-use intent admission, and separate owner-authorized live forward and
 restoration receipts. Do not expose database credentials to GitHub Actions
 or enable the legacy unbound path.
+
+### #629: server-owned intent ticket candidate (A6 follow-up)
+
+Migration 0063 adds a short-lived, single-use, exact-intent ticket tied to a
+verified owner grant, installation, plan digest, workflow source/run/attempt,
+and hashed OIDC token identifier. Issuance is not execution authority and
+does not consume the owner grant. Claim requires the matching reserved
+attempt; the ticket and 0062 dispatch fence commit atomically. Duplicate
+issuance, mismatched identity or plan, expired/revoked authority, pause and
+replay fail closed. Only a digest of the ticket is stored. An uncertain
+issuance or claim is a hold, never a reason to retry a provider write.
+
+The private coordinator library validates the exact serialized sandbox plan
+using the existing passkey binding and independently verifies signed OIDC on
+each operation. Installation ID, database and canonical-main observation
+are host-owned dependencies. Do not expose this library as an HTTP route
+until the trusted host wiring, native PostgreSQL tests and independent
+security review are complete. The ticket is confidential and must never
+appear in logs, comments, receipts or URLs. The older unbound and
+binding-only runtime candidates are not permitted hosted paths.
+
+Remaining: enroll the dedicated workflow/environment and scoped credentials
+through reviewed configuration, connect typed reserve/claim/receipt
+transport without sharing database credentials, verify live installation
+identity, and obtain separate owner grants for the reversible sandbox
+forward and restoration. No production route, workflow or flags are
+enabled by 0063. Database fixture effects are not production writes.
