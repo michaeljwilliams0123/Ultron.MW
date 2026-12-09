@@ -7,7 +7,7 @@ function validate(x) {
   if (x.version !== 1) throw new Error('invalid-version');
   if (x.authority !== 'none') throw new Error('authority-forbidden');
   if (!/^[a-z0-9-]{1,80}$/.test(x.correlation) || typeof x.correlation !== 'string' || typeof x.source !== 'string' || !/^[a-f0-9]{40}$/.test(x.source)) throw new Error('invalid-reference');
-  if (!Array.isArray(x.evidence) || x.evidence.length < 1 || x.evidence.length > 8 || !x.evidence.every(e => typeof e === 'string' && /^fixture:[a-z0-9-]{1,80}$/.test(e))) throw new Error('invalid-evidence');
+  if (!Array.isArray(x.evidence) || x.evidence.length < 1 || x.evidence.length > 8 || !Array.from(x.evidence).every(e => typeof e === 'string' && /^fixture:[a-z0-9-]{1,80}$/.test(e))) throw new Error('invalid-evidence');
   if (!text(x.intent,1024) || !text(x.uncertainty,1024) || !text(x.original,4096)) throw new Error('invalid-text');
   // Evidence references are unverified fixture labels, never proof of an effect.
   return Object.fromEntries(fields.map(k => [k,k === 'evidence' ? [...x[k]] : x[k]]));
