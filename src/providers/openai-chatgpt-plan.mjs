@@ -68,19 +68,21 @@ function parseStreamEvent(raw){
  * input as an array, and no API-only fields such as max_output_tokens.
  */
 export async function invokeChatgptPlan({
- credential,model,input,instructions,fetchImpl=fetch,clock=Date.now,now=clock(),reasoningEffort=null,includeReceipt=false,planOnlyConfirmation=null
+ credential,model,input,instructions,fetchImpl=fetch,clock,now,reasoningEffort=null,includeReceipt=false,planOnlyConfirmation=null
 }={}){
- const token=requireCredential(credential,now);
+ const clockFn=typeof clock==='function'?clock:(now!==undefined?()=>now:Date.now);
+ const entryNow=now!==undefined?now:clockFn();
+ const token=requireCredential(credential,entryNow);
  if(!MODEL.test(model||'')||
     typeof input!=='string'||!input.trim()||input.length>6000||
     typeof instructions!=='string'||!instructions.trim()||
     instructions.length>1800)
    throw Error('chatgpt-plan-prompt-invalid');
  if(reasoningEffort!==null&&(reasoningEffort!=="high"||includeReceipt!==true))throw Error("chatgpt-plan-effort-invalid");
- assertOwnerConfirmedPlanOnly(credential,planOnlyConfirmation,{now});
- const models=await listChatgptPlanModels({credential,fetchImpl,now});
+ assertOwnerConfirmedPlanOnly(credential,planOnlyConfirmation,{now:entryNow});
+ const models=await listChatgptPlanModels({credential,fetchImpl,now:entryNow});
  if(!models.some(m=>m.slug===model))throw Error('chatgpt-plan-model-not-available');
- const dispatchNow=clock();
+ const dispatchNow=clockFn();
  assertOwnerConfirmedPlanOnly(credential,planOnlyConfirmation,{now:dispatchNow});
  requireCredential(credential,dispatchNow);
  const response=await fetchImpl(ROOT+'/responses',{
