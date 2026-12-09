@@ -39,6 +39,24 @@ CREATE FUNCTION deny_receipt_mutation() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN RAISE EXCEPTION 'immutable receipt'; END $$;
 CREATE TRIGGER receipt_immutable BEFORE UPDATE OR DELETE ON receipts FOR EACH ROW EXECUTE FUNCTION deny_receipt_mutation();
 
+CREATE FUNCTION guard_attempt() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF TG_OP='DELETE' THEN RAISE EXCEPTION 'attempt immutable'; END IF;
+ IF (NEW.id,NEW.approval_id,NEW.resource,NEW.head,NEW.executor)
+ IS DISTINCT FROM (OLD.id,OLD.approval_id,OLD.resource,OLD.head,OLD.executor)
+ THEN RAISE EXCEPTION 'attempt immutable'; END IF;
+ IF NEW.state IS DISTINCT FROM OLD.state AND NOT (
+ (OLD.state='reserved' AND NEW.state IN ('dispatching','aborted')) OR
+ (OLD.state='dispatching' AND NEW.state IN ('reconcile','verified')) OR
+ (OLD.state='reconcile' AND NEW.state='verified'))
+ THEN RAISE EXCEPTION 'attempt transition'; END IF;
+ IF NEW.state='verified' AND NOT EXISTS (
+ SELECT 1 FROM receipts WHERE attempt_id=NEW.id AND head=NEW.head)
+ THEN RAISE EXCEPTION 'attempt receipt required'; END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER attempt_immutable BEFORE UPDATE OR DELETE ON attempts FOR EACH ROW EXECUTE FUNCTION guard_attempt();
+
 CREATE FUNCTION reserve(p_id text,p_approval text,p_resource text,p_head text,p_operation text,p_cost integer)
 RETURNS text LANGUAGE plpgsql AS $$
 DECLARE c control%ROWTYPE; a approvals%ROWTYPE; old attempts%ROWTYPE;
@@ -241,3 +259,22 @@ test('Thin Core native PostgreSQL: independent reservations, dispatch, and recon
   console.log(JSON.stringify({scope:'synthetic-native-transaction-contract',productionAccepted:false,nativePostgres:true,contention:evidence}));
  }finally{if(created)await sql('DROP SCHEMA '+schema+' CASCADE');}
 });
+
+test('Thin Core T2/T4: attempt scope cannot diverge from consumed approval',()=>fixture(async f=>{
+ await f.approve();assert.equal(await f.reserve(),'RESERVED');
+ await assert.rejects(f.query("UPDATE attempts SET head=$1 WHERE id='x'",[other]),/attempt immutable/);
+ await assert.rejects(f.query("UPDATE attempts SET resource='other/repo#2' WHERE id='x'"),/attempt immutable/);
+ assert.equal(await f.claim(),'DISPATCH');
+}));
+test('Thin Core T4/T6: verified attempts cannot reopen or disappear',()=>fixture(async f=>{
+ await f.start();assert.equal(await f.verify(),'VERIFIED');
+ await assert.rejects(f.query("UPDATE attempts SET state='reserved' WHERE id='x'"),/attempt transition/);
+ await assert.rejects(f.query("DELETE FROM attempts WHERE id='x'"),/attempt immutable/);
+ assert.equal(await f.claim(),'DENIED');assert.equal(await f.verify(),'REPLAY');
+}));
+test('Thin Core T5/T6: a dispatch cannot become verified without receipt',()=>fixture(async f=>{
+ await f.start();
+ await assert.rejects(f.query("UPDATE attempts SET state='verified' WHERE id='x'"),/attempt receipt required/);
+ await f.approve('b');assert.equal(await f.reserve('y','b'),'HELD');
+ assert.equal(await f.verify(),'VERIFIED');
+}));
