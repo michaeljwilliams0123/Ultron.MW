@@ -214,7 +214,7 @@ async function applyReceiptHub(db, capacityTrace) {
       END IF;
       NEW.migration_content_digest := coalesce(NEW.migration_content_digest,encode(sha256(stable_payload::text::bytea),'hex'));
       RETURN NEW;
-    END $;
+    END $$;
     CREATE TRIGGER wave1_receipt_defaults_trg
       BEFORE INSERT ON brain_evidence_receipt_hub
       FOR EACH ROW EXECUTE FUNCTION wave1_receipt_defaults();
@@ -249,7 +249,7 @@ async function applyReceiptHub(db, capacityTrace) {
 }
 
 const councilConsolidationSql = `
-  DO $ BEGIN
+  DO $$ BEGIN
     IF EXISTS (
       SELECT 1 FROM brain_council_observations o
       LEFT JOIN brain_council_observation_attempts a ON a.attempt_id = o.attempt_id
@@ -257,7 +257,7 @@ const councilConsolidationSql = `
         (o.execution_key,o.role_id,o.operation,o.objective_id,o.source_sha)
         IS DISTINCT FROM (a.execution_key,a.role_id,a.operation,a.objective_id,a.source_sha)
     ) THEN RAISE EXCEPTION 'historical-observation-identity-mismatch'; END IF;
-  END $;
+  END $$;
   ALTER TABLE brain_council_observation_attempts
     ADD COLUMN observation_digest TEXT UNIQUE CHECK (observation_digest ~ '^[a-f0-9]{64}$'),
     ADD COLUMN schema_version TEXT CHECK (schema_version IN ('ultron.council.effect-observation.v2', 'ultron.council.worker-observation.v2')),
@@ -317,7 +317,7 @@ const councilConsolidationSql = `
          source_sha, schema_version, observation, read_sequence, oidc_actor, oidc_workflow, recorded_at
   FROM brain_council_observation_attempts
   WHERE observation_digest IS NOT NULL;
-  CREATE FUNCTION wave1_council_obs_view_insert() RETURNS trigger LANGUAGE plpgsql AS $
+  CREATE FUNCTION wave1_council_obs_view_insert() RETURNS trigger LANGUAGE plpgsql AS $$
   DECLARE
     lease brain_council_observation_attempts%ROWTYPE;
   BEGIN
@@ -653,7 +653,14 @@ async function nativeWave1() {
     assert.ok(Number(i)>0&&Number(i)<=params.length);
     return literal(params[Number(i)-1]);
   });
-  const prepared=(statement,params)=>'PREPARE wave1_write AS '+statement+'; EXECUTE wave1_write('+params.map(literal).join(',')+');';
+  // C06 compares its integer stop_version with a bigint runtime version.
+  // Supply the target column's type to the native PREPARE test adapter.
+  // This does not change the production writer or prove its driver bind behavior.
+  const prepared=(statement,params)=>{
+    const c06=/INSERT INTO (?:c06_live_receipts|brain_evidence_receipt_hub)\s*\(task_key,stop_version,owner,/i.test(statement);
+    const types=c06?'(text,integer,text,bigint,text,bigint,text,text,integer,text)':'';
+    return 'PREPARE wave1_write'+types+' AS '+statement+'; EXECUTE wave1_write('+params.map(literal).join(',')+');';
+  };
   const captured=[];
   const adapter={
     exec:async(statement)=>{await sql(name,statement);captured.push(statement);},
@@ -726,7 +733,7 @@ async function nativeWave1() {
     }
   };
   let created=false,cloned=false;
-  const evidence={nativePostgres:true,legacyWriterParity:{},contention:[],rollback:false};
+  const evidence={nativePostgres:true,c06ParameterMode:'explicit-target-types-in-test-adapter',legacyWriterParity:{},contention:[],rollback:false};
   try{
     await sql('postgres','CREATE DATABASE '+name);created=true;
     evidence.serverVersion=await sql(name,'SHOW server_version');
