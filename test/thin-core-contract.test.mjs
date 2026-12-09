@@ -4,6 +4,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
+import {execFile,execFileSync,spawn} from 'node:child_process';
+import {randomBytes} from 'node:crypto';
+import {promisify} from 'node:util';
+import {setTimeout as delay} from 'node:timers/promises';
+import {assertEphemeralPostgresService} from '../src/repair-postgres-preflight.mjs';
+
 
 const ddl = `
 CREATE TABLE control(id integer PRIMARY KEY CHECK(id=1), paused boolean NOT NULL, version integer NOT NULL);
@@ -167,3 +173,71 @@ test('Thin Core T3: revocation is irreversible and blocks reserved dispatch',()=
  await assert.rejects(f.query("UPDATE approvals SET revoked=false WHERE id='a'"),/approval immutable/);
  assert.equal(await f.claim(),'ABORTED');
 }));
+
+test('Thin Core native PostgreSQL: independent reservations, dispatch, and reconciliation', {skip:process.env.ULTRON_POSTGRES_TEST!=='1',timeout:90000},async()=>{
+ const container=assertEphemeralPostgresService({
+  containerId:process.env.ULTRON_POSTGRES_CONTAINER_ID,
+  runDocker:args=>execFileSync('docker',args,{encoding:'utf8',timeout:10000})
+ });
+ const run=promisify(execFile);
+ const schema='thin_core_'+randomBytes(8).toString('hex');
+ const args=['exec','-i',container,'psql','-U','ultron','-d','ultron','-X','-q','-t','-A','-v','ON_ERROR_STOP=1'];
+ const prelude="SET statement_timeout='15s'; SET search_path TO "+schema+";";
+ const sql=async(statement)=>(await run('docker',[...args,'-c',prelude+statement],{timeout:20000,maxBuffer:1024*1024})).stdout.trim();
+ const quote=x=>"'"+x.replaceAll("'","''")+"'";
+ const reserveSql=(id,a)=>"SELECT reserve("+[id,a,resource,head,'squash'].map(quote).join(',')+",0);";
+ const claimSql=id=>"SELECT claim("+[id,head,'fixture-executor'].map(quote).join(',')+");";
+ const verifySql=(id,sha=effect)=>"SELECT verify_effect("+[id,'fixture-verifier',resource,head,sha].map(quote).join(',')+");";
+ const approvalSql=id=>"INSERT INTO approvals(id,principal,resource,head,operation,paid_cents,version,expires_at) VALUES("+[id,'fixture-owner',resource,head,'squash'].map(quote).join(',')+",0,1,clock_timestamp()+interval '1 hour');";
+ const evidence=[];
+ async function until(fn){
+  const deadline=Date.now()+8000;
+  do{const v=await fn();if(v)return v;await delay(40);}while(Date.now()<deadline);
+  assert.fail('native contention wait was not observed');
+ }
+ async function race(label,first,second,winner,loser){
+  const holder=spawn('docker',args,{stdio:['pipe','pipe','pipe']});
+  let out='',err='',closed=false,contender;
+  holder.stdout.setEncoding('utf8').on('data',v=>out+=v);
+  holder.stderr.setEncoding('utf8').on('data',v=>err+=v);
+  holder.stdin.on('error',()=>{});
+  const done=new Promise(resolve=>{holder.once('error',e=>{closed=true;resolve({code:-1,err:e.message});});holder.once('close',code=>{closed=true;resolve({code,err});});});
+  try{
+   holder.stdin.write(prelude+"SET idle_in_transaction_session_timeout='20s'; BEGIN; SELECT pg_backend_pid(); "+first+" SELECT 'holder-ready';\n");
+   const holderPid=await until(()=>{const l=out.trim().split('\n');return /^\d+$/.test(l[0]??'')&&l[1]===winner&&l.includes('holder-ready')?l[0]:null;});
+   const app=schema+'_'+label;
+   contender=sql("SET application_name="+quote(app)+"; SELECT pg_backend_pid(); "+second).then(value=>({value}),error=>({error}));
+   const blocked=await until(()=>sql("SELECT pid FROM pg_stat_activity WHERE application_name="+quote(app)+" AND wait_event_type='Lock' AND "+holderPid+"=ANY(pg_blocking_pids(pid));"));
+   assert.match(blocked,/^\d+$/);
+   assert.notEqual(blocked,holderPid);
+   holder.stdin.end('COMMIT;\n');
+   assert.equal((await done).code,0);
+   const r=await contender;if(r.error)throw r.error;
+   assert.deepEqual(r.value.split('\n'),[blocked,loser]);
+   evidence.push({label,distinctBackends:true,observedLockWait:true,winner,loser});
+  }finally{
+   if(!closed){holder.stdin.end('ROLLBACK;\n');holder.kill();await done;}
+   if(contender)await contender;
+  }
+ }
+ let created=false;
+ try{
+  await sql('CREATE SCHEMA '+schema);created=true;
+  await sql(ddl);
+  assert.match(await sql('SHOW server_version'),/^16\./);
+  await sql(approvalSql('a')+approvalSql('b'));
+  await race('reserve',reserveSql('x','a'),reserveSql('y','b'),'RESERVED','HELD');
+  assert.equal(await sql("SELECT count(*) FROM approvals WHERE consumed"),'1');
+  assert.equal(await sql("SELECT consumed FROM approvals WHERE id='b'"),'f');
+  await race('claim',claimSql('x'),claimSql('x'),'DISPATCH','DENIED');
+  await sql("UPDATE attempts SET state='reconcile' WHERE id='x';");
+  assert.equal(await sql(reserveSql('y','b')),'HELD');
+  await race('verify',verifySql('x'),verifySql('x',other),'VERIFIED','CONFLICT');
+  assert.equal(await sql("SELECT count(*) FROM receipts"),'1');
+  assert.equal(await sql(verifySql('x')),'REPLAY');
+  assert.equal(await sql("SELECT consumed FROM approvals WHERE id='b'"),'f');
+  await assert.rejects(sql("UPDATE approvals SET consumed=false WHERE id='a'"),/approval immutable/);
+  await assert.rejects(sql("DELETE FROM receipts WHERE attempt_id='x'"),/immutable receipt/);
+  console.log(JSON.stringify({scope:'synthetic-native-transaction-contract',productionAccepted:false,nativePostgres:true,contention:evidence}));
+ }finally{if(created)await sql('DROP SCHEMA '+schema+' CASCADE');}
+});
