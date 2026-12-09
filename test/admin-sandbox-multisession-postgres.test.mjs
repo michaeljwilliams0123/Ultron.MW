@@ -190,3 +190,6 @@ test('independent PostgreSQL sessions serialize sandbox admin admission and pres
   await sql('DROP SCHEMA IF EXISTS '+schema+' CASCADE');
  }
 });
+
+// Register the independent Thin Core native contract in the existing CI entrypoint.
+if (process.env.ULTRON_POSTGRES_TEST === '1') await import('./thin-core-contract.test.mjs');
