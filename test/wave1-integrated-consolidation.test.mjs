@@ -329,33 +329,50 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
     }
     assert.equal(await baseTableCount(db), 71);
 
-    const councilExecKey = '1'.repeat(64);
-    const councilAttemptId = '2'.repeat(64);
-    const councilObsDigest = '3'.repeat(64);
-    await db.query(
-      `INSERT INTO brain_council_executions
-       (execution_key, case_digest, role_id, operation, ordinal, source_sha, state, auth_context, expected_effect, history)
-       VALUES ($1, $2, 'Sentinel', 'github.repo.inspect', 1, $3, 'queued', '{}'::jsonb, 'read-only', '[]'::jsonb)`,
-      [councilExecKey, '4'.repeat(64), 'a'.repeat(40)]
-    );
-    await db.query(
-      `INSERT INTO brain_council_observation_attempts
-       (attempt_id, execution_key, role_id, operation, objective_id, source_sha, issued_by_actor, started_at, expires_at)
-       VALUES ($1, $2, 'Sentinel', 'github.repo.inspect', 'obj-wave1', $3, 'fixture', now() - interval '5 minutes', now() + interval '1 hour')`,
-      [councilAttemptId, councilExecKey, 'a'.repeat(40)]
-    );
-    await db.query(
-      `INSERT INTO brain_council_observations
-       (observation_digest, attempt_id, execution_key, role_id, operation, objective_id, source_sha, schema_version, observation, read_sequence, oidc_actor, oidc_workflow, recorded_at)
-       VALUES ($1, $2, $3, 'Sentinel', 'github.repo.inspect', 'obj-wave1', $4, 'ultron.council.effect-observation.v2', '{"ok":true}'::jsonb, '["read-1"]'::jsonb, 'github-actions[bot]', '.github/workflows/verify.yml', now() - interval '1 minute')`,
-      [councilObsDigest, councilAttemptId, councilExecKey, 'a'.repeat(40)]
-    );
+    // Use the real 0061 role/operation contract: Sentinel has no execution,
+    // while Builder and Steward have independently bound planned executions.
+    const councilFixtures = [
+      { role: 'Sentinel', operation: 'github.repo.inspect', execution: null, attempt: '2'.repeat(64), digest: '3'.repeat(64) },
+      { role: 'Builder', operation: 'branch.create', execution: '1'.repeat(64), attempt: '5'.repeat(64), digest: '6'.repeat(64) },
+      { role: 'Steward', operation: 'issue.label', execution: '7'.repeat(64), attempt: '8'.repeat(64), digest: '9'.repeat(64) },
+    ];
+    for (const item of councilFixtures) {
+      if (item.execution) {
+        await db.query(
+          `INSERT INTO brain_council_executions
+           (execution_key, case_digest, role_id, operation, ordinal, source_sha, state, auth_context, expected_effect, history)
+           VALUES ($1,$2,$3,$4,1,$5,'planned','{}'::jsonb,'fixture','[]'::jsonb)`,
+          [item.execution, '4'.repeat(64), item.role, item.operation, 'a'.repeat(40)]
+        );
+      }
+      await db.query(
+        `INSERT INTO brain_council_observation_attempts
+         (attempt_id, execution_key, role_id, operation, objective_id, source_sha, issued_by_actor, started_at, expires_at)
+         VALUES ($1,$2,$3,$4,'obj-wave1',$5,'fixture',now() - interval '5 minutes',now() + interval '1 hour')`,
+        [item.attempt,item.execution,item.role,item.operation,'a'.repeat(40)]
+      );
+      await db.query(
+        `INSERT INTO brain_council_observations
+         (observation_digest,attempt_id,execution_key,role_id,operation,objective_id,source_sha,schema_version,observation,read_sequence,oidc_actor,oidc_workflow,recorded_at)
+         VALUES ($1,$2,$3,$4,$5,'obj-wave1',$6,'ultron.council.effect-observation.v2','{"ok":true}'::jsonb,'["read-1"]'::jsonb,'github-actions[bot]','.github/workflows/verify.yml',now() - interval '1 minute')`,
+        [item.digest,item.attempt,item.execution,item.role,item.operation,'a'.repeat(40)]
+      );
+    }
 
     const councilBefore = (
       await db.query('SELECT to_jsonb(t) AS row FROM brain_council_observations t ORDER BY observation_digest')
     ).rows;
 
     const councilConsolidationSql = `
+      DO $ BEGIN
+        IF EXISTS (
+          SELECT 1 FROM brain_council_observations o
+          LEFT JOIN brain_council_observation_attempts a ON a.attempt_id = o.attempt_id
+          WHERE a.attempt_id IS NULL OR
+            (o.execution_key,o.role_id,o.operation,o.objective_id,o.source_sha)
+            IS DISTINCT FROM (a.execution_key,a.role_id,a.operation,a.objective_id,a.source_sha)
+        ) THEN RAISE EXCEPTION 'historical-observation-identity-mismatch'; END IF;
+      END $;
       ALTER TABLE brain_council_observation_attempts
         ADD COLUMN observation_digest TEXT UNIQUE CHECK (observation_digest ~ '^[a-f0-9]{64}$'),
         ADD COLUMN schema_version TEXT CHECK (schema_version IN ('ultron.council.effect-observation.v2', 'ultron.council.worker-observation.v2')),
@@ -415,8 +432,26 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
              source_sha, schema_version, observation, read_sequence, oidc_actor, oidc_workflow, recorded_at
       FROM brain_council_observation_attempts
       WHERE observation_digest IS NOT NULL;
-      CREATE FUNCTION wave1_council_obs_view_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+      CREATE FUNCTION wave1_council_obs_view_insert() RETURNS trigger LANGUAGE plpgsql AS $
+      DECLARE
+        lease brain_council_observation_attempts%ROWTYPE;
       BEGIN
+        SELECT * INTO lease FROM brain_council_observation_attempts WHERE attempt_id=NEW.attempt_id FOR UPDATE;
+        IF NOT FOUND THEN RAISE EXCEPTION 'attempt-not-found:%', NEW.attempt_id; END IF;
+        IF (NEW.execution_key,NEW.role_id,NEW.operation,NEW.objective_id,NEW.source_sha)
+          IS DISTINCT FROM (lease.execution_key,lease.role_id,lease.operation,lease.objective_id,lease.source_sha) THEN
+          RAISE EXCEPTION 'observation-identity-mismatch';
+        END IF;
+        IF lease.revoked_at IS NOT NULL OR lease.expires_at <= GREATEST(NEW.recorded_at,clock_timestamp()) THEN
+          RAISE EXCEPTION 'lease-inactive';
+        END IF;
+        IF lease.observation_digest IS NOT NULL THEN
+          IF (NEW.observation_digest,NEW.schema_version,NEW.observation,NEW.read_sequence,NEW.oidc_actor,NEW.oidc_workflow,NEW.recorded_at)
+            IS DISTINCT FROM (lease.observation_digest,lease.schema_version,lease.observation,lease.read_sequence,lease.oidc_actor,lease.oidc_workflow,lease.recorded_at) THEN
+            RAISE EXCEPTION 'receipt-immutable';
+          END IF;
+          RETURN NULL;
+        END IF;
         UPDATE brain_council_observation_attempts
         SET observation_digest = NEW.observation_digest,
             schema_version = NEW.schema_version,
@@ -509,8 +544,8 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
     // 10. FOREIGN KEYS (Council observation attempt FK to brain_council_executions remains enforced)
     await assert.rejects(
       db.query(
-        "INSERT INTO brain_council_observation_attempts(attempt_id, execution_key, role_id, operation, objective_id, source_sha, issued_by_actor, started_at, expires_at) VALUES($1, 'nonexistent-exec-key', 'Sentinel', 'github.repo.inspect', 'obj', $2, 'fixture', now(), now() + interval '1 hour')",
-        ['9'.repeat(64), 'a'.repeat(40)]
+        "INSERT INTO brain_council_observation_attempts(attempt_id, execution_key, role_id, operation, objective_id, source_sha, issued_by_actor, started_at, expires_at) VALUES($1, 'nonexistent-exec-key', 'Builder', 'branch.create', 'obj', $2, 'fixture', now(), now() + interval '1 hour')",
+        ['0'.repeat(64), 'a'.repeat(40)]
       ),
       (e) => e.code === '23503'
     );
@@ -518,8 +553,11 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
     console.log(
       JSON.stringify(
         {
-          wave1Accepted: true,
-          gatesCovered: ['G6', 'G7', 'G8', 'G9-pglite-only', 'G10'],
+          wave1Accepted: false,
+          acceptanceScope: 'offline-prototype-only',
+          gatesExercised: ['G6', 'G7', 'G8-partial', 'G9-pglite-only', 'G10-council-only'],
+          writerCutoverPending: true,
+          fullWaveRollbackPending: true,
           nativePgSessionParityPending: true,
           capacityTrace,
         },
