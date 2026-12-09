@@ -77,6 +77,280 @@ async function recordBoundary(db, trace, boundary) {
   return appTables;
 }
 
+async function applyReceiptHub(db, capacityTrace) {
+  const domains = [
+    { kind: 'c06', table: 'c06_live_receipts', key: 'task_key', seq: 'wave1_c06_id_seq' },
+    { kind: 'governance', table: 'governance_acceptance_receipts', key: 'receipt_key', seq: 'wave1_gov_id_seq' },
+    { kind: 'oracle', table: 'brain_readback_oracle_events', key: 'attempt_id', seq: null },
+  ];
+
+  const allCols = new Map();
+  const defs = [];
+  for (const d of domains) {
+    d.cols = (
+      await db.query(
+        `SELECT attname AS name, format_type(atttypid, atttypmod) AS type, attnotnull AS required
+         FROM pg_attribute WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped ORDER BY attnum`,
+        [d.table]
+      )
+    ).rows;
+    const fkCount = (
+      await db.query(
+        "SELECT count(*)::int n FROM pg_constraint WHERE contype = 'f' AND (conrelid = $1::regclass OR confrelid = $1::regclass)",
+        [d.table]
+      )
+    ).rows[0].n;
+    assert.equal(fkCount, 0, `Unexpected FK on ${d.table}`);
+
+    const constraints = (
+      await db.query(
+        'SELECT conname, contype, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = $1::regclass ORDER BY conname',
+        [d.table]
+      )
+    ).rows;
+    for (const c of constraints) {
+      if (c.contype === 'n') continue;
+      if (c.contype === 'c') {
+        defs.push(`CHECK (kind <> '${d.kind}' OR (${c.def.slice(7, -1)}))`);
+      } else {
+        const col = c.def.match(/\(([a-z_]+)\)/)[1];
+        defs.push(`UNIQUE (kind, "${col}")`);
+      }
+    }
+    for (const col of d.cols) {
+      if (allCols.has(col.name)) assert.equal(allCols.get(col.name), col.type);
+      allCols.set(col.name, col.type);
+      if (col.required) defs.push(`CHECK (kind <> '${d.kind}' OR "${col.name}" IS NOT NULL)`);
+    }
+    if (d.seq) {
+      const seqName = (await db.query("SELECT pg_get_serial_sequence($1, 'id') AS seq", [d.table])).rows[0].seq;
+      const seqState = (await db.query(`SELECT last_value::text, is_called FROM ${seqName}`)).rows[0];
+      await db.exec(`CREATE SEQUENCE "${d.seq}"`);
+      await db.query('SELECT setval($1::regclass, $2::bigint, $3)', [d.seq, seqState.last_value, seqState.is_called]);
+    }
+  }
+  for (const d of domains) {
+    for (const colName of allCols.keys()) {
+      if (!d.cols.some((c) => c.name === colName)) {
+        defs.push(`CHECK (kind <> '${d.kind}' OR "${colName}" IS NULL)`);
+      }
+    }
+    defs.push(`UNIQUE ("${d.key}")`);
+  }
+
+  await db.exec(
+    `CREATE TABLE brain_evidence_receipt_hub (
+      kind TEXT NOT NULL CHECK (kind IN ('c06', 'governance', 'oracle')),
+      migration_content_digest TEXT,
+      ${[...allCols].map(([n, t]) => `"${n}" ${t}`).join(', ')},
+      ${[...new Set(defs)].join(', ')}
+    )`
+  );
+  await recordBoundary(db, capacityTrace, 'transient-receipt-hub-created');
+
+  // Backfill + Drop legacy tables + Create updatable compatibility views
+  for (const d of domains) {
+    const colList = d.cols.map((c) => `"${c.name}"`).join(', ');
+    await db.exec(
+      `INSERT INTO brain_evidence_receipt_hub (kind, migration_content_digest, ${colList})
+       SELECT '${d.kind}', encode(sha256(to_jsonb(t)::text::bytea), 'hex'), ${colList} FROM "${d.table}" t`
+    );
+    await db.exec(`DROP TABLE "${d.table}"`);
+    await db.exec(
+      `CREATE VIEW "${d.table}" AS SELECT ${colList} FROM brain_evidence_receipt_hub WHERE kind = '${d.kind}' WITH LOCAL CHECK OPTION`
+    );
+  }
+
+  // Triggers: immutability + domain inference defaults + DB-level conflict-diffing replay
+  await db.exec(`
+    CREATE FUNCTION wave1_receipt_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'receipt-immutable'; END $$;
+    CREATE TRIGGER wave1_receipt_immutable_trg
+      BEFORE UPDATE OR DELETE ON brain_evidence_receipt_hub
+      FOR EACH ROW EXECUTE FUNCTION wave1_receipt_immutable();
+
+    CREATE FUNCTION wave1_receipt_defaults() RETURNS trigger LANGUAGE plpgsql AS $$
+    DECLARE
+      existing brain_evidence_receipt_hub%ROWTYPE;
+      receipt_key_value TEXT;
+      stable_payload JSONB;
+    BEGIN
+      IF NEW.kind IS NULL THEN
+        IF num_nonnulls(NEW.task_key, NEW.receipt_key, NEW.attempt_id) <> 1 THEN
+          RAISE EXCEPTION 'ambiguous-domain';
+        END IF;
+        IF NEW.task_key IS NOT NULL THEN NEW.kind := 'c06';
+        ELSIF NEW.receipt_key IS NOT NULL THEN NEW.kind := 'governance';
+        ELSE NEW.kind := 'oracle';
+        END IF;
+      END IF;
+      IF NEW.kind = 'c06' THEN
+        NEW.id := coalesce(NEW.id, nextval('wave1_c06_id_seq'));
+        NEW.created_at := coalesce(NEW.created_at, now());
+      ELSIF NEW.kind = 'governance' THEN
+        NEW.id := coalesce(NEW.id, nextval('wave1_gov_id_seq'));
+        NEW.created_at := coalesce(NEW.created_at, now());
+        NEW.provider_writes := coalesce(NEW.provider_writes, 0);
+      ELSIF NEW.kind = 'oracle' THEN
+        NEW.recorded_at := coalesce(NEW.recorded_at, now());
+      END IF;
+      receipt_key_value := CASE NEW.kind WHEN 'c06' THEN NEW.task_key WHEN 'governance' THEN NEW.receipt_key WHEN 'oracle' THEN NEW.attempt_id END;
+      IF receipt_key_value IS NULL THEN RAISE EXCEPTION 'missing-receipt-key'; END IF;
+      -- Serialize the same domain/key before the unique index arbitrates.
+      -- Different domains have distinct lock namespaces; hash collisions only serialize.
+      PERFORM pg_advisory_xact_lock(hashtextextended(NEW.kind || ':' || receipt_key_value,0));
+      SELECT * INTO existing FROM brain_evidence_receipt_hub h
+        WHERE h.kind=NEW.kind AND CASE NEW.kind WHEN 'c06' THEN h.task_key WHEN 'governance' THEN h.receipt_key WHEN 'oracle' THEN h.attempt_id END=receipt_key_value;
+      stable_payload := to_jsonb(NEW) - ARRAY['id','created_at','recorded_at','migration_content_digest'];
+      IF FOUND AND stable_payload IS DISTINCT FROM
+        (to_jsonb(existing) - ARRAY['id','created_at','recorded_at','migration_content_digest']) THEN
+        RAISE EXCEPTION 'CONFLICT_ABORT: divergent receipt content';
+      END IF;
+      NEW.migration_content_digest := coalesce(NEW.migration_content_digest,encode(sha256(stable_payload::text::bytea),'hex'));
+      RETURN NEW;
+    END $;
+    CREATE TRIGGER wave1_receipt_defaults_trg
+      BEFORE INSERT ON brain_evidence_receipt_hub
+      FOR EACH ROW EXECUTE FUNCTION wave1_receipt_defaults();
+
+    CREATE FUNCTION wave1_replay_receipt_digest(p_kind TEXT, p_key TEXT, p_digest TEXT)
+    RETURNS TEXT LANGUAGE plpgsql AS $$
+    DECLARE
+      v_existing TEXT;
+    BEGIN
+      IF p_kind = 'c06' THEN
+        SELECT migration_content_digest INTO v_existing FROM brain_evidence_receipt_hub WHERE kind = 'c06' AND task_key = p_key;
+      ELSIF p_kind = 'governance' THEN
+        SELECT migration_content_digest INTO v_existing FROM brain_evidence_receipt_hub WHERE kind = 'governance' AND receipt_key = p_key;
+      ELSIF p_kind = 'oracle' THEN
+        SELECT migration_content_digest INTO v_existing FROM brain_evidence_receipt_hub WHERE kind = 'oracle' AND attempt_id = p_key;
+      ELSE
+        RAISE EXCEPTION 'unknown-kind:%', p_kind;
+      END IF;
+
+      IF v_existing IS NULL THEN
+        RETURN 'INSERT';
+      ELSIF v_existing = p_digest THEN
+        RETURN 'SAFE_REPLAY';
+      ELSE
+        RAISE EXCEPTION 'CONFLICT_ABORT: divergent database digest for %/% (existing=%, incoming=%)',
+          p_kind, p_key, v_existing, p_digest;
+      END IF;
+    END $$;
+  `);
+  await recordBoundary(db, capacityTrace, 'post-receipt-hub');
+
+}
+
+const councilConsolidationSql = `
+  DO $ BEGIN
+    IF EXISTS (
+      SELECT 1 FROM brain_council_observations o
+      LEFT JOIN brain_council_observation_attempts a ON a.attempt_id = o.attempt_id
+      WHERE a.attempt_id IS NULL OR
+        (o.execution_key,o.role_id,o.operation,o.objective_id,o.source_sha)
+        IS DISTINCT FROM (a.execution_key,a.role_id,a.operation,a.objective_id,a.source_sha)
+    ) THEN RAISE EXCEPTION 'historical-observation-identity-mismatch'; END IF;
+  END $;
+  ALTER TABLE brain_council_observation_attempts
+    ADD COLUMN observation_digest TEXT UNIQUE CHECK (observation_digest ~ '^[a-f0-9]{64}$'),
+    ADD COLUMN schema_version TEXT CHECK (schema_version IN ('ultron.council.effect-observation.v2', 'ultron.council.worker-observation.v2')),
+    ADD COLUMN observation JSONB CHECK (jsonb_typeof(observation) = 'object'),
+    ADD COLUMN read_sequence JSONB CHECK (jsonb_typeof(read_sequence) = 'array'),
+    ADD COLUMN oidc_actor TEXT CHECK (char_length(oidc_actor) BETWEEN 1 AND 80),
+    ADD COLUMN oidc_workflow TEXT CHECK (char_length(oidc_workflow) BETWEEN 1 AND 200),
+    ADD COLUMN recorded_at TIMESTAMPTZ,
+    ADD CONSTRAINT wave1_observation_receipt_complete CHECK (
+      (observation_digest IS NULL AND schema_version IS NULL AND observation IS NULL AND read_sequence IS NULL AND oidc_actor IS NULL AND oidc_workflow IS NULL AND recorded_at IS NULL)
+      OR
+      (observation_digest IS NOT NULL AND schema_version IS NOT NULL AND observation IS NOT NULL AND read_sequence IS NOT NULL AND oidc_actor IS NOT NULL AND oidc_workflow IS NOT NULL AND recorded_at IS NOT NULL)
+    );
+  UPDATE brain_council_observation_attempts a
+  SET observation_digest = o.observation_digest,
+      schema_version = o.schema_version,
+      observation = o.observation,
+      read_sequence = o.read_sequence,
+      oidc_actor = o.oidc_actor,
+      oidc_workflow = o.oidc_workflow,
+      recorded_at = o.recorded_at
+  FROM brain_council_observations o
+  WHERE a.attempt_id = o.attempt_id;
+  CREATE FUNCTION wave1_observation_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+  BEGIN
+    IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'attempt-immutable'; END IF;
+    IF TG_OP = 'INSERT' THEN
+      IF NEW.observation_digest IS NOT NULL THEN RAISE EXCEPTION 'receipt-on-insert-denied'; END IF;
+      RETURN NEW;
+    END IF;
+    IF (OLD.attempt_id, OLD.execution_key, OLD.role_id, OLD.operation, OLD.objective_id, OLD.source_sha, OLD.scope, OLD.issued_by_actor, OLD.started_at, OLD.expires_at, OLD.before_snapshot, OLD.before_read_id, OLD.before_observed_at)
+       IS DISTINCT FROM
+       (NEW.attempt_id, NEW.execution_key, NEW.role_id, NEW.operation, NEW.objective_id, NEW.source_sha, NEW.scope, NEW.issued_by_actor, NEW.started_at, NEW.expires_at, NEW.before_snapshot, NEW.before_read_id, NEW.before_observed_at) THEN
+      RAISE EXCEPTION 'attempt-identity-immutable';
+    END IF;
+    IF OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS DISTINCT FROM OLD.revoked_at THEN
+      RAISE EXCEPTION 'revoke-immutable';
+    END IF;
+    IF OLD.observation_digest IS NOT NULL AND
+       (OLD.observation_digest, OLD.schema_version, OLD.observation, OLD.read_sequence, OLD.oidc_actor, OLD.oidc_workflow, OLD.recorded_at)
+       IS DISTINCT FROM
+       (NEW.observation_digest, NEW.schema_version, NEW.observation, NEW.read_sequence, NEW.oidc_actor, NEW.oidc_workflow, NEW.recorded_at) THEN
+      RAISE EXCEPTION 'receipt-immutable';
+    END IF;
+    IF OLD.observation_digest IS NULL AND NEW.observation_digest IS NOT NULL AND
+       (OLD.revoked_at IS NOT NULL OR NEW.revoked_at IS NOT NULL OR NEW.recorded_at >= OLD.expires_at OR clock_timestamp() >= OLD.expires_at) THEN
+      RAISE EXCEPTION 'lease-inactive';
+    END IF;
+    RETURN NEW;
+  END $$;
+  CREATE TRIGGER wave1_observation_guard_trg
+    BEFORE INSERT OR UPDATE OR DELETE ON brain_council_observation_attempts
+    FOR EACH ROW EXECUTE FUNCTION wave1_observation_guard();
+  DROP TABLE brain_council_observations;
+  CREATE VIEW brain_council_observations AS
+  SELECT observation_digest, attempt_id, execution_key, role_id, operation, objective_id,
+         source_sha, schema_version, observation, read_sequence, oidc_actor, oidc_workflow, recorded_at
+  FROM brain_council_observation_attempts
+  WHERE observation_digest IS NOT NULL;
+  CREATE FUNCTION wave1_council_obs_view_insert() RETURNS trigger LANGUAGE plpgsql AS $
+  DECLARE
+    lease brain_council_observation_attempts%ROWTYPE;
+  BEGIN
+    SELECT * INTO lease FROM brain_council_observation_attempts WHERE attempt_id=NEW.attempt_id FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'attempt-not-found:%', NEW.attempt_id; END IF;
+    IF (NEW.execution_key,NEW.role_id,NEW.operation,NEW.objective_id,NEW.source_sha)
+      IS DISTINCT FROM (lease.execution_key,lease.role_id,lease.operation,lease.objective_id,lease.source_sha) THEN
+      RAISE EXCEPTION 'observation-identity-mismatch';
+    END IF;
+    IF lease.revoked_at IS NOT NULL OR lease.expires_at <= GREATEST(NEW.recorded_at,clock_timestamp()) THEN
+      RAISE EXCEPTION 'lease-inactive';
+    END IF;
+    IF lease.observation_digest IS NOT NULL THEN
+      IF (NEW.observation_digest,NEW.schema_version,NEW.observation,NEW.read_sequence,NEW.oidc_actor,NEW.oidc_workflow,NEW.recorded_at)
+        IS DISTINCT FROM (lease.observation_digest,lease.schema_version,lease.observation,lease.read_sequence,lease.oidc_actor,lease.oidc_workflow,lease.recorded_at) THEN
+        RAISE EXCEPTION 'receipt-immutable';
+      END IF;
+      RETURN NULL;
+    END IF;
+    UPDATE brain_council_observation_attempts
+    SET observation_digest = NEW.observation_digest,
+        schema_version = NEW.schema_version,
+        observation = NEW.observation,
+        read_sequence = NEW.read_sequence,
+        oidc_actor = NEW.oidc_actor,
+        oidc_workflow = NEW.oidc_workflow,
+        recorded_at = NEW.recorded_at
+    WHERE attempt_id = NEW.attempt_id;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'attempt-not-found:%', NEW.attempt_id;
+    END IF;
+    RETURN NEW;
+  END $$;
+  CREATE TRIGGER wave1_council_obs_view_insert_trg
+    INSTEAD OF INSERT ON brain_council_observations
+    FOR EACH ROW EXECUTE FUNCTION wave1_council_obs_view_insert();
+`;
+
+
 test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-G10)', async () => {
   const db = new PGlite();
   const capacityTrace = [];
@@ -153,150 +427,8 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
     );
 
     // 3. RECEIPT HUB CONSOLIDATION (67 -> 68 transient -> 65 after dropping 3 legacy tables)
-    const domains = [
-      { kind: 'c06', table: 'c06_live_receipts', key: 'task_key', seq: 'wave1_c06_id_seq' },
-      { kind: 'governance', table: 'governance_acceptance_receipts', key: 'receipt_key', seq: 'wave1_gov_id_seq' },
-      { kind: 'oracle', table: 'brain_readback_oracle_events', key: 'attempt_id', seq: null },
-    ];
-
-    const allCols = new Map();
-    const defs = [];
-    for (const d of domains) {
-      d.cols = (
-        await db.query(
-          `SELECT attname AS name, format_type(atttypid, atttypmod) AS type, attnotnull AS required
-           FROM pg_attribute WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped ORDER BY attnum`,
-          [d.table]
-        )
-      ).rows;
-      const fkCount = (
-        await db.query(
-          "SELECT count(*)::int n FROM pg_constraint WHERE contype = 'f' AND (conrelid = $1::regclass OR confrelid = $1::regclass)",
-          [d.table]
-        )
-      ).rows[0].n;
-      assert.equal(fkCount, 0, `Unexpected FK on ${d.table}`);
-
-      const constraints = (
-        await db.query(
-          'SELECT conname, contype, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = $1::regclass ORDER BY conname',
-          [d.table]
-        )
-      ).rows;
-      for (const c of constraints) {
-        if (c.contype === 'n') continue;
-        if (c.contype === 'c') {
-          defs.push(`CHECK (kind <> '${d.kind}' OR (${c.def.slice(7, -1)}))`);
-        } else {
-          const col = c.def.match(/\(([a-z_]+)\)/)[1];
-          defs.push(`UNIQUE (kind, "${col}")`);
-        }
-      }
-      for (const col of d.cols) {
-        if (allCols.has(col.name)) assert.equal(allCols.get(col.name), col.type);
-        allCols.set(col.name, col.type);
-        if (col.required) defs.push(`CHECK (kind <> '${d.kind}' OR "${col.name}" IS NOT NULL)`);
-      }
-      if (d.seq) {
-        const seqName = (await db.query("SELECT pg_get_serial_sequence($1, 'id') AS seq", [d.table])).rows[0].seq;
-        const seqState = (await db.query(`SELECT last_value::text, is_called FROM ${seqName}`)).rows[0];
-        await db.exec(`CREATE SEQUENCE "${d.seq}"`);
-        await db.query('SELECT setval($1::regclass, $2::bigint, $3)', [d.seq, seqState.last_value, seqState.is_called]);
-      }
-    }
-    for (const d of domains) {
-      for (const colName of allCols.keys()) {
-        if (!d.cols.some((c) => c.name === colName)) {
-          defs.push(`CHECK (kind <> '${d.kind}' OR "${colName}" IS NULL)`);
-        }
-      }
-      defs.push(`UNIQUE ("${d.key}")`);
-    }
-
-    await db.exec(
-      `CREATE TABLE brain_evidence_receipt_hub (
-        kind TEXT NOT NULL CHECK (kind IN ('c06', 'governance', 'oracle')),
-        migration_content_digest TEXT,
-        ${[...allCols].map(([n, t]) => `"${n}" ${t}`).join(', ')},
-        ${[...new Set(defs)].join(', ')}
-      )`
-    );
-    await recordBoundary(db, capacityTrace, 'transient-receipt-hub-created');
-
-    // Backfill + Drop legacy tables + Create updatable compatibility views
-    for (const d of domains) {
-      const colList = d.cols.map((c) => `"${c.name}"`).join(', ');
-      await db.exec(
-        `INSERT INTO brain_evidence_receipt_hub (kind, migration_content_digest, ${colList})
-         SELECT '${d.kind}', encode(sha256(to_jsonb(t)::text::bytea), 'hex'), ${colList} FROM "${d.table}" t`
-      );
-      await db.exec(`DROP TABLE "${d.table}"`);
-      await db.exec(
-        `CREATE VIEW "${d.table}" AS SELECT ${colList} FROM brain_evidence_receipt_hub WHERE kind = '${d.kind}' WITH LOCAL CHECK OPTION`
-      );
-    }
-
-    // Triggers: immutability + domain inference defaults + DB-level conflict-diffing replay
-    await db.exec(`
-      CREATE FUNCTION wave1_receipt_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
-      BEGIN RAISE EXCEPTION 'receipt-immutable'; END $$;
-      CREATE TRIGGER wave1_receipt_immutable_trg
-        BEFORE UPDATE OR DELETE ON brain_evidence_receipt_hub
-        FOR EACH ROW EXECUTE FUNCTION wave1_receipt_immutable();
-
-      CREATE FUNCTION wave1_receipt_defaults() RETURNS trigger LANGUAGE plpgsql AS $$
-      BEGIN
-        IF NEW.kind IS NULL THEN
-          IF num_nonnulls(NEW.task_key, NEW.receipt_key, NEW.attempt_id) <> 1 THEN
-            RAISE EXCEPTION 'ambiguous-domain';
-          END IF;
-          IF NEW.task_key IS NOT NULL THEN NEW.kind := 'c06';
-          ELSIF NEW.receipt_key IS NOT NULL THEN NEW.kind := 'governance';
-          ELSE NEW.kind := 'oracle';
-          END IF;
-        END IF;
-        IF NEW.kind = 'c06' THEN
-          NEW.id := coalesce(NEW.id, nextval('wave1_c06_id_seq'));
-          NEW.created_at := coalesce(NEW.created_at, now());
-        ELSIF NEW.kind = 'governance' THEN
-          NEW.id := coalesce(NEW.id, nextval('wave1_gov_id_seq'));
-          NEW.created_at := coalesce(NEW.created_at, now());
-          NEW.provider_writes := coalesce(NEW.provider_writes, 0);
-        ELSIF NEW.kind = 'oracle' THEN
-          NEW.recorded_at := coalesce(NEW.recorded_at, now());
-        END IF;
-        RETURN NEW;
-      END $$;
-      CREATE TRIGGER wave1_receipt_defaults_trg
-        BEFORE INSERT ON brain_evidence_receipt_hub
-        FOR EACH ROW EXECUTE FUNCTION wave1_receipt_defaults();
-
-      CREATE FUNCTION wave1_replay_receipt_digest(p_kind TEXT, p_key TEXT, p_digest TEXT)
-      RETURNS TEXT LANGUAGE plpgsql AS $$
-      DECLARE
-        v_existing TEXT;
-      BEGIN
-        IF p_kind = 'c06' THEN
-          SELECT migration_content_digest INTO v_existing FROM brain_evidence_receipt_hub WHERE kind = 'c06' AND task_key = p_key;
-        ELSIF p_kind = 'governance' THEN
-          SELECT migration_content_digest INTO v_existing FROM brain_evidence_receipt_hub WHERE kind = 'governance' AND receipt_key = p_key;
-        ELSIF p_kind = 'oracle' THEN
-          SELECT migration_content_digest INTO v_existing FROM brain_evidence_receipt_hub WHERE kind = 'oracle' AND attempt_id = p_key;
-        ELSE
-          RAISE EXCEPTION 'unknown-kind:%', p_kind;
-        END IF;
-
-        IF v_existing IS NULL THEN
-          RETURN 'INSERT';
-        ELSIF v_existing = p_digest THEN
-          RETURN 'SAFE_REPLAY';
-        ELSE
-          RAISE EXCEPTION 'CONFLICT_ABORT: divergent database digest for %/% (existing=%, incoming=%)',
-            p_kind, p_key, v_existing, p_digest;
-        END IF;
-      END $$;
-    `);
-    assert.equal(await recordBoundary(db, capacityTrace, 'post-receipt-hub-pre-0060'), 65);
+    await applyReceiptHub(db, capacityTrace);
+    assert.equal(await baseTableCount(db),65);
 
     // 4. G7 ROW PRESERVATION & DB-LEVEL DIVERGENT REPLAY CHECK
     const snapAfter = {
@@ -363,114 +495,6 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
       await db.query('SELECT to_jsonb(t) AS row FROM brain_council_observations t ORDER BY observation_digest')
     ).rows;
 
-    const councilConsolidationSql = `
-      DO $ BEGIN
-        IF EXISTS (
-          SELECT 1 FROM brain_council_observations o
-          LEFT JOIN brain_council_observation_attempts a ON a.attempt_id = o.attempt_id
-          WHERE a.attempt_id IS NULL OR
-            (o.execution_key,o.role_id,o.operation,o.objective_id,o.source_sha)
-            IS DISTINCT FROM (a.execution_key,a.role_id,a.operation,a.objective_id,a.source_sha)
-        ) THEN RAISE EXCEPTION 'historical-observation-identity-mismatch'; END IF;
-      END $;
-      ALTER TABLE brain_council_observation_attempts
-        ADD COLUMN observation_digest TEXT UNIQUE CHECK (observation_digest ~ '^[a-f0-9]{64}$'),
-        ADD COLUMN schema_version TEXT CHECK (schema_version IN ('ultron.council.effect-observation.v2', 'ultron.council.worker-observation.v2')),
-        ADD COLUMN observation JSONB CHECK (jsonb_typeof(observation) = 'object'),
-        ADD COLUMN read_sequence JSONB CHECK (jsonb_typeof(read_sequence) = 'array'),
-        ADD COLUMN oidc_actor TEXT CHECK (char_length(oidc_actor) BETWEEN 1 AND 80),
-        ADD COLUMN oidc_workflow TEXT CHECK (char_length(oidc_workflow) BETWEEN 1 AND 200),
-        ADD COLUMN recorded_at TIMESTAMPTZ,
-        ADD CONSTRAINT wave1_observation_receipt_complete CHECK (
-          (observation_digest IS NULL AND schema_version IS NULL AND observation IS NULL AND read_sequence IS NULL AND oidc_actor IS NULL AND oidc_workflow IS NULL AND recorded_at IS NULL)
-          OR
-          (observation_digest IS NOT NULL AND schema_version IS NOT NULL AND observation IS NOT NULL AND read_sequence IS NOT NULL AND oidc_actor IS NOT NULL AND oidc_workflow IS NOT NULL AND recorded_at IS NOT NULL)
-        );
-      UPDATE brain_council_observation_attempts a
-      SET observation_digest = o.observation_digest,
-          schema_version = o.schema_version,
-          observation = o.observation,
-          read_sequence = o.read_sequence,
-          oidc_actor = o.oidc_actor,
-          oidc_workflow = o.oidc_workflow,
-          recorded_at = o.recorded_at
-      FROM brain_council_observations o
-      WHERE a.attempt_id = o.attempt_id;
-      CREATE FUNCTION wave1_observation_guard() RETURNS trigger LANGUAGE plpgsql AS $$
-      BEGIN
-        IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'attempt-immutable'; END IF;
-        IF TG_OP = 'INSERT' THEN
-          IF NEW.observation_digest IS NOT NULL THEN RAISE EXCEPTION 'receipt-on-insert-denied'; END IF;
-          RETURN NEW;
-        END IF;
-        IF (OLD.attempt_id, OLD.execution_key, OLD.role_id, OLD.operation, OLD.objective_id, OLD.source_sha, OLD.scope, OLD.issued_by_actor, OLD.started_at, OLD.expires_at, OLD.before_snapshot, OLD.before_read_id, OLD.before_observed_at)
-           IS DISTINCT FROM
-           (NEW.attempt_id, NEW.execution_key, NEW.role_id, NEW.operation, NEW.objective_id, NEW.source_sha, NEW.scope, NEW.issued_by_actor, NEW.started_at, NEW.expires_at, NEW.before_snapshot, NEW.before_read_id, NEW.before_observed_at) THEN
-          RAISE EXCEPTION 'attempt-identity-immutable';
-        END IF;
-        IF OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS DISTINCT FROM OLD.revoked_at THEN
-          RAISE EXCEPTION 'revoke-immutable';
-        END IF;
-        IF OLD.observation_digest IS NOT NULL AND
-           (OLD.observation_digest, OLD.schema_version, OLD.observation, OLD.read_sequence, OLD.oidc_actor, OLD.oidc_workflow, OLD.recorded_at)
-           IS DISTINCT FROM
-           (NEW.observation_digest, NEW.schema_version, NEW.observation, NEW.read_sequence, NEW.oidc_actor, NEW.oidc_workflow, NEW.recorded_at) THEN
-          RAISE EXCEPTION 'receipt-immutable';
-        END IF;
-        IF OLD.observation_digest IS NULL AND NEW.observation_digest IS NOT NULL AND
-           (OLD.revoked_at IS NOT NULL OR NEW.revoked_at IS NOT NULL OR NEW.recorded_at >= OLD.expires_at OR clock_timestamp() >= OLD.expires_at) THEN
-          RAISE EXCEPTION 'lease-inactive';
-        END IF;
-        RETURN NEW;
-      END $$;
-      CREATE TRIGGER wave1_observation_guard_trg
-        BEFORE INSERT OR UPDATE OR DELETE ON brain_council_observation_attempts
-        FOR EACH ROW EXECUTE FUNCTION wave1_observation_guard();
-      DROP TABLE brain_council_observations;
-      CREATE VIEW brain_council_observations AS
-      SELECT observation_digest, attempt_id, execution_key, role_id, operation, objective_id,
-             source_sha, schema_version, observation, read_sequence, oidc_actor, oidc_workflow, recorded_at
-      FROM brain_council_observation_attempts
-      WHERE observation_digest IS NOT NULL;
-      CREATE FUNCTION wave1_council_obs_view_insert() RETURNS trigger LANGUAGE plpgsql AS $
-      DECLARE
-        lease brain_council_observation_attempts%ROWTYPE;
-      BEGIN
-        SELECT * INTO lease FROM brain_council_observation_attempts WHERE attempt_id=NEW.attempt_id FOR UPDATE;
-        IF NOT FOUND THEN RAISE EXCEPTION 'attempt-not-found:%', NEW.attempt_id; END IF;
-        IF (NEW.execution_key,NEW.role_id,NEW.operation,NEW.objective_id,NEW.source_sha)
-          IS DISTINCT FROM (lease.execution_key,lease.role_id,lease.operation,lease.objective_id,lease.source_sha) THEN
-          RAISE EXCEPTION 'observation-identity-mismatch';
-        END IF;
-        IF lease.revoked_at IS NOT NULL OR lease.expires_at <= GREATEST(NEW.recorded_at,clock_timestamp()) THEN
-          RAISE EXCEPTION 'lease-inactive';
-        END IF;
-        IF lease.observation_digest IS NOT NULL THEN
-          IF (NEW.observation_digest,NEW.schema_version,NEW.observation,NEW.read_sequence,NEW.oidc_actor,NEW.oidc_workflow,NEW.recorded_at)
-            IS DISTINCT FROM (lease.observation_digest,lease.schema_version,lease.observation,lease.read_sequence,lease.oidc_actor,lease.oidc_workflow,lease.recorded_at) THEN
-            RAISE EXCEPTION 'receipt-immutable';
-          END IF;
-          RETURN NULL;
-        END IF;
-        UPDATE brain_council_observation_attempts
-        SET observation_digest = NEW.observation_digest,
-            schema_version = NEW.schema_version,
-            observation = NEW.observation,
-            read_sequence = NEW.read_sequence,
-            oidc_actor = NEW.oidc_actor,
-            oidc_workflow = NEW.oidc_workflow,
-            recorded_at = NEW.recorded_at
-        WHERE attempt_id = NEW.attempt_id;
-        IF NOT FOUND THEN
-          RAISE EXCEPTION 'attempt-not-found:%', NEW.attempt_id;
-        END IF;
-        RETURN NEW;
-      END $$;
-      CREATE TRIGGER wave1_council_obs_view_insert_trg
-        INSTEAD OF INSERT ON brain_council_observations
-        FOR EACH ROW EXECUTE FUNCTION wave1_council_obs_view_insert();
-    `;
-
     // 6. G10 ACTUAL TRANSACTIONAL MIGRATION ROLLBACK (BEGIN -> DDL + Backfill + Drop -> ROLLBACK)
     await db.exec('BEGIN');
     await db.exec(councilConsolidationSql);
@@ -503,10 +527,24 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
     const oracleRow1 = [...oracleRow0];
     oracleRow1[0] = 'attempt-wave1-002';
 
-    // Prove PostgreSQL rejects ON CONFLICT against bare compatibility views (cutover constraint)
-    await assert.rejects(db.query(c06Sql, c06Row1), /views|constraint|ON CONFLICT/i);
-    await assert.rejects(db.query(govSql, govRow1), /views|constraint|ON CONFLICT/i);
-    await assert.rejects(db.query(oracleSql, oracleRow1), /views|constraint|ON CONFLICT/i);
+    // Probe the original SQL rather than assuming all updatable views reject ON CONFLICT.
+    // Keep probe keys separate from the new writer checks and report engine-specific failures.
+    const legacyWriterParity = {};
+    for (const [kind,sql,fixture] of [['c06',c06Sql,c06Row1],['governance',govSql,govRow1],['oracle',oracleSql,oracleRow1]]) {
+      const probe = [...fixture];
+      probe[0] += '-legacy';
+      try {
+        const inserted = await db.query(sql,probe);
+        const replay = await db.query(sql,probe);
+        assert.equal(inserted.rows.length,1);
+        assert.equal(replay.rows.length,0);
+        legacyWriterParity[kind] = {compatible:true};
+      } catch(error) {
+        // Only SQL execution failures are compatibility findings, not failed assertions.
+        if(error.code === 'ERR_ASSERTION') throw error;
+        legacyWriterParity[kind] = {compatible:false,sqlstate:error.code??null};
+      }
+    }
 
     // Hub-targeted writer SQL preserving exact conflict targets (task_key, receipt_key, attempt_id)
     const c06HubSql = c06Sql.replace('INSERT INTO c06_live_receipts', 'INSERT INTO brain_evidence_receipt_hub');
@@ -519,6 +557,14 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
     assert.equal((await db.query(govHubSql, govRow1)).rows.length, 0, 'governance idempotent replay returns 0');
     assert.equal((await db.query(oracleHubSql, oracleRow1)).rows.length, 1);
     assert.equal((await db.query(oracleHubSql, oracleRow1)).rows.length, 0, 'oracle idempotent replay returns 0');
+
+    // Exercise divergent content at the actual insert boundary in every domain.
+    const c06Divergent=[...c06Row1]; c06Divergent[3]++;
+    const govDivergent=[...govRow1]; govDivergent[1]='d'.repeat(64);
+    const oracleDivergent=[...oracleRow1]; oracleDivergent[1]='d'.repeat(64);
+    await assert.rejects(db.query(c06HubSql,c06Divergent),/CONFLICT_ABORT/);
+    await assert.rejects(db.query(govHubSql,govDivergent),/CONFLICT_ABORT/);
+    await assert.rejects(db.query(oracleHubSql,oracleDivergent),/CONFLICT_ABORT/);
 
     // Plain INSERT (without ON CONFLICT) still succeeds through compatibility views
     await db.query(
@@ -557,6 +603,7 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
           acceptanceScope: 'offline-prototype-only',
           gatesExercised: ['G6', 'G7', 'G8-partial', 'G9-pglite-only', 'G10-council-only'],
           writerCutoverPending: true,
+          legacyWriterParity,
           fullWaveRollbackPending: true,
           nativePgSessionParityPending: true,
           capacityTrace,
