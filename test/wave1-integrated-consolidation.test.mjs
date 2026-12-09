@@ -537,6 +537,7 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
     govRow1[0] = 'gov:wave1-002';
     const oracleRow1 = [...oracleRow0];
     oracleRow1[0] = 'attempt-wave1-002';
+    oracleRow1[3] = JSON.stringify({ attemptId: 'attempt-wave1-002', evidenceDigest: oracleRow1[1], status: oracleRow1[2] });
 
     // Probe the original SQL rather than assuming all updatable views reject ON CONFLICT.
     // Keep probe keys separate from the new writer checks and report engine-specific failures.
@@ -544,6 +545,9 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
     for (const [kind,sql,fixture] of [['c06',c06Sql,c06Row1],['governance',govSql,govRow1],['oracle',oracleSql,oracleRow1]]) {
       const probe = [...fixture];
       probe[0] += '-legacy';
+      if (kind === 'oracle') {
+        probe[3] = JSON.stringify({ attemptId: probe[0], evidenceDigest: probe[1], status: probe[2] });
+      }
       try {
         const inserted = await db.query(sql,probe);
         const replay = await db.query(sql,probe);
@@ -573,6 +577,7 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
     const c06Divergent=[...c06Row1]; c06Divergent[3]++;
     const govDivergent=[...govRow1]; govDivergent[1]='d'.repeat(64);
     const oracleDivergent=[...oracleRow1]; oracleDivergent[1]='d'.repeat(64);
+    oracleDivergent[3]=JSON.stringify({attemptId:oracleDivergent[0],evidenceDigest:oracleDivergent[1],status:oracleDivergent[2]});
     await assert.rejects(db.query(c06HubSql,c06Divergent),/CONFLICT_ABORT/);
     await assert.rejects(db.query(govHubSql,govDivergent),/CONFLICT_ABORT/);
     await assert.rejects(db.query(oracleHubSql,oracleDivergent),/CONFLICT_ABORT/);
@@ -580,7 +585,11 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
     // Plain INSERT (without ON CONFLICT) still succeeds through compatibility views
     await db.query(
       "INSERT INTO brain_readback_oracle_events (attempt_id, evidence_digest, status, event) VALUES ($1, $2, 'observed-only', $3::jsonb)",
-      ['attempt-wave1-view-plain', 'e'.repeat(64), '{"attemptId":"attempt-wave1-view-plain"}']
+      [
+        'attempt-wave1-view-plain',
+        'e'.repeat(64),
+        JSON.stringify({ attemptId: 'attempt-wave1-view-plain', evidenceDigest: 'e'.repeat(64), status: 'observed-only' }),
+      ]
     );
 
     // 8. G9 CONCURRENCY (simultaneous writes to same key across all 3 domains)
@@ -679,11 +688,11 @@ async function nativeWave1() {
     'council',(SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY observation_digest),'[]'::jsonb) FROM brain_council_observations t))`));
   const writers=[
     {kind:'c06',table:'c06_live_receipts',statement:readCloudFile('api/brain/c06-live-canary.js').match(/const INSERT=`([\s\S]+?)`;/)[1],
-      fixture:['c06-native-seed',1,'michaeljwilliams0123',41775191071,'a'.repeat(40),13295973797,'sha256:'+'a'.repeat(64),'verified',0,'independent-github-run-and-artifact-metadata'],diverge:3},
+      fixture:['c06-native-seed',1,'michaeljwilliams0123',41775191071,'e2dda037f6d0512abf66d5a9666f98c1d62f2f92',13295973797,'sha256:'+'a'.repeat(64),'verified',0,'independent-github-run-and-artifact-metadata'],diverge:3},
     {kind:'governance',table:'governance_acceptance_receipts',statement:readCloudFile('lib/governance-acceptance.js').match(/const INSERT=`([\s\S]+?)`;/)[1],
       fixture:['gov:native-seed','b'.repeat(64),'positive-cost','a'.repeat(40),'test.local',1,1,1,null,null,null,null,'positive-cost-denied','{}'],diverge:1},
     {kind:'oracle',table:'brain_readback_oracle_events',statement:readCloudFile('lib/readback-oracle-reporter.js').match(/`(INSERT INTO brain_readback_oracle_events[\s\S]+?)`/)[1],
-      fixture:['attempt-native-seed','c'.repeat(64),'observed-only','{"synthetic":true}'],diverge:1},
+      fixture:['attempt-native-seed','c'.repeat(64),'observed-only',JSON.stringify({attemptId:'attempt-native-seed',evidenceDigest:'c'.repeat(64),status:'observed-only',synthetic:true})],diverge:1},
   ];
   const councilWriter=readCloudFile('lib/council-observation-ingress.js').match(/`(WITH locked_attempt AS MATERIALIZED[\s\S]+?)`/)[1];
   const newSentinel=async(id)=>sql(name,`INSERT INTO brain_council_observation_attempts(attempt_id,execution_key,role_id,operation,objective_id,source_sha,issued_by_actor,started_at,expires_at)
@@ -776,6 +785,7 @@ async function nativeWave1() {
     evidence.rollback=true;
     for(const w of writers){
       const legacy=[...w.fixture];legacy[0]+='-legacy';
+      if(w.kind==='oracle')legacy[3]=JSON.stringify({attemptId:legacy[0],evidenceDigest:legacy[1],status:legacy[2],synthetic:true});
       try{
         assert.ok(await sql(name,prepared(w.statement,legacy)));
         assert.equal(await sql(name,prepared(w.statement,legacy)),'');
@@ -787,8 +797,12 @@ async function nativeWave1() {
       const hub=w.statement.replace('INSERT INTO '+w.table,'INSERT INTO brain_evidence_receipt_hub');
       for(const mode of ['identical','divergent']){
         const input=[...w.fixture];input[0]+='-'+mode;
+        if(w.kind==='oracle')input[3]=JSON.stringify({attemptId:input[0],evidenceDigest:input[1],status:input[2],synthetic:true});
         const other=[...input];
-        if(mode==='divergent')other[w.diverge]=typeof other[w.diverge]==='number'?other[w.diverge]+1:'d'.repeat(64);
+        if(mode==='divergent'){
+          other[w.diverge]=typeof other[w.diverge]==='number'?other[w.diverge]+1:'d'.repeat(64);
+          if(w.kind==='oracle')other[3]=JSON.stringify({attemptId:other[0],evidenceDigest:other[1],status:other[2],synthetic:true});
+        }
         evidence.contention.push(await race(w.kind+'_'+mode,prepared(hub,input),prepared(hub,other),mode));
       }
     }
