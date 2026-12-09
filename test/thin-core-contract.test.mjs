@@ -13,6 +13,16 @@ CREATE TABLE approvals(id text PRIMARY KEY, principal text NOT NULL CHECK(princi
   operation text NOT NULL CHECK(operation='squash'), paid_cents integer NOT NULL CHECK(paid_cents=0),
   version integer NOT NULL, expires_at timestamptz NOT NULL, consumed boolean NOT NULL DEFAULT false,
   revoked boolean NOT NULL DEFAULT false);
+CREATE FUNCTION guard_approval() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF TG_OP='DELETE' THEN RAISE EXCEPTION 'approval immutable'; END IF;
+ IF (NEW.id,NEW.principal,NEW.resource,NEW.head,NEW.operation,NEW.paid_cents,NEW.version,NEW.expires_at)
+ IS DISTINCT FROM (OLD.id,OLD.principal,OLD.resource,OLD.head,OLD.operation,OLD.paid_cents,OLD.version,OLD.expires_at)
+ OR (OLD.consumed AND NOT NEW.consumed) OR (OLD.revoked AND NOT NEW.revoked)
+ THEN RAISE EXCEPTION 'approval immutable'; END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER approval_immutable BEFORE UPDATE OR DELETE ON approvals FOR EACH ROW EXECUTE FUNCTION guard_approval();
 CREATE TABLE attempts(id text PRIMARY KEY, approval_id text UNIQUE NOT NULL REFERENCES approvals(id),
   resource text NOT NULL, head text NOT NULL, executor text NOT NULL CHECK(executor='fixture-executor'),
   state text NOT NULL CHECK(state IN ('reserved','dispatching','reconcile','verified','aborted')));
@@ -142,4 +152,18 @@ test('Thin Core T3/T8: actual transaction rollback restores consumed approval an
  assert.equal((await f.query("SELECT consumed FROM approvals WHERE id='a'"))[0].consumed,false);
  assert.equal((await f.query('SELECT count(*)::int AS n FROM attempts'))[0].n,0);
  assert.equal(await f.reserve(),'RESERVED');
+}));
+
+test('Thin Core T2/T3: reserved approval scope cannot be rewritten or consumption reset',()=>fixture(async f=>{
+ await f.approve();assert.equal(await f.reserve(),'RESERVED');
+ await assert.rejects(f.query("UPDATE approvals SET head=$1 WHERE id='a'",[other]),/approval immutable/);
+ await assert.rejects(f.query("UPDATE approvals SET consumed=false WHERE id='a'"),/approval immutable/);
+ await assert.rejects(f.query("UPDATE approvals SET resource='other/repo#2' WHERE id='a'"),/approval immutable/);
+ assert.equal(await f.claim(),'DISPATCH');
+}));
+test('Thin Core T3: revocation is irreversible and blocks reserved dispatch',()=>fixture(async f=>{
+ await f.approve();await f.reserve();
+ await f.query("UPDATE approvals SET revoked=true WHERE id='a'");
+ await assert.rejects(f.query("UPDATE approvals SET revoked=false WHERE id='a'"),/approval immutable/);
+ assert.equal(await f.claim(),'ABORTED');
 }));
