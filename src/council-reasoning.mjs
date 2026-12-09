@@ -352,7 +352,8 @@ export async function reasonAsRole({
      'Reply ONLY with JSON: {"verdict":"proceed|hold|revise","confidence":0-1,"rationale":"specific grounded reason","findings":["file: hypothesis"],"tests":["falsifying command or assertion"],"disagreements":[]}.';
     const raw=await invokeChatgptPlan({
      credential:chatgptPlan.credential,model:chatgptPlan.model,
-     now:chatgptPlan.now??Date.now(),input,instructions,fetchImpl
+     now:chatgptPlan.now??Date.now(),input,instructions,fetchImpl,
+     planOnlyConfirmation:chatgptPlan.planOnlyConfirmation??null
     });
     const parsed=parseVerdict(raw);
     if(!parsed){

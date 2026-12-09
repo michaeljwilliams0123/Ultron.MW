@@ -6,9 +6,16 @@ import {reasonAsRole,runReasoningRound} from '../src/council-reasoning.mjs';
 const CREDENTIAL={
  kind:'chatgpt-plan-oauth',issuer:'https://auth.openai.com',
  subject:'user-subject-123',client_id:'oaiapp_test',
+ ext_agent_host_id:'host-synthetic',
  access_token:'synthetic-oauth-access-token-not-a-real-credential',
  scope:'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct',
  saved_at:'2026-11-15T00:00:00.000Z',expires_in:3600
+};
+const CONFIRMATION={
+ kind:'owner-confirmed-plan-only-settings',
+ clientId:CREDENTIAL.client_id,hostId:CREDENTIAL.ext_agent_host_id,
+ subject:CREDENTIAL.subject,appLimitPercent:80,
+ appCreditsEnabled:false,confirmedAt:'2026-11-15T00:00:30.000Z'
 };
 const model='gpt-6.1-sol';
 const now=Date.parse('2026-11-15T00:01:00Z');
@@ -50,6 +57,7 @@ test('lists only models visible to the explicitly consented account',async()=>{
 test('bounded OpenAI role call uses only SIWC supported Responses fields and streams to completion',async()=>{
  const calls=[];
  const output=await invokeChatgptPlan({credential:CREDENTIAL,model,now,
+  planOnlyConfirmation:CONFIRMATION,
   instructions:'You are a strict reviewer.',
   input:'Review this public test fixture.',
   fetchImpl:async(url,req)=>{
@@ -68,6 +76,22 @@ test('bounded OpenAI role call uses only SIWC supported Responses fields and str
  assert.equal(calls.length,2);
 });
 
+test('ordinary invokeChatgptPlan requires plan-only confirmation before any network call',async()=>{
+ const badConfirmations=[
+  null,
+  {...CONFIRMATION,appCreditsEnabled:true},
+  {...CONFIRMATION,appLimitPercent:100},
+  {...CONFIRMATION,confirmedAt:'2026-11-13T00:00:00.000Z'}
+ ];
+ for(const planOnlyConfirmation of badConfirmations){
+  let count=0;
+  await assert.rejects(()=>invokeChatgptPlan({credential:CREDENTIAL,model,now,
+   planOnlyConfirmation,instructions:'review',input:'public',
+   fetchImpl:async()=>{count++;return ok(catalog)}}),/plan-only-settings-not-confirmed/);
+  assert.equal(count,0);
+ }
+});
+
 test('no OAuth scope, no consent, expired credentials, or API key cannot call inference',async()=>{
  const bad=[
   {...CREDENTIAL,scope:'openid email'},
@@ -78,6 +102,7 @@ test('no OAuth scope, no consent, expired credentials, or API key cannot call in
  for(const credential of bad){
   let count=0;
   await assert.rejects(()=>invokeChatgptPlan({credential,model,now,
+   planOnlyConfirmation:CONFIRMATION,
    instructions:'review',input:'public',fetchImpl:async()=>{count++;return ok(catalog)}}));
   assert.equal(count,0);
  }
@@ -86,6 +111,7 @@ test('no OAuth scope, no consent, expired credentials, or API key cannot call in
 test('unlisted model and non-OpenAI endpoint cannot be selected',async()=>{
  let post=0;
  await assert.rejects(()=>invokeChatgptPlan({credential:CREDENTIAL,model:'hidden-preview',now,
+  planOnlyConfirmation:CONFIRMATION,
   input:'fixture',instructions:'review',fetchImpl:async(url)=>{if(url.endsWith('/models'))return ok(catalog);post++;return stream(successEvents)}}),
   /model-not-available/);
  assert.equal(post,0);
@@ -106,6 +132,7 @@ test('SSE CRLF framing survives a chunk boundary between CR and LF',async()=>{
   }})
  };
  const text=await invokeChatgptPlan({credential:CREDENTIAL,model,now,
+  planOnlyConfirmation:CONFIRMATION,
   input:'public test',instructions:'review',fetchImpl});
  assert.equal(text,successText);
 });
@@ -119,6 +146,7 @@ test('a failed or incomplete SSE cannot masquerade as model success',async()=>{
  ];
  for(const events of variants){
   await assert.rejects(()=>invokeChatgptPlan({credential:CREDENTIAL,model,now,
+   planOnlyConfirmation:CONFIRMATION,
    input:'fixture',instructions:'review',fetchImpl:async url=>url.endsWith('/models')?ok(catalog):stream(events)}));
  }
 });
@@ -126,7 +154,7 @@ test('a failed or incomplete SSE cannot masquerade as model success',async()=>{
 test('local Council opt-in uses OpenAI plan only, never an API-key or paid fallback',async()=>{
  const calls=[];
  const r=await reasonAsRole({role:'Skeptic',input:'Public GitHub fixture\nexact-head green',
-  chatgptPlan:{credential:CREDENTIAL,model,now},
+  chatgptPlan:{credential:CREDENTIAL,model,now,planOnlyConfirmation:CONFIRMATION},
   order:['openai-chatgpt'],
   env:{OPENAI_API_KEY:'sk-api-must-not-be-used'},
   fetchImpl:async(url,req)=>{
@@ -139,6 +167,18 @@ test('local Council opt-in uses OpenAI plan only, never an API-key or paid fallb
  assert.deepEqual(calls,['https://api.openai.com/v1/models','https://api.openai.com/v1/responses']);
 });
 
+test('local Council opt-in without plan-only confirmation holds before any network call',async()=>{
+ let calls=0;
+ const r=await reasonAsRole({role:'Skeptic',input:'Public GitHub fixture\nexact-head green',
+  chatgptPlan:{credential:CREDENTIAL,model,now},
+  order:['openai-chatgpt'],
+  env:{GEMINI_API_KEY:'ignored'},
+  fetchImpl:async()=>{calls++;throw Error('network must not run')}});
+ assert.equal(calls,0);
+ assert.equal(r.source,'deterministic-fallback');assert.equal(r.modelInvoked,false);
+ assert.equal(r.verdict,'hold');
+});
+
 test('without ChatGPT consent the owner-only opt-in route holds, never silently uses Gemini/Groq',async()=>{
  const r=await reasonAsRole({role:'Builder',input:'public test',
   order:['openai-chatgpt'],chatgptPlan:null,env:{GEMINI_API_KEY:'ignored'},
@@ -149,7 +189,7 @@ test('without ChatGPT consent the owner-only opt-in route holds, never silently 
 
 test('every Council logical role can use same owner-consented ChatGPT model without changing identity',async()=>{
  const r=await runReasoningRound({input:'A small, synthetic public source change',order:['openai-chatgpt'],
-  chatgptPlan:{credential:CREDENTIAL,model,now},
+  chatgptPlan:{credential:CREDENTIAL,model,now,planOnlyConfirmation:CONFIRMATION},
   fetchImpl:async url=>url.endsWith('/models')?ok(catalog):stream(successEvents)});
  assert.equal(r.modelInvocations,7);
  assert.equal(Object.keys(r.results).length,7);
