@@ -1,29 +1,66 @@
-# Coordinator App Installation Permission Audit (#687)
+# Coordinator App installation permission audit (#687)
 
-Static inventory of every `/app/installations/:id/access_tokens` minting path on `main` (`7bc6872`).
+This source inventory describes the Ultron.MW checkout being audited. Record
+the checkout SHA with the output. Use the separate owner verification procedure
+for the active deployment and installation settings.
 
-## 1. Unscoped Mint Path Check
-- **Result**: `0` unscoped mint paths across `cloud/`, `scripts/`, and `src/` (`13/13` minting sites enforce both `repository_ids` / `repositories` and explicit `permissions`).
-- **#527 Canary Preservation**: `cloud/hatchable/lib/github-branch-canary.js` requests `{ contents: 'write', metadata: 'read' }` for `repository_ids: [1424939667]`, and `cloud/hatchable/lib/github-app-installation-proof.js` down-scopes to `{ metadata: 'read' }`.
+## Source inventory
 
-## 2. Unused Broad Permissions (Safe to Remove from Shared App)
-No active `/access_tokens` consumer requests these scopes:
-- `checks:write` (only `checks:read` is used by `src/council-members.mjs` and `src/github-principal-policy.mjs`)
-- `workflows:write`
-- `secrets:write`
-- `variables:write`
-- `webhooks:write`
+The current checkout contains 14 direct JavaScript requests and four
+GitHub Actions token steps. The inventory records the App, source location,
+repository target, and explicit permission sets for each recognized site.
+For requests controlled by callers, the result names the relevant policy and
+records the known Coordinator callers where source identifies them.
 
-## 3. Retained Broad Permissions (Owner-Reviewed Exception Required)
-- `administration:write` — `src/admin-sandbox-runtime.mjs`, `scripts/verify-admin-operator.mjs`
-- `actions:write` — `cloud/hatchable/lib/council-deep-dispatch.js`
-- `contents:write` — `cloud/hatchable/lib/chat-executor.js`, `cloud/hatchable/lib/github-branch-canary.js`
-- `issues:write` — `cloud/hatchable/lib/github-pr-comment-canary.js`
-- `pull_requests:write` — `cloud/hatchable/lib/chat-executor.js`, `cloud/hatchable/lib/github-pr-comment-canary.js`
+- Coordinator requests explicitly cover `actions:write`, `contents:read`,
+  `contents:write`, `issues:write`, `metadata:read`, and `pull_requests:write`.
+  They include Lane Ops branch refresh and both Council Debate token steps.
+- The Admin sandbox rejects the Coordinator identity. Its administration
+  requests and the Admin Operator verifiers belong to the separate Admin
+  Operator App. Secondary Admin and Mahoraga also use separate credentials.
+- The dedicated Council Gate requests `checks:write`. That request belongs
+  to the Gate App installation.
+- The Council live review and Council fleet proof both request
+  `metadata:read` with Coordinator credentials through shared issuers. Other
+  users of those issuers depend on their configured identity and operation.
+  For example, the operation policy defines `webhooks:write` for
+  `webhooks.ping`. That profile alone cannot establish live Coordinator use.
 
-## 4. Verification & Rollback
-```sh
-node scripts/audit-coordinator-app-permissions.mjs
-node --test test/coordinator-app-permissions-audit.test.mjs
-```
-If removing an unused installation permission in GitHub App settings breaks an unforeseen workflow, restore that single permission in GitHub App **Permissions & events** and re-run `scripts/verify-admin-operator.mjs` and `scripts/verify-secondary-admin.mjs`.
+The scan looks for literal installation-token endpoints and GitHub Actions
+token steps in source. It flags unresolved scopes outside the reviewed caller
+policies. Read the identified policies for dynamic requests. The reported
+permissions are source observations. An unobserved permission requires live
+consumer and installation verification before any removal.
+
+## #527 branch canary
+
+The canary requests `contents:write` and `metadata:read` for repository
+`1424939667`. It separately requests `contents:read` and `metadata:read` for
+readback. The installation proof requests `metadata:read` alone. The audit
+tests capture the canary requests through the existing transport seam, and
+the canary and installation-proof suites cover the scoped responses, denial
+paths, and reconciliation.
+
+## Verification
+
+From the repository root with the locked development dependencies installed:
+
+    git rev-parse HEAD
+    node scripts/audit-coordinator-app-permissions.mjs
+    node --test test/coordinator-app-permissions-audit.test.mjs \
+      test/hatchable-github-branch-canary.test.mjs \
+      test/github-app-installation-proof.test.mjs
+
+## Owner verification and rollback
+
+Before a permission change, confirm deployment and workflow usage on the
+shared Coordinator installation and record owner-reviewed exceptions for
+broad grants still needed. Keep #687 open until authorized live verification
+covers the affected Council, workflow, issue, release, and branch operations.
+
+If an approved removal breaks an operation, restore that permission in the
+shared Coordinator App's **Permissions & events** settings. Verify the same
+App, installation, and repository using the Coordinator installation proof.
+Then verify the affected operation under its existing owner approval, stop,
+and receipt controls. Use a fresh authorization for any required write
+canary. The completed #527 grant has already been consumed.
