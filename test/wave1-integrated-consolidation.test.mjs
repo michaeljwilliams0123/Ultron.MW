@@ -9,7 +9,11 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { execFile, execFileSync, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
+import { assertEphemeralPostgresService } from '../src/repair-postgres-preflight.mjs';
 import { readdirSync, readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
@@ -52,7 +56,7 @@ export function evaluateConflictDiff(existingIndex, incoming) {
 
 async function baseTableCount(db) {
   const res = await db.query(
-    "SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"
+    "SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '__hatchable_migrations'"
   );
   return res.rows[0].n;
 }
@@ -67,10 +71,12 @@ async function viewCount(db) {
 async function recordBoundary(db, trace, boundary) {
   const appTables = await baseTableCount(db);
   const views = await viewCount(db);
+  const physical = (await db.query("SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'")).rows[0].n;
+  assert.equal(physical,appTables+1,'physical count includes actual migration bookkeeping');
   trace.push({
     boundary,
     applicationTables: appTables,
-    physicalBaseTablesWithBookkeeping: appTables + 1,
+    physicalBaseTablesWithBookkeeping: physical,
     views,
     providerQuotaCountingBasis: 'unconfirmed-pending-2933',
   });
@@ -371,9 +377,12 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
       ['0060', '0061', '0062', '0063']
     );
 
+    await db.exec('CREATE TABLE __hatchable_migrations (filename text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
     for (const f of applied) {
       await db.exec(readFileSync(new URL(f, MIGRATIONS_DIR), 'utf8'));
+      await db.query('INSERT INTO __hatchable_migrations(filename) VALUES($1)',[f]);
     }
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM __hatchable_migrations')).rows[0].n,62);
     const countPreWave1 = await recordBoundary(db, capacityTrace, 'post-0059-baseline');
     assert.equal(countPreWave1, 67);
 
@@ -457,9 +466,11 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
     // 5. APPLY PENDING MIGRATIONS (0060-0063) & SEED HISTORICAL COUNCIL OBSERVATION
     for (const f of pending) {
       await db.exec(readFileSync(new URL(f, MIGRATIONS_DIR), 'utf8'));
+      await db.query('INSERT INTO __hatchable_migrations(filename) VALUES($1)',[f]);
       await recordBoundary(db, capacityTrace, `applied-${f}`);
     }
     assert.equal(await baseTableCount(db), 71);
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM __hatchable_migrations')).rows[0].n,66);
 
     // Use the real 0061 role/operation contract: Sentinel has no execution,
     // while Builder and Steward have independently bound planned executions.
@@ -616,3 +627,188 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
     await db.close();
   }
 });
+
+async function nativeWave1() {
+  // This accepts no DATABASE_URL, network hostname, owner credentials or live project.
+  // Reuse the existing audited CI service identity and two disposable database copies.
+  const run=promisify(execFile);
+  const container=assertEphemeralPostgresService({
+    containerId:process.env.ULTRON_POSTGRES_CONTAINER_ID,
+    runDocker:args=>execFileSync('docker',args,{encoding:'utf8',timeout:10000}),
+  });
+  const name='wave1_'+randomBytes(6).toString('hex');
+  const clone=name+'_rollback';
+  const flags=['-U','ultron','-X','-q','-t','-A','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'];
+  const sql=async(db,statement)=>(await run('docker',['exec',container,'psql',...flags,'-d',db,'-c',statement],{
+    timeout:25000,maxBuffer:4*1024*1024
+  })).stdout.trim();
+  const literal=value=>{
+    if(value===null)return 'NULL';
+    if(typeof value==='boolean')return value?'true':'false';
+    if(typeof value==='number'&&Number.isFinite(value))return String(value);
+    if(typeof value==='string')return "'"+value.replaceAll("'","''")+"'";
+    throw Error('unsupported synthetic fixture type');
+  };
+  const bind=(statement,params=[])=>statement.replace(/\$(\d+)/g,(_,i)=>{
+    assert.ok(Number(i)>0&&Number(i)<=params.length);
+    return literal(params[Number(i)-1]);
+  });
+  const prepared=(statement,params)=>'PREPARE wave1_write AS '+statement+'; EXECUTE wave1_write('+params.map(literal).join(',')+');';
+  const captured=[];
+  const adapter={
+    exec:async(statement)=>{await sql(name,statement);captured.push(statement);},
+    query:async(statement,params=[])=>{
+      const bound=bind(statement,params);
+      const rows=JSON.parse(await sql(name,"SELECT coalesce(jsonb_agg(to_jsonb(q)),'[]'::jsonb) FROM ("+bound+") q"));
+      if(/^SELECT setval\(/i.test(statement))captured.push(bound);
+      return {rows};
+    }
+  };
+  const counts=async(db)=>await sql(db,"SELECT count(*) FILTER (WHERE table_type='BASE TABLE'),count(*) FILTER (WHERE table_type='BASE TABLE' AND table_name<>'__hatchable_migrations'),count(*) FILTER (WHERE table_type='VIEW') FROM information_schema.tables WHERE table_schema='public'");
+  const snapshot=async(db)=>JSON.parse(await sql(db,`SELECT jsonb_build_object(
+    'c06',(SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY task_key),'[]'::jsonb) FROM c06_live_receipts t),
+    'gov',(SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY receipt_key),'[]'::jsonb) FROM governance_acceptance_receipts t),
+    'oracle',(SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY attempt_id),'[]'::jsonb) FROM brain_readback_oracle_events t),
+    'council',(SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY observation_digest),'[]'::jsonb) FROM brain_council_observations t))`));
+  const writers=[
+    {kind:'c06',table:'c06_live_receipts',statement:readCloudFile('api/brain/c06-live-canary.js').match(/const INSERT=`([\s\S]+?)`;/)[1],
+      fixture:['c06-native-seed',1,'michaeljwilliams0123',41775191071,'a'.repeat(40),13295973797,'sha256:'+'a'.repeat(64),'verified',0,'independent-github-run-and-artifact-metadata'],diverge:3},
+    {kind:'governance',table:'governance_acceptance_receipts',statement:readCloudFile('lib/governance-acceptance.js').match(/const INSERT=`([\s\S]+?)`;/)[1],
+      fixture:['gov:native-seed','b'.repeat(64),'positive-cost','a'.repeat(40),'test.local',1,1,1,null,null,null,null,'positive-cost-denied','{}'],diverge:1},
+    {kind:'oracle',table:'brain_readback_oracle_events',statement:readCloudFile('lib/readback-oracle-reporter.js').match(/`(INSERT INTO brain_readback_oracle_events[\s\S]+?)`/)[1],
+      fixture:['attempt-native-seed','c'.repeat(64),'observed-only','{"synthetic":true}'],diverge:1},
+  ];
+  const councilWriter=readCloudFile('lib/council-observation-ingress.js').match(/`(WITH locked_attempt AS MATERIALIZED[\s\S]+?)`/)[1];
+  const newSentinel=async(id)=>sql(name,`INSERT INTO brain_council_observation_attempts(attempt_id,execution_key,role_id,operation,objective_id,source_sha,issued_by_actor,started_at,expires_at)
+    VALUES('${id}',NULL,'Sentinel','github.repo.inspect','obj-native','${'a'.repeat(40)}','fixture',now()-interval '1 minute',now()+interval '1 hour')`);
+  const councilParams=(attempt,digest)=>[digest,attempt,null,'Sentinel','github.repo.inspect','obj-native','a'.repeat(40),'ultron.council.effect-observation.v2','{"synthetic":true}','["read-1"]','github-actions[bot]','.github/workflows/verify.yml',new Date().toISOString()];
+  const until=async(fn)=>{
+    const deadline=Date.now()+8000;
+    do{const value=await fn();if(value)return value;await delay(50);}while(Date.now()<deadline);
+    assert.fail('independent backend lock wait not observed');
+  };
+  // Hold a real transaction until a second, independent backend is observed blocked.
+  const race=async(label,first,second,expected)=>{
+    const holder=spawn('docker',['exec','-i',container,'psql',...flags,'-d',name],{stdio:['pipe','pipe','pipe']});
+    let stdout='',stderr='',contender,closed=false;
+    holder.stdout.setEncoding('utf8').on('data',s=>{stdout+=s;});
+    holder.stderr.setEncoding('utf8').on('data',s=>{stderr+=s;});
+    holder.stdin.on('error',()=>{});
+    const done=new Promise(resolve=>{
+      holder.once('error',e=>{closed=true;resolve({code:-1,error:e.message});});
+      holder.once('close',code=>{closed=true;resolve({code,error:stderr});});
+    });
+    try{
+      holder.stdin.write("SET statement_timeout='15s'; SET idle_in_transaction_session_timeout='20s'; BEGIN; SELECT pg_backend_pid(); "+first+"; SELECT 'wave1-holder-ready';\n");
+      const holderPid=await until(()=>{
+        const lines=stdout.trim().split('\n');
+        return /^\d+$/.test(lines[0]??'')&&lines.includes('wave1-holder-ready')?lines[0]:null;
+      });
+      const app=name+'_'+label;
+      contender=sql(name,"SET statement_timeout='15s'; SET application_name='"+app+"'; SELECT pg_backend_pid(); "+second).then(value=>({value}),error=>({error}));
+      const contenderPid=await until(()=>sql(name,"SELECT pid FROM pg_stat_activity WHERE application_name='"+app+"' AND wait_event_type='Lock' AND "+holderPid+"=ANY(pg_blocking_pids(pid))"));
+      assert.match(contenderPid,/^\d+$/);
+      assert.notEqual(contenderPid,holderPid);
+      holder.stdin.end('COMMIT;\n');
+      assert.equal((await done).code,0);
+      const result=await contender;
+      if(expected==='divergent'){
+        assert.ok(result.error,'divergent racing receipt must fail');
+        assert.match(String(result.error.stderr??result.error),/CONFLICT_ABORT/);
+      }else{
+        if(result.error)throw result.error;
+        assert.equal(result.value,contenderPid,'losing writer returns no receipt');
+      }
+      return {label,distinctBackends:true,observedLockWait:true,outcome:expected};
+    }finally{
+      if(!closed){holder.stdin.end('ROLLBACK;\n');holder.kill();await done;}
+      if(contender)await contender;
+    }
+  };
+  let created=false,cloned=false;
+  const evidence={nativePostgres:true,legacyWriterParity:{},contention:[],rollback:false};
+  try{
+    await sql('postgres','CREATE DATABASE '+name);created=true;
+    evidence.serverVersion=await sql(name,'SHOW server_version');
+    assert.match(evidence.serverVersion,/^16\./);
+    await sql(name,'CREATE TABLE __hatchable_migrations(filename text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
+    const files=readdirSync(MIGRATIONS_DIR).filter(f=>f.endsWith('.sql')).sort();
+    assert.equal(files.filter(f=>f<'0060').length,62);
+    assert.equal(files.filter(f=>f>='0060').length,4);
+    for(const file of files){
+      await sql(name,readFileSync(new URL(file,MIGRATIONS_DIR),'utf8'));
+      await sql(name,'INSERT INTO __hatchable_migrations(filename) VALUES('+literal(file)+')');
+    }
+    assert.equal(await sql(name,'SELECT count(*) FROM __hatchable_migrations'),'66');
+    evidence.baselineCounts=await counts(name);
+    assert.equal(evidence.baselineCounts.split('|')[0],'74');
+    assert.equal(evidence.baselineCounts.split('|')[1],'73');
+    for(const w of writers)assert.ok(await sql(name,prepared(w.statement,w.fixture)),w.kind+' original native writer seed');
+    const historical='2'.repeat(64);
+    await newSentinel(historical);
+    assert.ok(await sql(name,prepared(councilWriter,councilParams(historical,'3'.repeat(64)))));
+    const before=await snapshot(name);
+    // Native PostgreSQL template copy: identical schema and synthetic data, never live data.
+    await sql('postgres','CREATE DATABASE '+clone+' TEMPLATE '+name);cloned=true;
+    assert.deepEqual(await snapshot(clone),before);
+    const trace=[];
+    await applyReceiptHub(adapter,trace);
+    await adapter.exec(councilConsolidationSql);
+    evidence.migratedCounts=await counts(name);
+    assert.equal(evidence.migratedCounts.split('|')[0],'71');
+    assert.equal(evidence.migratedCounts.split('|')[1],'70');
+    assert.deepEqual(await snapshot(name),before,'native historical data conservation');
+    // Replay the SAME captured SQL in a single transaction on the database copy.
+    await sql(clone,'BEGIN;\n'+captured.join(';\n')+`;\nDO $$ BEGIN
+      IF (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE')<>71
+      THEN RAISE EXCEPTION 'unexpected-full-wave-count'; END IF;
+    END $$;\nROLLBACK;`);
+    assert.deepEqual(await snapshot(clone),before);
+    assert.equal(await counts(clone),evidence.baselineCounts);
+    assert.equal(await sql(clone,"SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' AND table_name IN ('c06_live_receipts','governance_acceptance_receipts','brain_readback_oracle_events','brain_council_observations')"),'4');
+    evidence.rollback=true;
+    for(const w of writers){
+      const legacy=[...w.fixture];legacy[0]+='-legacy';
+      try{
+        assert.ok(await sql(name,prepared(w.statement,legacy)));
+        assert.equal(await sql(name,prepared(w.statement,legacy)),'');
+        evidence.legacyWriterParity[w.kind]={compatible:true};
+      }catch(error){
+        if(error.code==='ERR_ASSERTION')throw error;
+        evidence.legacyWriterParity[w.kind]={compatible:false,sqlstate:String(error.stderr??error).match(/\b[0-9A-Z]{5}:/)?.[0]?.slice(0,5)??null};
+      }
+      const hub=w.statement.replace('INSERT INTO '+w.table,'INSERT INTO brain_evidence_receipt_hub');
+      for(const mode of ['identical','divergent']){
+        const input=[...w.fixture];input[0]+='-'+mode;
+        const other=[...input];
+        if(mode==='divergent')other[w.diverge]=typeof other[w.diverge]==='number'?other[w.diverge]+1:'d'.repeat(64);
+        evidence.contention.push(await race(w.kind+'_'+mode,prepared(hub,input),prepared(hub,other),mode));
+      }
+    }
+    const councilNew='4'.repeat(64);
+    await newSentinel(councilNew);
+    const params=councilParams(councilNew,'5'.repeat(64));
+    try{
+      assert.ok(await sql(name,prepared(councilWriter,params)));
+      assert.equal(await sql(name,prepared(councilWriter,params)),'');
+      evidence.legacyWriterParity.council={compatible:true};
+    }catch(error){
+      if(error.code==='ERR_ASSERTION')throw error;
+      evidence.legacyWriterParity.council={compatible:false,sqlstate:String(error.stderr??error).match(/\b[0-9A-Z]{5}:/)?.[0]?.slice(0,5)??null};
+    }
+    // The original lease lock and revocation must serialize on the same row.
+    if(evidence.legacyWriterParity.council.compatible){
+      const revoked='6'.repeat(64);await newSentinel(revoked);
+      evidence.contention.push(await race('council_revoke',"UPDATE brain_council_observation_attempts SET revoked_at=clock_timestamp() WHERE attempt_id='"+revoked+"'",prepared(councilWriter,councilParams(revoked,'7'.repeat(64))),'revoked'));
+      assert.equal(await sql(name,"SELECT count(*) FROM brain_council_observations WHERE attempt_id='"+revoked+"'"),'0');
+    }
+    console.log(JSON.stringify({...evidence,productionAccepted:false,scope:'disposable-native-postgres-schema-and-synthetic-data'},null,2));
+    assert.ok(Object.values(evidence.legacyWriterParity).every(x=>x.compatible),'G8 legacy writer cutover remains blocked; native evidence above');
+    assert.equal(evidence.contention.length,7);
+  }finally{
+    if(cloned)await sql('postgres','DROP DATABASE '+clone+' WITH (FORCE)');
+    if(created)await sql('postgres','DROP DATABASE '+name+' WITH (FORCE)');
+  }
+}
+
+test('Wave 1 native PostgreSQL copied database, full rollback and independent writer contention', {skip:process.env.ULTRON_POSTGRES_TEST!=='1',timeout:180000}, nativeWave1);
