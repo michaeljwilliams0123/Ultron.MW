@@ -28,7 +28,7 @@ Tokens live under the current user's `~/.ultron/chatgpt-plan/` directory, outsid
 
 **Zero-additional-spend rule:** In ChatGPT **Settings → Usage**, locate the registered **Ultron.MW Council** app, turn off the optional setting that lets participating apps use credits, and set that app's saved **weekly usage limit below 100%** (for example, 95%). OpenAI says a below-100% app limit prevents credit usage for that app, even if credits are otherwise available. Its limit is a share of your existing plan allowance—not unlimited usage or an extra pool. Do **not** enable automatic credit purchases or add an OpenAI API billing key.
 
-After verifying the saved settings yourself, run `confirm-plan-only` in the same owner's terminal. It prompts you to enter the actual below-100% limit and to confirm credits are off. The CLI stores a private, account/host-bound acknowledgment valid for 24 hours, and refuses the `canary` before any inference if no matching current confirmation exists. **This acknowledgment is not an independent API readback of ChatGPT settings**; the below-100% limit in your account is the server-enforced safeguard. Other direct consumers of the library must enforce equivalent authorization and spending checks before live inference.
+After verifying the saved settings yourself, run `confirm-plan-only` in the same owner's terminal. It prompts you to enter the actual below-100% limit and to confirm credits are off. The CLI stores a private, account/host-bound acknowledgment valid for 24 hours, and refuses the `canary` before any inference if no matching current confirmation exists. **This acknowledgment is not an independent API readback of ChatGPT settings**; the below-100% limit in your account is the server-enforced safeguard. The shared provider requires this acknowledgment before model discovery for inference and rechecks it just before the model request. The CLI also checks it before refreshing credentials for either canary.
 
 The provider **never uses a separately billed OpenAI API key**. Included plan usage is finite and may reach its plan or app limit; the correct behavior is to stop until usage resets, never switch to Codex credits or paid API billing.
 
@@ -40,7 +40,11 @@ In an authorized local OSS host, inject a validated credential object and an exa
 runReasoningRound({
   input: publicExactHeadCouncilInput,
   order: ['openai-chatgpt'],
-  chatgptPlan: {credential: ownerValidatedCredential, model: selectedSlug}
+  chatgptPlan: {
+    credential: ownerValidatedCredential,
+    model: selectedSlug,
+    planOnlyConfirmation: ownerPlanOnlyConfirmation
+  }
 });
 ```
 
