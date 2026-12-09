@@ -189,3 +189,17 @@ test('ordinary provider does not POST if confirmation expires during catalog loo
   }}),/plan-only-settings-not-confirmed/);
  assert.deepEqual(calls,['https://api.openai.com/v1/models']);
 });
+
+test('explicit entry now without injected clock does not freeze dispatch expiry',async t=>{
+ let current=now;
+ t.mock.method(Date,'now',()=>current);
+ const calls=[];
+ await assert.rejects(()=>invokeChatgptPlan({...invocation,now,clock:undefined,
+  planOnlyConfirmation:{...confirmation,confirmedAt:new Date(now-24*3600000+1).toISOString()},
+  input:'fixture',instructions:'review',fetchImpl:async url=>{
+   calls.push(url);
+   if(url.endsWith('/models')){current+=2;return ok(catalog);}
+   throw Error('unexpected-intercepted-dispatch');
+  }}),/plan-only-settings-not-confirmed/);
+ assert.deepEqual(calls,['https://api.openai.com/v1/models']);
+});
