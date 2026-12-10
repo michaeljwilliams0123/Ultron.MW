@@ -1,9 +1,9 @@
 # Ultron.MW — All-Waves Schema Consolidation & Release Recovery Specification (#725)
 
-**Branch:** `gemini/wave1-integrated-consolidation-20261209`  
-**Live Production Baseline:** Hatchable `proj_A6GCXRSKizko` (`v191`, 67 application tables, 68 physical base tables including `__hatchable_migrations`, 1 view `brain_admin_passkey_effective_capabilities`)  
-**Pending Migrations (`0060–0063`):** `+6` tables (`73` application / `74` physical projected)  
-**Provider Free-Tier Allowance:** `50` tables (`45` sustainable target; counting basis unconfirmed pending feedback `#2933`)  
+**Branch:** `gemini/wave1-integrated-consolidation-20261209`<br>
+**Live Production Baseline:** Hatchable `proj_A6GCXRSKizko` (`v191`, 67 application tables, 68 physical base tables including `__hatchable_migrations`, 1 view `brain_admin_passkey_effective_capabilities`)<br>
+**Pending Migrations (`0060–0063`):** `+6` tables (`73` application / `74` physical projected)<br>
+**Provider Free-Tier Allowance:** `50` tables (`45` sustainable target; counting basis unconfirmed pending feedback `#2933`)<br>
 **Operational Posture:** Read-only production (`0` production DDL, `$0` incremental spend, `main` untouched).
 
 ## 1. Recovery Strategy & Consolidation Economics

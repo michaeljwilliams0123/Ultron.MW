@@ -1,6 +1,6 @@
 # Ultron.MW — Conversation-First Thin Core Infrastructure Design (#725)
 
-**Branch:** `gemini/wave1-integrated-consolidation-20261209`  
+**Branch:** `gemini/wave1-integrated-consolidation-20261209`<br>
 **Owner Direction:** Liberate redundant local security/mirror tables to GitHub + Cloudflare; adopt a 1–3 link, conversation-first ("Grokbot/Dot") control plane; stay strictly `$0` incremental spend and well under Hatchable's 50-table free-tier cap.
 
 ## 1. Target Architecture (~15 Physical Tables in Hatchable)
