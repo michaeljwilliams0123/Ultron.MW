@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {matrix4096, sha256} from './helpers/matrix-harness.mjs';
+import {matrix, matrix4096, sha256} from './helpers/matrix-harness.mjs';
 import {normalizeDeploymentReceiptRequest, deploymentReceiptResource} from '../cloud/hatchable/lib/deployment-release-receipt/read.js';
 import {readdirSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';
@@ -309,38 +309,36 @@ test('4096 #730-inspired consolidation replay-diffing & migration accounting vec
  assert.equal(conflicts,1536);
 });
 
-test('4096 #735-inspired release retention matrix + PGlite 0051 migration enforcement',async()=>{
- const targets=['hatchable-v191','hatchable-v1','hatchable-v0','release-191','hatchable-v191','hatchable-v191','hatchable-v191','hatchable-v191'];
- const shaModes=['valid','short','uppercase','nonhex','valid','valid','valid','valid'];
- const digestModes=['valid','no-prefix','short','valid','valid','valid','valid','valid'];
- const flags=[
-  [true,1,true],[false,1,true],[true,0,true],[true,5001,true],
-  [true,1,false],[true,5000,true],[true,42,true],[false,42,false]
- ];
+test('#735-inspired release retention matrix + PGlite 0051 migration enforcement',async()=>{
+ // Expectations are fixture labels from the receipt contract, not the normalizer.
+ const targets=[['hatchable-v1',true],['hatchable-v191',true],['hatchable-v999999999',true],
+  ['hatchable-v0',false],['hatchable-v01',false],['hatchable-v1000000000',false],['release-191',false]];
+ const shas=[['a'.repeat(40),true],['abc',false],['A'.repeat(40),false],['z'.repeat(40),false]];
+ const digests=[['sha256:'+'b'.repeat(64),true],['b'.repeat(64),false],['sha256:deadbeef',false]];
+ const counts=[[1,true],[5000,true],[0,false],[5001,false],[-1,false],[1.5,false],['1',false]];
+ const readbacks=[[true,true],[false,false],[null,false],['true',false]];
+ const keys=[['rel-rcpt-01',true],['short',false],['Rel-rcpt-01',false]];
  let admitted=0,rejected=0;
- matrix4096([targets,shaModes,digestModes,flags],([target,sm,dm,[readback,count,grantOk]],i)=>{
-  const sha=sm==='valid'?sha256('commit:'+i).slice(0,40):sm==='short'?'abc':sm==='uppercase'?'A'.repeat(40):'z'.repeat(40);
-  const dig=dm==='valid'?'sha256:'+sha256('art:'+i):dm==='no-prefix'?sha256('art:'+i):'sha256:deadbeef';
-  const req={
-   key:`rel-rcpt-${i.toString(36).padStart(6,'0')}`,
-   target,
-   sourceSha:sha,
-   artifactDigest:dig,
-   manifestFileCount:count,
-   independentReadback:readback,
-  };
-  const normalized=normalizeDeploymentReceiptRequest(req);
-  if(normalized&&grantOk===true){
-   const resUri=deploymentReceiptResource(req);
-   assert.ok(resUri.includes(target)&&resUri.includes(sha)&&resUri.includes(dig));
-   admitted++;
-  }else{
-   if(!normalized)assert.throws(()=>deploymentReceiptResource(req),/deployment-receipt-request-invalid/);
-   rejected++;
-  }
- });
- assert.equal(admitted+rejected,4096);
- assert.ok(admitted>0&&rejected>0);
+ matrix([targets,shas,digests,counts,readbacks,keys],
+  ([[target,t],[sourceSha,s],[artifactDigest,d],[manifestFileCount,c],[independentReadback,r],[key,k]])=>{
+   const req={key,target,sourceSha,artifactDigest,manifestFileCount,independentReadback};
+   const expected=t&&s&&d&&c&&r&&k;
+   const label=JSON.stringify(req);
+   const normalized=normalizeDeploymentReceiptRequest(req);
+   if(expected){
+    assert.deepEqual(normalized,req,label);
+    assert.equal(Object.isFrozen(normalized),true,label);
+    assert.equal(deploymentReceiptResource(req),
+     `hatchable:deployment:proj_A6GCXRSKizko:${target}:${artifactDigest}:source:${sourceSha}`,label);
+    admitted++;
+   }else{
+    assert.equal(normalized,null,label);
+    assert.throws(()=>deploymentReceiptResource(req),/deployment-receipt-request-invalid/,label);
+    rejected++;
+   }
+  },7056);
+ assert.equal(admitted,6);
+ assert.equal(rejected,7050);
 
  // Execute actual 0051_deployment_release_receipts.sql in isolated PGlite (minimal synthetic prerequisite DDL)
  const db=new PGlite();
@@ -367,6 +365,20 @@ test('4096 #735-inspired release retention matrix + PGlite 0051 migration enforc
  assert.ok(prof.rows[0].allowed_operations.includes('cloud.deploy'));
 
  const sha='a'.repeat(40), dig='sha256:'+'b'.repeat(64), psha='c'.repeat(64);
+ // Real migration CHECK constraints: use one valid baseline and change one field at a time.
+ const insertReceipt=(target,count,readback)=>db.query(
+  `INSERT INTO brain_deployment_release_receipts
+   (receipt_key,target,source_sha,artifact_digest,manifest_file_count,independent_readback,grant_id,policy_sha,profile_version,stop_version)
+   VALUES ('rel-rcpt-01',$1,$2,$3,$4,$5,'grant-rel-001',$6,2,1)`,
+  [target,sha,dig,count,readback,psha]);
+ for(const [target,count,readback] of [
+  ['hatchable-v0',1,true],['hatchable-v01',1,true],
+  ['hatchable-v1000000000',1,true],['release-191',1,true],
+  ['hatchable-v191',0,true],['hatchable-v191',5001,true],['hatchable-v191',1,false]
+ ]){
+  await assert.rejects(()=>insertReceipt(target,count,readback),{code:'23514'});
+ }
+
  await assert.rejects(()=>db.query(
   `INSERT INTO brain_deployment_release_receipts (receipt_key,target,source_sha,artifact_digest,manifest_file_count,independent_readback,grant_id,policy_sha,profile_version,stop_version)
    VALUES ('rel-rcpt-01','hatchable-v191',$1,$2,10,FALSE,'grant-rel-001',$3,2,1)`,[sha,dig,psha]
