@@ -1,0 +1,946 @@
+{
+  "schema": "ultron.asset-registry.v1",
+  "source": "https://github.com/michaeljwilliams0123/Ultron.MW/pull/743#issuecomment-7595054067",
+  "sourceSha": "ef14f5b33008bfe448fe92629bc380e25b905c27",
+  "observedDate": "2026-12-10",
+  "assets": [
+    {
+      "name": "brain_admin_passkey_capabilities",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Protect capability; consolidate only with owner authorization model",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 2,
+        "score": 74,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "brain_admin_passkey_stepup_challenges",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Typed challenge ledger candidate",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 2,
+        "score": 74,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "brain_authority_grants",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Protect authorization root",
+      "checkpoint": {
+        "recency": 4,
+        "frequency": 3,
+        "dependency": 5,
+        "score": 94,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "brain_autonomous_release_claims",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Preserve claim and fencing",
+      "checkpoint": {
+        "recency": 3,
+        "frequency": 1,
+        "dependency": 2,
+        "score": 82,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "brain_autonomous_repair_events",
+      "severity": 3,
+      "ability": 4,
+      "usefulness": 4,
+      "treatment": "Merge with typed readback events",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 0,
+        "score": 50,
+        "priority": "P2"
+      }
+    },
+    {
+      "name": "brain_autonomous_repairs",
+      "severity": 4,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Retain repair state machine",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 2,
+        "score": 68,
+        "priority": "P1"
+      }
+    },
+    {
+      "name": "brain_composio_principals",
+      "severity": 4,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Preserve provider identity boundaries",
+      "checkpoint": {
+        "recency": 2,
+        "frequency": 1,
+        "dependency": 2,
+        "score": 74,
+        "priority": "P1"
+      }
+    },
+    {
+      "name": "brain_composio_read_receipts",
+      "severity": 2,
+      "ability": 3,
+      "usefulness": 3,
+      "treatment": "Merge typed provider receipts",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 0,
+        "score": 36,
+        "priority": "P3"
+      }
+    },
+    {
+      "name": "brain_composio_sessions",
+      "severity": 4,
+      "ability": 5,
+      "usefulness": 4,
+      "treatment": "Consolidate session state with strict isolation",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 0,
+        "score": 60,
+        "priority": "P1"
+      }
+    },
+    {
+      "name": "brain_continuum_outbox",
+      "severity": 4,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Retain durable outbox semantics",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 2,
+        "score": 68,
+        "priority": "P1"
+      }
+    },
+    {
+      "name": "brain_continuum_receipts",
+      "severity": 4,
+      "ability": 4,
+      "usefulness": 4,
+      "treatment": "Merge typed receipt anchor",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 2,
+        "score": 60,
+        "priority": "P1"
+      }
+    },
+    {
+      "name": "brain_continuum_routes",
+      "severity": 3,
+      "ability": 4,
+      "usefulness": 4,
+      "treatment": "Consolidate route registry",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 2,
+        "score": 54,
+        "priority": "P2"
+      }
+    },
+    {
+      "name": "brain_council_assessments",
+      "severity": 3,
+      "ability": 4,
+      "usefulness": 4,
+      "treatment": "Consolidate council assessment ledger",
+      "checkpoint": {
+        "recency": 4,
+        "frequency": 5,
+        "dependency": 2,
+        "score": 72,
+        "priority": "P1"
+      }
+    },
+    {
+      "name": "brain_council_cases",
+      "severity": 3,
+      "ability": 4,
+      "usefulness": 4,
+      "treatment": "Preserve case identity; unify council entities",
+      "checkpoint": {
+        "recency": 4,
+        "frequency": 4,
+        "dependency": 2,
+        "score": 70,
+        "priority": "P1"
+      }
+    },
+    {
+      "name": "brain_council_execution_events",
+      "severity": 3,
+      "ability": 4,
+      "usefulness": 4,
+      "treatment": "Merge typed transition events",
+      "checkpoint": {
+        "recency": 4,
+        "frequency": 4,
+        "dependency": 2,
+        "score": 70,
+        "priority": "P1"
+      }
+    },
+    {
+      "name": "brain_council_executions",
+      "severity": 4,
+      "ability": 4,
+      "usefulness": 4,
+      "treatment": "Preserve execution state",
+      "checkpoint": {
+        "recency": 4,
+        "frequency": 3,
+        "dependency": 3,
+        "score": 76,
+        "priority": "P1"
+      }
+    },
+    {
+      "name": "brain_council_memory_entries",
+      "severity": 2,
+      "ability": 3,
+      "usefulness": 3,
+      "treatment": "Unify memory records",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 2,
+        "score": 40,
+        "priority": "P3"
+      }
+    },
+    {
+      "name": "brain_council_memory_snapshots",
+      "severity": 2,
+      "ability": 3,
+      "usefulness": 3,
+      "treatment": "Unify memory records",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 2,
+        "score": 40,
+        "priority": "P3"
+      }
+    },
+    {
+      "name": "brain_council_scorecard_rows",
+      "severity": 2,
+      "ability": 3,
+      "usefulness": 3,
+      "treatment": "Unify assessment records",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 2,
+        "score": 40,
+        "priority": "P3"
+      }
+    },
+    {
+      "name": "brain_deep_objectives",
+      "severity": 3,
+      "ability": 4,
+      "usefulness": 4,
+      "treatment": "Consolidate objectives with typed task metadata",
+      "checkpoint": {
+        "recency": 1,
+        "frequency": 0,
+        "dependency": 2,
+        "score": 56,
+        "priority": "P2"
+      }
+    },
+    {
+      "name": "brain_deployment_release_receipts",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Protect release proof",
+      "checkpoint": {
+        "recency": 4,
+        "frequency": 2,
+        "dependency": 3,
+        "score": 88,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "brain_destiny_completions",
+      "severity": 3,
+      "ability": 4,
+      "usefulness": 4,
+      "treatment": "Merge typed receipt anchor",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 0,
+        "score": 50,
+        "priority": "P2"
+      }
+    },
+    {
+      "name": "brain_events",
+      "severity": 4,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Retain central event ledger",
+      "checkpoint": {
+        "recency": 5,
+        "frequency": 5,
+        "dependency": 5,
+        "score": 94,
+        "priority": "P1"
+      }
+    },
+    {
+      "name": "brain_github_approval_nonces",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Preserve independent replay domains",
+      "checkpoint": {
+        "recency": 5,
+        "frequency": 5,
+        "dependency": 3,
+        "score": 96,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "brain_github_deep_mutations",
+      "severity": 4,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Review legacy mutation ledger; preserve semantics",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 0,
+        "score": 64,
+        "priority": "P1"
+      }
+    },
+    {
+      "name": "brain_mcp_mutations",
+      "severity": 4,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Merge typed mutation ledger",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 2,
+        "score": 68,
+        "priority": "P1"
+      }
+    },
+    {
+      "name": "brain_mcp_provider_writes",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Protect external write idempotency",
+      "checkpoint": {
+        "recency": 2,
+        "frequency": 1,
+        "dependency": 3,
+        "score": 82,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "brain_merge_policy_challenges",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Typed challenge ledger candidate",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 2,
+        "score": 74,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "brain_notes",
+      "severity": 2,
+      "ability": 3,
+      "usefulness": 3,
+      "treatment": "Unify noncritical knowledge storage",
+      "checkpoint": {
+        "recency": 5,
+        "frequency": 4,
+        "dependency": 3,
+        "score": 60,
+        "priority": "P2"
+      }
+    },
+    {
+      "name": "brain_omni_advisory_signatures",
+      "severity": 4,
+      "ability": 4,
+      "usefulness": 4,
+      "treatment": "Consolidate signed advisory evidence",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 0,
+        "score": 56,
+        "priority": "P1"
+      }
+    },
+    {
+      "name": "brain_omni_candidate_tools",
+      "severity": 1,
+      "ability": 2,
+      "usefulness": 2,
+      "treatment": "Review dormant registry",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 0,
+        "score": 22,
+        "priority": "P4"
+      }
+    },
+    {
+      "name": "brain_omni_execution_state",
+      "severity": 4,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Preserve execution fencing",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 2,
+        "score": 68,
+        "priority": "P1"
+      }
+    },
+    {
+      "name": "brain_omni_shadow_events",
+      "severity": 1,
+      "ability": 2,
+      "usefulness": 2,
+      "treatment": "Review experimental shadow events",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 0,
+        "score": 22,
+        "priority": "P4"
+      }
+    },
+    {
+      "name": "brain_omni_transition_events",
+      "severity": 3,
+      "ability": 4,
+      "usefulness": 4,
+      "treatment": "Merge typed transition events",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 0,
+        "score": 50,
+        "priority": "P2"
+      }
+    },
+    {
+      "name": "brain_owner_autonomy_profile",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Protect owner policy",
+      "checkpoint": {
+        "recency": 4,
+        "frequency": 1,
+        "dependency": 5,
+        "score": 90,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "brain_owner_passkey_challenges",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Typed challenge ledger candidate",
+      "checkpoint": {
+        "recency": 4,
+        "frequency": 3,
+        "dependency": 4,
+        "score": 92,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "brain_owner_passkey_enrollments",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Preserve enrollment and one-time use",
+      "checkpoint": {
+        "recency": 3,
+        "frequency": 3,
+        "dependency": 2,
+        "score": 86,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "brain_owner_passkeys",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Protect credential trust root",
+      "checkpoint": {
+        "recency": 4,
+        "frequency": 1,
+        "dependency": 4,
+        "score": 88,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "brain_readback_oracle_events",
+      "severity": 4,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Preserve independent readback; typed event anchor",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 2,
+        "score": 68,
+        "priority": "P1"
+      }
+    },
+    {
+      "name": "brain_release_dispatch_nonces",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Merge with replay domain isolation",
+      "checkpoint": {
+        "recency": 3,
+        "frequency": 2,
+        "dependency": 2,
+        "score": 84,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "brain_release_dispatch_windows",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Merge with replay domain isolation",
+      "checkpoint": {
+        "recency": 3,
+        "frequency": 2,
+        "dependency": 2,
+        "score": 84,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "brain_research_observations",
+      "severity": 2,
+      "ability": 3,
+      "usefulness": 3,
+      "treatment": "Unify research and knowledge storage",
+      "checkpoint": {
+        "recency": 3,
+        "frequency": 1,
+        "dependency": 2,
+        "score": 48,
+        "priority": "P2"
+      }
+    },
+    {
+      "name": "brain_runtime_control",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Protect stop and runtime controls",
+      "checkpoint": {
+        "recency": 4,
+        "frequency": 1,
+        "dependency": 5,
+        "score": 90,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "brain_scheduler_slots",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Preserve scheduler slot uniqueness",
+      "checkpoint": {
+        "recency": 5,
+        "frequency": 5,
+        "dependency": 3,
+        "score": 96,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "brain_signed_admission_guard",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Protect admission lock and guard",
+      "checkpoint": {
+        "recency": 4,
+        "frequency": 1,
+        "dependency": 0,
+        "score": 80,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "brain_signed_inbox",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Protect signed event replay fence",
+      "checkpoint": {
+        "recency": 4,
+        "frequency": 1,
+        "dependency": 2,
+        "score": 84,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "brain_standing_merge_policies",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Unify policy storage only with distinct scopes",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 2,
+        "score": 74,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "brain_standing_policy_challenges",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Typed challenge ledger candidate",
+      "checkpoint": {
+        "recency": 4,
+        "frequency": 1,
+        "dependency": 2,
+        "score": 84,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "brain_standing_release_policies",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Preserve limits, revocation and signatures",
+      "checkpoint": {
+        "recency": 4,
+        "frequency": 1,
+        "dependency": 3,
+        "score": 86,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "brain_tasks",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Retain core durable task queue",
+      "checkpoint": {
+        "recency": 5,
+        "frequency": 5,
+        "dependency": 5,
+        "score": 100,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "browser_acceptance_effects",
+      "severity": 3,
+      "ability": 4,
+      "usefulness": 4,
+      "treatment": "Merge typed acceptance receipts",
+      "checkpoint": {
+        "recency": 1,
+        "frequency": 0,
+        "dependency": 2,
+        "score": 56,
+        "priority": "P2"
+      }
+    },
+    {
+      "name": "c06_live_receipts",
+      "severity": 3,
+      "ability": 4,
+      "usefulness": 4,
+      "treatment": "Merge typed acceptance receipts",
+      "checkpoint": {
+        "recency": 1,
+        "frequency": 0,
+        "dependency": 2,
+        "score": 56,
+        "priority": "P2"
+      }
+    },
+    {
+      "name": "capability_attempts",
+      "severity": 3,
+      "ability": 4,
+      "usefulness": 4,
+      "treatment": "Merge typed attempt ledger",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 2,
+        "score": 54,
+        "priority": "P2"
+      }
+    },
+    {
+      "name": "council_room_approvals",
+      "severity": 4,
+      "ability": 4,
+      "usefulness": 4,
+      "treatment": "Preserve approval constraints",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 2,
+        "score": 60,
+        "priority": "P1"
+      }
+    },
+    {
+      "name": "council_room_jobs",
+      "severity": 4,
+      "ability": 4,
+      "usefulness": 4,
+      "treatment": "Consolidate council execution metadata",
+      "checkpoint": {
+        "recency": 4,
+        "frequency": 4,
+        "dependency": 3,
+        "score": 78,
+        "priority": "P1"
+      }
+    },
+    {
+      "name": "council_room_messages",
+      "severity": 2,
+      "ability": 3,
+      "usefulness": 3,
+      "treatment": "Consolidate conversation storage",
+      "checkpoint": {
+        "recency": 4,
+        "frequency": 4,
+        "dependency": 4,
+        "score": 60,
+        "priority": "P2"
+      }
+    },
+    {
+      "name": "council_room_threads",
+      "severity": 2,
+      "ability": 3,
+      "usefulness": 3,
+      "treatment": "Unify conversation metadata",
+      "checkpoint": {
+        "recency": 4,
+        "frequency": 2,
+        "dependency": 2,
+        "score": 52,
+        "priority": "P2"
+      }
+    },
+    {
+      "name": "github_idempotent_executions",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Protect external mutation deduplication",
+      "checkpoint": {
+        "recency": 4,
+        "frequency": 1,
+        "dependency": 3,
+        "score": 86,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "github_pr_comment_executions",
+      "severity": 4,
+      "ability": 4,
+      "usefulness": 4,
+      "treatment": "Merge typed GitHub execution ledger",
+      "checkpoint": {
+        "recency": 2,
+        "frequency": 2,
+        "dependency": 3,
+        "score": 70,
+        "priority": "P1"
+      }
+    },
+    {
+      "name": "github_pr_merge_executions",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Preserve merge idempotency and receipt",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 2,
+        "score": 74,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "governance_acceptance_receipts",
+      "severity": 4,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Protect governance acceptance evidence",
+      "checkpoint": {
+        "recency": 5,
+        "frequency": 3,
+        "dependency": 2,
+        "score": 84,
+        "priority": "P1"
+      }
+    },
+    {
+      "name": "hf_github_receipts",
+      "severity": 3,
+      "ability": 4,
+      "usefulness": 4,
+      "treatment": "Merge typed integration receipts",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 3,
+        "score": 56,
+        "priority": "P2"
+      }
+    },
+    {
+      "name": "hf_lab_cache",
+      "severity": 2,
+      "ability": 3,
+      "usefulness": 3,
+      "treatment": "Consolidate rebuildable cache",
+      "checkpoint": {
+        "recency": 5,
+        "frequency": 1,
+        "dependency": 2,
+        "score": 52,
+        "priority": "P2"
+      }
+    },
+    {
+      "name": "mahoraga_actions",
+      "severity": 3,
+      "ability": 4,
+      "usefulness": 4,
+      "treatment": "Review legacy bridge; preserve active route",
+      "checkpoint": {
+        "recency": 5,
+        "frequency": 1,
+        "dependency": 3,
+        "score": 68,
+        "priority": "P1"
+      }
+    },
+    {
+      "name": "mahoraga_mcp_authority",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Preserve or explicitly retire authority route",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 2,
+        "score": 74,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "owner_vault",
+      "severity": 5,
+      "ability": 5,
+      "usefulness": 5,
+      "treatment": "Isolate secret custody; never generic merge",
+      "checkpoint": {
+        "recency": 3,
+        "frequency": 2,
+        "dependency": 2,
+        "score": 84,
+        "priority": "P0"
+      }
+    },
+    {
+      "name": "repair_pr_attempts",
+      "severity": 2,
+      "ability": 3,
+      "usefulness": 3,
+      "treatment": "Review legacy attempts; merge if still needed",
+      "checkpoint": {
+        "recency": 0,
+        "frequency": 0,
+        "dependency": 0,
+        "score": 36,
+        "priority": "P3"
+      }
+    }
+  ]
+}
