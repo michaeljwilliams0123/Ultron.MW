@@ -188,10 +188,15 @@ async function post(res,req){
  const body=String(req.body?.body||'').trim();
  const messageKey=String(req.body?.messageKey||'');
  const mentions=normalizeMentions(req.body?.mentions);
+ if(req.body?.advisoryOnly!==undefined&&typeof req.body.advisoryOnly!=='boolean')
+  return reply(res,400,{ok:false,error:'advisory-only-invalid'});
+ const includeMahoraga=req.body?.includeMahoraga!==false;
+ const advisoryOnly=req.body?.advisoryOnly===true;
  const context={
-  repositories:['michaeljwilliams0123/Ultron.MW','michaeljwilliams0123/mahoraga'],
-  includeMahoraga:req.body?.includeMahoraga!==false,
-  reasoningMode:req.body?.reasoningMode==='deep'?'deep':'fast',
+  repositories:['michaeljwilliams0123/Ultron.MW',...(includeMahoraga?['michaeljwilliams0123/mahoraga']:[])],
+  includeMahoraga,
+  ...(advisoryOnly?{advisoryOnly:true}:{}),
+  reasoningMode:!advisoryOnly&&req.body?.reasoningMode==='deep'?'deep':'fast',
   attachmentUrl:typeof req.body?.attachmentUrl==='string'?
    req.body.attachmentUrl.slice(0,1000):null
  };
@@ -211,7 +216,14 @@ async function post(res,req){
  ), chosen AS (
    SELECT id FROM inserted UNION ALL
    SELECT id FROM council_room_messages WHERE message_key=$1 AND room_key=$6
-    AND body=$3 AND kind=$2 AND mentions=$4::jsonb AND context=$5::jsonb LIMIT 1
+    AND body=$3 AND kind=$2 AND mentions=$4::jsonb
+    AND (context=$5::jsonb OR (
+      context->'includeMahoraga'='false'::jsonb
+      AND NOT (context ? 'advisoryOnly')
+      AND NOT ($5::jsonb ? 'advisoryOnly')
+      AND context=jsonb_set($5::jsonb,'{repositories}',
+        '["michaeljwilliams0123/Ultron.MW","michaeljwilliams0123/mahoraga"]'::jsonb)
+    )) LIMIT 1
  ), task_insert AS (
    INSERT INTO brain_tasks(task_key,objective)
    SELECT 'room:'||id::text,'council.room' FROM chosen

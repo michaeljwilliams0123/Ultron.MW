@@ -57,12 +57,14 @@ function issuePlanRequest(body){
 
 export async function buildCouncilRoomResult({message,task={},db}){
  const prompt=clean(message.body,1600);
- const deepMode=message.context?.reasoningMode==='deep'||/^@deep\b/i.test(prompt);
+ const advisoryOnly=message.context?.advisoryOnly===true;
+ const includeMahoraga=message.context?.includeMahoraga!==false;
+ const deepMode=!advisoryOnly&&(message.context?.reasoningMode==='deep'||/^@deep\b/i.test(prompt));
  const mentions=Array.isArray(message.mentions)?message.mentions:[];
  const issueRequest=issuePlanRequest(String(message.body||''));
  const [ultronResult,mahoragaResult,issueResult]=await Promise.allSettled([
   repoSnapshot('michaeljwilliams0123/Ultron.MW'),
-  observeMahoragaMain({config}),
+  includeMahoraga?observeMahoragaMain({config}):Promise.resolve(null),
   issueRequest?inspectOpenIssue(issueRequest.number):Promise.resolve(null)
  ]);
  const ultron=ultronResult.status==='fulfilled'?ultronResult.value:
@@ -74,7 +76,7 @@ export async function buildCouncilRoomResult({message,task={},db}){
   throw Error(clean(issueResult.reason?.message||'issue-readback-unavailable',80));
  const issue=issueResult.status==='fulfilled'?issueResult.value:null;
  const targets=mentions.length?mentions:ROLES.map(r=>r[0]);
- const observed=[ultron,mahoraga];
+ const observed=includeMahoraga?[ultron,mahoraga]:[ultron];
  const evidence=observed.filter(x=>x.status==='observed');
  const evidenceLine=evidence.length
   ? evidence.map(x=>x.repository.split('/')[1]+'@'+x.sha.slice(0,7)).join(' and ')
@@ -93,7 +95,7 @@ export async function buildCouncilRoomResult({message,task={},db}){
   steward:'Authority remains owner-directed. Reversible code, PR and deployment work can proceed; secrets, MFA and irreversible actions stay outside chat and become explicit needs-owner cards. Paid spend remains $0.',
   predictor:'Most likely path: Hatchable records the objective, the council produces a durable response, and GitHub Actions/Copilot handles repository execution. The main failure mode is drift between deployed Hatchable files and GitHub main, so parity receipts matter.',
   generator:'A useful extension is to promote successful conversations into reusable routines: inputs, validation, execution adapter, expected result and approval boundary. Keep the room interface stable while adapters can vary.',
-  sentinel:'I am watching the two live evidence sources represented here: Ultron.MW and Mahoraga. Cloudflare is not part of the core control path; it should appear only when a task explicitly needs managed browser or VM execution.',
+  sentinel:'Requested repository evidence scope: '+observed.map(x=>x.repository.split('/')[1]).join(' and ')+'. Cloudflare is not part of the core control path; it should appear only when a task explicitly needs managed browser or VM execution.',
   companion:'I will keep this thread as the owner-facing continuity layer: what you asked, what each member concluded, what ran, what is blocked, and the next concrete action. Current topic: “'+prompt+'”.'
  }; const issueReview=issue?makeIssueCouncilPlan({issue,
   sourceSha:ultron.status==='observed'?ultron.sha:null,mode:'plan'}):null;
@@ -107,7 +109,7 @@ export async function buildCouncilRoomResult({message,task={},db}){
  // Companion-first front door: plain-language lead reply plus approval cards
  // that only request an owner decision (never executed from chat text).
  const messageId=Number(message.id);
- const ownerOps=issue?[]:detectOwnerDecisions(String(message.body||''));
+ const ownerOps=issue||advisoryOnly?[]:detectOwnerDecisions(String(message.body||''));
  const cards=Number.isSafeInteger(messageId)&&messageId>0?
   approvalCards({taskKey:'room:'+messageId,ops:ownerOps}):[];
  const companion=companionLead({prompt,members,observed,cards,issue});
@@ -147,7 +149,7 @@ export async function buildCouncilRoomResult({message,task={},db}){
   reasoningBridge,
   source:'hatchable-council-room',prompt,
   summary:issue?'Issue #'+issue.number+' is open; Council prepared an advisory remediation plan.':
-   'Council completed '+members.length+' member responses with Ultron.MW and Mahoraga evidence.',
+   'Council completed '+members.length+' member responses; '+(evidence.length?'verified repository evidence: '+evidenceLine:'no repository evidence verified')+'.',
   members,observedRepositories:observed,
   ...(issue?{issueRemediation:issue,issuePlan:issueReview,
    planStatus:'proposal-only',githubWriteStatus:'requires-per-operation-owner-approval'}:{}),

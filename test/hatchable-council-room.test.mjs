@@ -117,6 +117,21 @@ test('Council Room POST is idempotent and only the first durable message wakes t
  delete globalThis.__councilRoomPlatform;
 });
 
+test('Council Room persists explicit scope and advisory-only request without changing legacy shape',async()=>{
+ const p=platform({query:async()=>({rows:[{id:17,task_id:31,task_key:'room:17',created:true}]})});
+ const route=await loadRoute(p);
+ const scoped=await route.default(ownerPost({includeMahoraga:false,advisoryOnly:true,reasoningMode:'deep'}),response());
+ assert.equal(scoped.status,201);
+ const saved=JSON.parse(p.calls.queries.find(q=>q.sql.includes('WITH inserted AS')).params[4]);
+ assert.deepEqual(saved.repositories,['michaeljwilliams0123/Ultron.MW']);
+ assert.equal(saved.includeMahoraga,false);
+ assert.equal(saved.advisoryOnly,true);
+ assert.equal(saved.reasoningMode,'fast');
+ const invalid=await route.default(ownerPost({advisoryOnly:'true'}),response());
+ assert.equal(invalid.status,400);
+ delete globalThis.__councilRoomPlatform;
+});
+
 test('Council Room rejects secret-like messages before any durable write',async()=>{
  const p=platform(),route=await loadRoute(p);
  for(const body of ['password: example-value','otp=123456',
@@ -190,6 +205,36 @@ test('Council Room runner returns seven role replies with private Mahoraga evide
    message:{id:21,body:'Merge PR 401 once checks pass.',mentions:[]}});
   assert.deepEqual(gated.approvalCards.map(c=>[c.op,c.state,c.executes]),[['pr.merge','requested',false]]);
   assert.match(gated.companion.body,/click Approve/);
+  // Production task 13846 reproduced a private repository lookup despite opt-out.
+  let privateAccess=0;
+  globalThis.__councilRoomConfig={async get(){privateAccess++;throw Error('private access denied');}};
+  const priorFetch=globalThis.fetch;
+  globalThis.fetch=async url=>{
+   if(url.includes('/mahoraga')){privateAccess++;throw Error('private access denied');}
+   return priorFetch(url);
+  };
+  const scoped=await core.buildCouncilRoomResult({
+   message:{id:22,body:'Review the current Ultron source only.',mentions:[],context:{includeMahoraga:false}}
+  });
+  assert.equal(privateAccess,0);
+  assert.deepEqual(scoped.observedRepositories.map(x=>x.repository),['michaeljwilliams0123/Ultron.MW']);
+  assert.doesNotMatch(scoped.summary,/Mahoraga/);
+  assert.doesNotMatch(scoped.members.find(x=>x.id==='sentinel').body,/Mahoraga/);
+  globalThis.fetch=async()=>Response.json({}, {status:503});
+  const unavailable=await core.buildCouncilRoomResult({
+   message:{body:'Review the current source.',context:{includeMahoraga:false}}
+  });
+  assert.match(unavailable.summary,/no repository evidence verified/i);
+  assert.equal(privateAccess,0);
+  const advisory=await core.buildCouncilRoomResult({
+   message:{id:23,body:'@deep Do not merge or deploy; advise only.',context:{includeMahoraga:false,advisoryOnly:true,reasoningMode:'deep'}},task:{id:123}
+  });
+  assert.deepEqual(advisory.approvalCards,[]);
+  assert.deepEqual(advisory.ownerDecisionsDetected,[]);
+  assert.equal(advisory.reasoningBridge.mode,'fast');
+  assert.equal(advisory.paidCents,0);
+  assert.equal(privateAccess,0);
+
  }finally{
   globalThis.fetch=originalFetch;
   delete globalThis.__councilRoomConfig;
