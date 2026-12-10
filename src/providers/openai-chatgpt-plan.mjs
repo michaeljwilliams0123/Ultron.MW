@@ -77,14 +77,12 @@ export async function invokeChatgptPlan({
     instructions.length>1800)
    throw Error('chatgpt-plan-prompt-invalid');
  if(reasoningEffort!==null&&(reasoningEffort!=="high"||includeReceipt!==true))throw Error("chatgpt-plan-effort-invalid");
- if(reasoningEffort==="high")assertOwnerConfirmedPlanOnly(credential,planOnlyConfirmation,{now});
+ assertOwnerConfirmedPlanOnly(credential,planOnlyConfirmation,{now});
  const models=await listChatgptPlanModels({credential,fetchImpl,now});
  if(!models.some(m=>m.slug===model))throw Error('chatgpt-plan-model-not-available');
- if(reasoningEffort==='high'){
-  const dispatchNow=clock();
-  assertOwnerConfirmedPlanOnly(credential,planOnlyConfirmation,{now:dispatchNow});
-  requireCredential(credential,dispatchNow);
- }
+ const dispatchNow=clock();
+ assertOwnerConfirmedPlanOnly(credential,planOnlyConfirmation,{now:dispatchNow});
+ requireCredential(credential,dispatchNow);
  const response=await fetchImpl(ROOT+'/responses',{
   method:'POST',
   headers:{authorization:'Bearer '+token,'content-type':'application/json',
