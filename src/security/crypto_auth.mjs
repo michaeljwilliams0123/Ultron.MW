@@ -153,7 +153,7 @@ export function createScopedInstallationTokenProvider({
   const unsigned=b64({alg:'RS256',typ:'JWT'})+'.'+
    b64({iat:seconds-30,exp:seconds+540,iss:String(appId)});
   let jwt;
-  try{jwt=unsigned+'.'+createSign('RSA-SHA256').update(unsigned).end()
+  try{jwt=unsigned+'.'+createSign('sha256').update(unsigned).end()
    .sign(privateKey).toString('base64url');}
   catch{throw Error('GitHub App signing configuration invalid');}
   let response;
