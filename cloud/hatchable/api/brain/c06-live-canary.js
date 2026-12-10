@@ -19,7 +19,7 @@ const BY_KEY=`SELECT id,task_key,stop_version,provider_run_id,source_sha,
 const INSERT=`INSERT INTO c06_live_receipts
  (task_key,stop_version,owner,provider_run_id,source_sha,
   artifact_id,artifact_digest,model_decision,paid_cents,evidence_type)
- SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10
+ SELECT $1,$2::integer,$3,$4,$5,$6,$7,$8,$9,$10
  FROM brain_runtime_control c
  JOIN brain_owner_autonomy_profile a ON a.id=1
  WHERE c.id=1 AND c.version=$2 AND c.paused=false
