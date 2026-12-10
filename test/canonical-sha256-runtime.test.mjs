@@ -6,12 +6,6 @@ import {fileURLToPath} from 'node:url';
 import {createSign,createVerify,generateKeyPairSync,sign,verify} from 'node:crypto';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
-// These hosted call sites remain deliberately unchanged until the live
-// RSA-2048 canonical sha256 probe passes on the deployed host.
-const hostedExceptions=new Set([
- 'cloud/hatchable/lib/council-oidc.js',
- 'cloud/hatchable/lib/github-oidc-release-identity.js'
-]);
 test('tracked production JS/TS uses canonical SHA-256 Node digest arguments',()=>{
  const paths=execFileSync('git',['ls-files','-z','--','*.js','*.mjs','*.cjs','*.ts','*.mts','*.cts'],{cwd:root,encoding:'utf8'}).split('\0').filter(Boolean);
  const violations=[];
@@ -20,7 +14,6 @@ test('tracked production JS/TS uses canonical SHA-256 Node digest arguments',()=
   const source=readFileSync(new URL('../'+path,import.meta.url),'utf8');
   const aliases=/\b(createHash|createHmac|createSign|createVerify|createVerifier|createSigner|sign|verify|cryptoVerify|verifySignature)\s*\(\s*(['"])(RSA-SHA256|SHA256|SHA-256|ecdsa-sha256|ECDSA-SHA256|ES256|RS256)\2/g;
   for(const match of source.matchAll(aliases)){
-   if(hostedExceptions.has(path)&&match[1]==='createVerify'&&match[3]==='RSA-SHA256')continue;
    violations.push(path+': '+match[1]+'('+match[3]+')');
   }
  }
