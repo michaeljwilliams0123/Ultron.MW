@@ -169,7 +169,7 @@ test('#736-inspired High-effort two-phase clock expiration & prompt/effort fail-
   }),/chatgpt-plan-effort-invalid/);
   assert.equal(calls.length,0);
   await assert.rejects(()=>invokeChatgptPlan({
-   credential:makeCred(),model:'gpt-unlisted',input:'ok',instructions:'ok',clock:()=>BASE_NOW,fetchImpl
+   credential:makeCred(),model:'gpt-unlisted',input:'ok',instructions:'ok',planOnlyConfirmation:makeConf(new Date(BASE_NOW).toISOString()),clock:()=>BASE_NOW,fetchImpl
   }),/chatgpt-plan-model-not-available/);
   assert.deepEqual(calls,['https://api.openai.com/v1/models']);
  }
