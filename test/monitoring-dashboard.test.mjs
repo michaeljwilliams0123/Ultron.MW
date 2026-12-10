@@ -36,12 +36,13 @@ test('monitoring source is valid JS and navigation links are present',()=>{
   assert.ok(chat.includes("['Monitoring','/monitoring.html']"));
 });
 
-test('owner dashboard reads only four existing endpoints and never mutates',async()=>{
+test('owner dashboard reads only five explicitly allowlisted endpoints and never mutates',async()=>{
   const {calls}=await evaluate({});
   assert.deepEqual(calls.map(x=>x.path).sort(),[
     '/api/brain/autonomy',
     '/api/brain/cloudflare-edge-health',
     '/api/brain/release-proof',
+    '/api/brain/scheduler-audit',
     '/api/brain/status-public'
   ]);
   assert.ok(calls.every(x=>x.method==='GET' && x.credentials==='same-origin' && x.cache==='no-store'));
