@@ -97,7 +97,7 @@ async function verifyIdentity({token,rawBody,fetchJwks,now,audience,workflowRefs
   if (!jwk) deny();
   let valid = false;
   try {
-    const verifier = createVerify('RSA-SHA256');
+    const verifier = createVerify('sha256');
     verifier.update(parts[0] + '.' + parts[1]);
     verifier.end();
     valid = verifier.verify(rsaJwkToPem(jwk), Buffer.from(parts[2], 'base64url'));

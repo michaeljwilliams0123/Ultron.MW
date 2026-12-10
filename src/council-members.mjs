@@ -216,7 +216,7 @@ const b64u=b=>Buffer.from(b).toString('base64url');
 export function appJwt({appId,privateKey,now=Math.floor(Date.now()/1000)}){
   const head=b64u(JSON.stringify({alg:'RS256',typ:'JWT'}));
   const pay=b64u(JSON.stringify({iat:now-30,exp:now+540,iss:String(appId)}));
-  const sig=createSign('RSA-SHA256').update(head+'.'+pay).sign(privateKey).toString('base64url');
+  const sig=createSign('sha256').update(head+'.'+pay).sign(privateKey).toString('base64url');
   return head+'.'+pay+'.'+sig;
 }
 

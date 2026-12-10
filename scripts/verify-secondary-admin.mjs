@@ -15,7 +15,7 @@ export function generateAppJwt(appId, privateKey, nowSeconds = Math.floor(Date.n
   const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
   const payload = Buffer.from(JSON.stringify({ iat: nowSeconds - 60, exp: nowSeconds + 540, iss: appId })).toString('base64url');
   const unsignedToken = `${header}.${payload}`;
-  const signer = crypto.createSign('RSA-SHA256');
+  const signer = crypto.createSign('sha256');
   signer.update(unsignedToken);
   signer.end();
   return `${unsignedToken}.${signer.sign(privateKey, 'base64url')}`;

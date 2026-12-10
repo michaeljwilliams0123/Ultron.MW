@@ -100,7 +100,7 @@ export async function validateIdToken(idToken,{
   k.kty==='RSA'&&(!k.alg||k.alg==='RS256')&&(!k.use||k.use==='sig'))||[];
  if(matches.length!==1)throw Error('siwc-id-token-key-invalid');
  const publicKey=createPublicKey({key:matches[0],format:'jwk'});
- const authentic=cryptoVerify('RSA-SHA256',
+ const authentic=cryptoVerify('sha256',
   Buffer.from(parts[0]+'.'+parts[1],'utf8'),
   publicKey,Buffer.from(parts[2],'base64url'));
  if(!authentic)throw Error('siwc-id-token-signature-invalid');
