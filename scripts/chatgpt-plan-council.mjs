@@ -244,15 +244,13 @@ async function main(){
  }else if(cmd==='canary'){
   const model=process.argv[3];
   if(!model)throw Error('model-selection-required: run models first');
-  const credential=await updateSession();
-  // No billable-risk canary without recent, account-bound owner confirmation.
-  // The ChatGPT app limit below 100% is the actual server-side credit barrier.
-  assertOwnerConfirmedPlanOnly(credential,
-   await readJson(PLAN_ONLY_POLICY_FILE));
+  const credential=await updateSession({requirePlanOnly:true});
+  const planOnlyConfirmation=await readJson(PLAN_ONLY_POLICY_FILE);
+  assertOwnerConfirmedPlanOnly(credential,planOnlyConfirmation);
   const r=await reasonAsRole({
    role:'Skeptic',input:'Synthetic public unit-test fixture: a function adds two integers. '+
     'What test could falsify its behavior? This is advisory only.',
-   order:['openai-chatgpt'],chatgptPlan:{credential,model},env:{}
+   order:['openai-chatgpt'],chatgptPlan:{credential,model,planOnlyConfirmation},env:{}
   });
   console.log(JSON.stringify({provider:r.provider??'openai-chatgpt',
    modelId:r.modelId??null,modelInvoked:r.modelInvoked,

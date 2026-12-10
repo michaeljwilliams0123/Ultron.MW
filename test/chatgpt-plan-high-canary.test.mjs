@@ -67,7 +67,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 
-test('High CLI checks stored acknowledgment before any OAuth refresh',()=>{
+for(const command of ['canary','canary-high'])test(command+' checks stored acknowledgment before any OAuth refresh',()=>{
  const home=mkdtempSync(join(tmpdir(),'ultron-high-cli-'));
  try{
   const dir=join(home,'.ultron','chatgpt-plan');mkdirSync(dir,{recursive:true});
@@ -77,7 +77,7 @@ test('High CLI checks stored acknowledgment before any OAuth refresh',()=>{
   const preload=join(home,'mock-network.mjs');
   writeFileSync(preload,"import {homedir} from 'node:os'; import {writeFileSync} from 'node:fs'; if(homedir()!==process.env.TEST_HOME) throw Error('fixture-home-mismatch'); globalThis.fetch=async()=>{writeFileSync(process.env.TEST_MARKER,'attempted');throw Error('synthetic-network-blocked')};");
   const cli=fileURLToPath(new URL('../scripts/chatgpt-plan-council.mjs',import.meta.url));
-  const run=()=>spawnSync(process.execPath,['--import',pathToFileURL(preload).href,cli,'canary-high',model],{encoding:'utf8',timeout:20000,env:{...process.env,HOME:home,USERPROFILE:home,TEST_HOME:home,TEST_MARKER:marker}});
+  const run=()=>spawnSync(process.execPath,['--import',pathToFileURL(preload).href,cli,command,model],{encoding:'utf8',timeout:20000,env:{...process.env,HOME:home,USERPROFILE:home,TEST_HOME:home,TEST_MARKER:marker}});
   const valid={...confirmation,hostId:stored.ext_agent_host_id,confirmedAt:new Date().toISOString()};
   for(const ack of [null,{...valid,confirmedAt:'2020-01-01T00:00:00Z'},{...valid,subject:'different-owner'}]){
    if(ack)writeFileSync(policy,JSON.stringify(ack));else rmSync(policy,{force:true});

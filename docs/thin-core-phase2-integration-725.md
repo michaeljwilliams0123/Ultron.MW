@@ -1,38 +1,40 @@
 # Ultron.MW — Phase 2 Transactional Thin Core Integration (#725)
 
-**Branch:** `gemini/thin-core-phase2-integration-20261209`  
-**Integrates:** Wave 1 Consolidation (`PR #730`) + Transactional Thin Core Contract (`PR #731`) + Shared ChatGPT-Plan Safeguard (`PR #732`)  
-**Operational Posture:** Offline / CI-ephemeral PostgreSQL 16 validation only (`$0` incremental spend; `main` `3608b5c` and Hatchable `v191` untouched).
+**Branch:** `gemini/thin-core-phase2-integration-20261209`
 
-## 1. Capacity Accounting (74 → 26 Physical Base Tables)
+**Integrates:** Wave 1 (#730), transactional contracts (#731), provider safeguards (#736), release-retention repair (#735).
 
-| Stage | Application Base Tables | Physical Base Tables (incl. `__hatchable_migrations`) | Notes |
-|---|---:|---:|---|
-| Live `v191` (`0001–0059`) | 67 | 68 | Baseline production schema |
-| Pending (`0060–0063`) | 73 | 74 | `+6` tables |
-| Wave 1 (`PR #730`) | 70 | 71 | Receipt Hub + Council Observation consolidation |
-| **Phase 2 Thin Core Candidate** | **25** | **26** | **24 below Hatchable's 50-table cap** |
+**Operational posture:** Synthetic offline / CI-ephemeral PostgreSQL 16 validation only. No deployable DDL or runtime writer changes are included. Production v191 remains unchanged by this work.
 
-### Retained 25 Application Tables (+ `__hatchable_migrations` = 26 Physical)
-1. **Control & Authority (3):** `brain_runtime_control`, `brain_owner_autonomy_profile`, `brain_authority_grants`
-2. **Execution & Scheduling (5):** `brain_tasks`, `brain_events`, `capability_attempts`, `brain_notes`, `brain_scheduler_slots`
-3. **Unified Evidence Hub (1):** `brain_evidence_receipt_hub`
-4. **Council & Memory (8):** `brain_council_cases`, `brain_council_assessments`, `brain_council_executions`, `brain_council_execution_events`, `brain_council_observation_attempts`, `brain_council_memory_entries`, `brain_council_memory_snapshots`, `brain_council_scorecard_rows`
-5. **Conversational Approval & Sandbox (3):** `council_room_approvals`, `brain_admin_sandbox_attempts`, `brain_admin_sandbox_reconciliations`
-6. **Outbox, Inbox & Actions (5):** `brain_continuum_outbox`, `brain_continuum_routes`, `brain_signed_inbox`, `brain_signed_admission_guard`, `mahoraga_actions`
+## 1. Capacity accounting
 
-*(48 redundant/offloadable tables — passkey/challenge/nonce/vault tables offloaded to Cloudflare Access/KV + GitHub OIDC, external Composio/HF/GitHub mirror tables, legacy multi-view `council_room_*` UI tables, and duplicate receipt/shadow tables — are retired cleanly with zero dangling foreign keys.)*
+| Stage | Application base tables in public | Physical base tables in public (including migration ledger) |
+|---|---:|---:|
+| Observed v191 baseline | 67 | 68 |
+| Replay including pending migrations | 73 | 74 |
+| Wave 1 candidate (#730) | 70 | 71 |
+| Phase 2 retention candidate (#734 + #735) | 31 | 32 |
 
-## 2. Wave 1 Writer Cutover (`G8` Resolution)
+The Phase 2 PGlite fixture also creates four separate contract-test tables, bringing the all-user-schema count to 36. This is synthetic table accounting, not a provider quota check or proof of quota-safe migration ordering. The original 26-public-table proposal has been superseded in this test candidate by retaining six release/provider-effect tables:
 
-All four Wave 1 writers target base tables directly rather than `ON CONFLICT` against compatibility views:
-- `c06_live_canary`, `governance_acceptance`, `readback_oracle_reporter` → `INSERT INTO brain_evidence_receipt_hub ... ON CONFLICT (<domain_key>) DO NOTHING`
-- `council_observation_ingress` → `UPDATE brain_council_observation_attempts SET observation_digest = ..., ... WHERE attempt_id = $2 AND observation_digest IS NULL AND revoked_at IS NULL AND expires_at > GREATEST($13::timestamptz, clock_timestamp())`
+- `brain_deployment_release_receipts`
+- `brain_autonomous_release_claims`
+- `brain_standing_release_policies`
+- `brain_release_dispatch_nonces`
+- `brain_release_dispatch_windows`
+- `brain_mcp_provider_writes`
 
-## 3. Integrated Acceptance Suite (`test/thin-core-phase2-integration.test.mjs`)
+## 2. Acceptance evidence and scope
 
-- **G6 / T9:** Verifies exact relation counts (`67 -> 73 -> 70 -> 25` app / `26` physical) across every boundary.
-- **G7 / T8:** Verifies byte-for-byte historical data conservation across all 3 receipt domains and `brain_council_observations`.
-- **G8 / G9:** Verifies hub-targeted writer parity, idempotent replay, `CONFLICT_ABORT` on divergent replay, and multi-session native PostgreSQL 16 `FOR UPDATE` / advisory lock contention.
-- **G10:** Clones the 74-table native PostgreSQL 16 database and verifies `BEGIN` → full `74 → 26` consolidation → `ROLLBACK` restores all `74` physical tables and historical rows cleanly.
-- **T1–T7:** Exercises owner-only `$0` approval binding, single-use reservation, active-resource serialization, stop-version/stale-head fencing, reconciliation hold, and independent verifier receipt enforcement.
+- PGlite: replay of all source migrations; selected historical receipt and Council observation checks; rewritten hub-targeted SQL and duplicate-replay checks; direct Council attempt-row update; selected transactional contract operations.
+- PGlite: separate seeded release receipt preservation regression, including row equality, immutable trigger and grant foreign-key restriction.
+- Native PostgreSQL 16: isolated schema replay, public count 74 to 32, transactional rollback restoring the original table count, and observed lock contention for competing reservations.
+- Existing Wave 1 and Thin Core native tests remain registered separately in the integration lane. They supply additional evidence, not a substitute for Phase 2 conservation or runtime acceptance.
+
+The test harness deliberately exercises candidate retirements, including DROP CASCADE in disposable databases. These are not approved production migrations. The Phase 2 native replay does not seed and compare every retired domain. Its duplicate checks and synthetic transactional contract must not be described as full production writer parity or full T1–T10 acceptance.
+
+## 3. Production hold
+
+Before production cutover: inventory and preserve every retired domain and dependent constraint; reconcile the candidate contract with the latest standalone immutable approval/attempt guards; implement and test actual runtime adapters; validate upgrade ordering against the provider limit at every boundary; verify rollback and independent provider effects; obtain existing release authorization. No replacement of transactional passkey, nonce, grant or other authority mechanisms by eventually consistent caches is established here.
+
+`productionAccepted=false` remains the native fixture result. Green CI is not permission to deploy.
