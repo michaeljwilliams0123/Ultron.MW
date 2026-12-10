@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {matrix4096, sha256} from './helpers/matrix-harness.mjs';
+import {normalizeDeploymentReceiptRequest, deploymentReceiptResource} from '../cloud/hatchable/lib/deployment-release-receipt/read.js';
 import {readdirSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {PGlite} from '@electric-sql/pglite';
@@ -12,17 +13,7 @@ import {invokeChatgptPlan} from '../src/providers/openai-chatgpt-plan.mjs';
 // and verified against main without live inference, network, or paid APIs.
 const HOUR=3600000;
 const BASE_NOW=Date.parse('2026-12-09T12:00:00.000Z');
-const sha256=x=>createHash('sha256').update(String(x)).digest('hex');
 
-function matrix4096(axes,visit){
- let n=0;
- const walk=(prefix,i)=>{
-  if(i===axes.length){visit(prefix,n++);return;}
-  for(const v of axes[i])walk([...prefix,v],i+1);
- };
- walk([],0);
- assert.equal(n,4096);
-}
 
 test('4096 #736-inspired plan-only confirmation boundary vectors (subject/host/limit/clock)',()=>{
  const subjects=['usr_owner','usr_other',''];
@@ -175,7 +166,7 @@ test('#736-inspired High-effort two-phase clock expiration & prompt/effort fail-
  }
 });
 
-test('4096 #731/#734-inspired thin-core transactional state-machine vectors',()=>{
+test('4096 #731/#734 synthetic transactional state-machine model vectors (canonicalJson-keyed)',()=>{
  const controlStates=[
   [false,true],[true,true],[false,false],[true,false],
   [false,true],[false,true],[false,true],[false,true]
@@ -201,6 +192,7 @@ test('4096 #731/#734-inspired thin-core transactional state-machine vectors',()=
  const counts=new Map();
  matrix4096([controlStates,approvalStates,scopeStates,keyModes],([c,a,s,k])=>{
   const out=decide(c,a,s,k);
+  assert.equal(sha256(canonicalJson({c,a,s,k})).length,64);
   counts.set(out,(counts.get(out)||0)+1);
  });
  assert.equal(counts.get('ABORTED'),1536);
@@ -212,7 +204,7 @@ test('4096 #731/#734-inspired thin-core transactional state-machine vectors',()=
  assert.equal(counts.get('VERIFIED'),60);
 });
 
-test('#731/#734 PGlite transactional invariants: immutability, rollback, and receipt guard',async()=>{
+test('#731/#734 PGlite synthetic model DDL invariants: immutability, rollback, and receipt guard',async()=>{
  const db=new PGlite();
  await db.exec(`
   CREATE TABLE owner_approvals (
@@ -325,20 +317,32 @@ test('4096 #735-inspired release retention matrix + PGlite 0051 migration enforc
   [true,1,true],[false,1,true],[true,0,true],[true,5001,true],
   [true,1,false],[true,5000,true],[true,42,true],[false,42,false]
  ];
- const validSha=/^[a-f0-9]{40}$/;
- const validTarget=/^hatchable-v[1-9][0-9]{0,8}$/;
- const validDigest=/^sha256:[a-f0-9]{64}$/;
  let admitted=0,rejected=0;
  matrix4096([targets,shaModes,digestModes,flags],([target,sm,dm,[readback,count,grantOk]],i)=>{
   const sha=sm==='valid'?sha256('commit:'+i).slice(0,40):sm==='short'?'abc':sm==='uppercase'?'A'.repeat(40):'z'.repeat(40);
   const dig=dm==='valid'?'sha256:'+sha256('art:'+i):dm==='no-prefix'?sha256('art:'+i):'sha256:deadbeef';
-  const ok=validTarget.test(target)&&validSha.test(sha)&&validDigest.test(dig)&&readback===true&&count>=1&&count<=5000&&grantOk===true;
-  if(ok)admitted++; else rejected++;
+  const req={
+   key:`rel-rcpt-${i.toString(36).padStart(6,'0')}`,
+   target,
+   sourceSha:sha,
+   artifactDigest:dig,
+   manifestFileCount:count,
+   independentReadback:readback,
+  };
+  const normalized=normalizeDeploymentReceiptRequest(req);
+  if(normalized&&grantOk===true){
+   const resUri=deploymentReceiptResource(req);
+   assert.ok(resUri.includes(target)&&resUri.includes(sha)&&resUri.includes(dig));
+   admitted++;
+  }else{
+   if(!normalized)assert.throws(()=>deploymentReceiptResource(req),/deployment-receipt-request-invalid/);
+   rejected++;
+  }
  });
  assert.equal(admitted+rejected,4096);
  assert.ok(admitted>0&&rejected>0);
 
- // Execute actual 0051_deployment_release_receipts.sql in isolated PGlite
+ // Execute actual 0051_deployment_release_receipts.sql in isolated PGlite (minimal synthetic prerequisite DDL)
  const db=new PGlite();
  await db.exec(`
   CREATE TABLE brain_authority_grants (

@@ -287,13 +287,15 @@ test('4096 merge-inventory-admission diagnostic classification vectors',()=>{
   assert.equal(res.authorizesMerge,false);
   assert.equal(res.productionAccepted,false);
   const validObs=rOk&&obsCnt>=1&&obsCnt<=80&&complete&&fileCnt===obsCnt&&status!=='renamed';
+  const highRisk=obsPaths.some(p=>trustRe.test(p)||p.startsWith('scripts/'));
   if(!validObs){
    assert.equal(res.status,'held');
-  }else if(obsPaths.some(p=>trustRe.test(p))){
+  }else if(highRisk){
    assert.equal(res.status,'held');
    assert.equal(res.reason,'independent-review-required');
   }else{
-   assert.ok(['observed-routine-paths','held'].includes(res.status));
+   assert.equal(res.status,'observed-routine-paths');
+   assert.equal(res.reason,'inventory-and-paths-match');
   }
  });
 });

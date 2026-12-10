@@ -298,14 +298,14 @@ test('4096 council-role-attestation Ed25519 signing, verification & tamper vecto
   assert.equal(count, 4096);
 });
 
-test('4096 provider-authority authorization plan & credential-redaction vectors', () => {
+test('128 unique provider-authority authorization plan & credential-redaction vectors', () => {
   assert.deepEqual(supportedProviders(), ['github', 'datadog', 'huggingface']);
   const providers = ['github', 'GitHub', 'datadog', 'DATADOG', 'huggingface', 'HuggingFace', 'openai', ''];
   const keyLengths = [0, 15, 16, 32];
   const flags = [undefined, '0', '1', 'true'];
 
   let count = 0;
-  for (let i = 0; i < 4096; i++) {
+  for (let i = 0; i < 128; i++) {
     const rawProvider = providers[i & 7];
     const keyLen = keyLengths[(i >> 3) & 3];
     const flag = flags[(i >> 5) & 3];
@@ -332,5 +332,5 @@ test('4096 provider-authority authorization plan & credential-redaction vectors'
     }
     count++;
   }
-  assert.equal(count, 4096);
+  assert.equal(count, 128);
 });

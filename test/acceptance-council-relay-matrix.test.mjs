@@ -184,22 +184,47 @@ test('4096 relay-checkpoint normalizeRange, indexRows & planAcknowledgments vect
  const headerModes=['exact','bad-col0','extra-col','missing-hdr','exact','exact','exact','exact'];
  const rowShapes=['valid-2','empty-row','short-row','dup-id','blank-id','valid-1','valid-2','valid-1'];
  const ackCases=[
-  ['m-1',true],['m-2',false],['m-99',true],['',false],
-  ['m-1',false],['m-2',true],['m-1',true],['m-2',false]
+  ['m-1','Gemini','ChatGPT','review','none'],
+  ['m-1','Gemini (session-declared)','Gemini / ChatGPT','review','direct-ack'],
+  ['m-1','Gemini','ChatGPT','review','reply-ref'],
+  ['m-1','Gemini','ChatGPT','review','reply-unref'],
+  ['m-1','Gemini','ChatGPT','ack','none'],
+  ['m-1','ChatGPT','Gemini','review','none'],
+  ['m-2','Gemini','ChatGPT','review','none'],
+  ['m-99','Gemini','ChatGPT','review','conflict-ack']
  ];
- matrix4096([[0,1,2,0,1,2,0,1],headerModes,rowShapes,ackCases],([specIdx,hMode,rShape,[startId,ackFlag]],i)=>{
+ matrix4096([[0,1,2,0,1,2,0,1],headerModes,rowShapes,ackCases],([specIdx,hMode,rShape,[startId,sender,recipient,msgType,dedupMode]],i)=>{
   const s=tabSpecs[specIdx];
   const hdr=hMode==='exact'?[...s.header]
    :hMode==='bad-col0'?['WRONG',...s.header.slice(1)]
    :hMode==='extra-col'?[...s.header,'Extra']
    :[];
-  const mkRow=(id,idx)=>Array.from({length:s.header.length},(_,c)=>c===0?id:`v-${idx}-${c}`);
-  const rows=rShape==='valid-2'?[hdr,mkRow('m-1',1),mkRow('m-2',2)]
+  const mkMsgRow=(id,corr,snd,rcp,typ,body,st='pending')=>[
+   id,corr,'2026-12-10T00:00:00Z',snd,rcp,typ,body,st,'https://github.com/michaeljwilliams0123/Ultron.MW/pull/738'
+  ];
+  const mkGenericRow=(id,idx)=>Array.from({length:s.header.length},(_,c)=>c===0?id:`v-${idx}-${c}`);
+  const mkRow=(id,idx)=>s.tab==='Messages'
+   ?mkMsgRow(id,'corr-1',sender,recipient,msgType,`Proposal ${id} payload ${idx}`)
+   :mkGenericRow(id,idx);
+
+  let rows=rShape==='valid-2'?[hdr,mkRow('m-1',1),mkRow('m-2',2)]
    :rShape==='valid-1'?[hdr,mkRow('m-1',1)]
    :rShape==='empty-row'?[hdr,[]]
    :rShape==='short-row'?[hdr,['m-1']]
    :rShape==='dup-id'?[hdr,mkRow('m-1',1),mkRow('m-1',2)]
    :[hdr,mkRow('',1)];
+
+  if(s.tab==='Messages'&&(rShape==='valid-2'||rShape==='valid-1')){
+   if(dedupMode==='direct-ack'){
+    rows.push(mkMsgRow('CG-ACK-m-1','corr-1','ChatGPT','Gemini','ack','Acknowledged m-1','ack'));
+   }else if(dedupMode==='conflict-ack'){
+    rows.push(mkMsgRow('CG-ACK-m-1','corr-wrong','ChatGPT','Gemini','ack','Mismatched ack','ack'));
+   }else if(dedupMode==='reply-ref'){
+    rows.push(mkMsgRow('cg-1','corr-1','ChatGPT','Gemini','review','Reviewed m-1 findings','ack'));
+   }else if(dedupMode==='reply-unref'){
+    rows.push(mkMsgRow('cg-1','corr-1','ChatGPT','Gemini','review','General correlation note','pending'));
+   }
+  }
 
   const rng=`${s.tab}!A1:${s.col}${rows.length}`;
   if(hMode==='missing-hdr'){
@@ -213,13 +238,31 @@ test('4096 relay-checkpoint normalizeRange, indexRows & planAcknowledgments vect
    const idx=indexRows(dataRows,s.tab);
    assert.equal(idx.size,dataRows.length);
    if(s.tab==='Messages'&&rShape!=='short-row'){
-    const msgRows=dataRows.map(r=>[r[0],r[1],r[2],r[3],r[4],r[5],r[6],ackFlag?'ack':'pending',r[8]]);
-    if(startId==='m-1'||(startId==='m-2'&&rShape==='valid-2')){
-     const plan=planAcknowledgments(msgRows,startId);
-     assert.ok(Array.isArray(plan));
-    }else{
-     assert.throws(()=>planAcknowledgments(msgRows,startId),/RELAY_READ_INCOMPLETE/);
+    const startExists=startId==='m-1'||(startId==='m-2'&&rShape==='valid-2');
+    if(!startExists){
+     assert.throws(()=>planAcknowledgments(dataRows,startId),/RELAY_READ_INCOMPLETE/);
+     return;
     }
+    if(dedupMode==='conflict-ack'&&sender.startsWith('Gemini')&&recipient.includes('ChatGPT')&&msgType==='review'){
+     assert.throws(()=>planAcknowledgments(dataRows,startId),/RELAY_DEDUP_CONFLICT/);
+     return;
+    }
+    const plan=planAcknowledgments(dataRows,startId);
+    const eligibleSender=sender==='Gemini'||sender==='Gemini (session-declared)';
+    const eligibleRecipient=recipient.split('/').map(x=>x.trim()).includes('ChatGPT');
+    const eligibleType=msgType!=='ack';
+    const eligible=eligibleSender&&eligibleRecipient&&eligibleType;
+    const expectedIds=[];
+    if(eligible){
+     if(startId==='m-1'&&dedupMode!=='direct-ack'&&dedupMode!=='reply-ref')expectedIds.push('m-1');
+     if(rShape==='valid-2')expectedIds.push('m-2');
+    }
+    const hasChatgptReply=['direct-ack','conflict-ack','reply-ref','reply-unref'].includes(dedupMode);
+    const expectedDisp=hasChatgptReply?'REVIEW_CORRELATION':'REVIEW_SUBSTANCE';
+    assert.deepEqual(
+     plan.map(p=>({id:p.messageId,ackId:p.ackId,correlation:p.correlation,disposition:p.disposition})),
+     expectedIds.map(id=>({id,ackId:`CG-ACK-${id}`,correlation:'corr-1',disposition:expectedDisp}))
+    );
    }
   }else{
    assert.throws(()=>indexRows(dataRows,s.tab));
