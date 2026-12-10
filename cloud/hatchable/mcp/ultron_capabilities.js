@@ -1,5 +1,5 @@
 import {CAPABILITIES} from 'lib/brain-core.js';
-import {MCP_CAPABILITIES} from 'lib/mcp-capability-registry.js';
+import {MCP_CAPABILITIES,buildUniversalCatalog} from 'lib/mcp-capability-registry.js';
 
 export const access='admin';
 export default {
@@ -11,6 +11,7 @@ export default {
   return {
    schema:'ultron.mcp-capabilities.v1',
    operations:MCP_CAPABILITIES,
+   universalCatalog:buildUniversalCatalog(CAPABILITIES),
    objectives:CAPABILITIES.filter(capability=>queue.has(capability.id)).map(capability=>({
     id:capability.id,kind:capability.kind,effect:capability.effect,
     description:capability.description,tool:'ultron_queue'

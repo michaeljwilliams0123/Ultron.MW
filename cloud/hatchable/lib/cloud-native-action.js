@@ -3,7 +3,7 @@ const KEY=/^[a-z][a-z0-9_.:-]{7,119}$/;
 const KINDS=new Set(['goal','observation','decision']);
 const FINGERPRINT=/^[a-f0-9]{64}$/;
 
-function copy(raw){
+export function normalizeCloudNoteRequest(raw){
  if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
  let fields;try{fields=Object.getOwnPropertyDescriptors(raw);}catch{return null;}
  if(Object.keys(fields).sort().join(',')!==
@@ -31,7 +31,7 @@ async function digest(value){
  return [...hash].map(byte=>byte.toString(16).padStart(2,'0')).join('');
 }
 export async function cloudNoteBinding(raw){
- const input=copy(raw);
+ const input=normalizeCloudNoteRequest(raw);
  if(!input)throw Error('invalid-cloud-action');
  return {input,fingerprint:await digest(input)};
 }
@@ -68,7 +68,7 @@ const pending=reason=>Object.freeze({status:'reconcile-required',reason,
 
 /** Replay is read-only. A lost database response is resolved by keyed readback. */
 export async function executeCloudNote({db,request}={}){
- const input=copy(request);
+ const input=normalizeCloudNoteRequest(request);
  if(!input||typeof db?.query!=='function')return held('invalid-cloud-action');
  const fingerprint=await digest(input);
  if(!FINGERPRINT.test(fingerprint))return held('invalid-cloud-action');
@@ -107,4 +107,12 @@ export async function executeCloudNote({db,request}={}){
  return Object.freeze({status:'completed',operation:'cloud.note.create',
   noteId:stored.id,receiptId:stored.receiptId,
   reused:failed||response.rows.length===0,productionAccepted:false});
+}
+
+// Keep both HTTP entrypoints aligned with the same durable result.
+export function cloudNoteHttpStatus(result){
+ return result.status==='completed'?(result.reused?200:201):
+  result.status==='reconcile-required'?503:
+  result.reason==='idempotency-conflict'?409:
+  result.reason==='owner-profile-or-stop-denied'?403:400;
 }
