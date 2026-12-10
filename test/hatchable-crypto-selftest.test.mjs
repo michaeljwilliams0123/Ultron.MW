@@ -69,3 +69,27 @@ test('a verifier accepting tampered messages fails negative probes',()=>{
  assert.equal(results.filter(x=>x.passed).length,9);
  assert.ok(results.filter(x=>!x.expectedVerified).every(x=>x.passed===false));
 });
+
+test('non-boolean bridge responses never qualify as successful verification or denial',()=>{
+ for(const response of [undefined,null,0,1,'false','true',{}]){
+  const results=runPublicCryptoSelftest({createVerifier(){return {
+   update(){},end(){},verify(){return response}
+  }}});
+  assert.equal(results.length,18);
+  assert.ok(results.every(row=>row.passed===false));
+ }
+});
+test('verify-stage exceptions are failures even for expected denials',()=>{
+ const results=runPublicCryptoSelftest({createVerifier(){return {
+  update(){},end(){},verify(){throw Error('verification unavailable')}
+ }}});
+ assert.equal(results.length,18);
+ assert.ok(results.every(row=>row.passed===false&&row.stage==='verify'));
+});
+test('missing member identity is denied without diagnostic results',async()=>{
+ const response=mock();
+ await handler({method:'GET'},response);
+ assert.equal(response.statusCode,403);
+ assert.equal(response.headers['Cache-Control'],'private, no-store');
+ assert.equal(response.body.results,undefined);
+});
