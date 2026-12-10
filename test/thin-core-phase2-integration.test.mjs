@@ -480,6 +480,7 @@ test('Phase 2 native PostgreSQL 16: synthetic retention, rollback and reservatio
   const literal = (v) => {
     if (v === null) return 'NULL';
     if (typeof v === 'number' && Number.isFinite(v)) return String(v);
+    if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
     if (typeof v === 'string') return "'" + v.replaceAll("'", "''") + "'";
     throw Error('unsupported-fixture');
   };
