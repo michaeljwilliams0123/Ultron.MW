@@ -1,0 +1,5 @@
+# Live catalog scoring checkpoint
+
+67 application tables plus one view, 67 matched manifest assets. Initial domain-level ratings are provisional, not individual dependency audits. Conservative protected classification covers 49 assets; 18 remaining assets are not automatically eligible for retirement. Observed retained-record activity: 29 empty stores, 32 recent, 3 unknown timestamp fields. S0 49, S1 4, S2 3, S3 11. No actual invocation telemetry is inferred from retained records. Keep the input and output snapshots private; the manifest includes schema names and qualitative ratings only.
+
+Run `node scripts/capability-inventory.mjs docs/research/db-consolidation-wave0/capability-inventory.json /private/path/usage.json` with a private JSON array of {id,rows,count30,last,asOf}. Unknown or missing evidence is visible; duplicate IDs fail closed; unmatched IDs return nonzero. Run `node --test test/capability-priority.test.mjs test/capability-inventory.test.mjs` (17 passing). No runtime routing, permission, DDL, or retirement changes.
