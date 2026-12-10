@@ -137,7 +137,7 @@ jobs:
         env:
           ULTRON_POSTGRES_TEST: '1'
           ULTRON_POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
-        run: node --test --test-concurrency=1 test/hatchable-acceptance-postgres.test.mjs test/hatchable-heldout-postgres.test.mjs test/hatchable-owner-stop-postgres.test.mjs test/hatchable-completion-readback-postgres.test.mjs test/hatchable-process-recovery-postgres.test.mjs test/mahoraga-process-recovery-postgres.test.mjs test/repair-pr-postgres-live.test.mjs test/continuum-outbox-postgres.test.mjs test/hatchable-cloud-action-postgres.test.mjs test/signed-event-admission-postgres.test.mjs test/admin-sandbox-multisession-postgres.test.mjs
+        run: node --test --test-concurrency=1 test/hatchable-acceptance-postgres.test.mjs test/hatchable-heldout-postgres.test.mjs test/hatchable-owner-stop-postgres.test.mjs test/hatchable-completion-readback-postgres.test.mjs test/hatchable-process-recovery-postgres.test.mjs test/mahoraga-process-recovery-postgres.test.mjs test/repair-pr-postgres-live.test.mjs test/continuum-outbox-postgres.test.mjs test/hatchable-cloud-action-postgres.test.mjs test/signed-event-admission-postgres.test.mjs test/admin-sandbox-multisession-postgres.test.mjs test/thin-core-phase2-integration.test.mjs
       - name: Composio SDK isolated package and zero-cost canary checks
         run: |
           node -e "const [a,b,c]=process.versions.node.split('.').map(Number);if(a<22||(a===22&&(b<22||(b===22&&c<3))))process.exit(1)"

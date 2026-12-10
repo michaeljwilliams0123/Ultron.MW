@@ -1,5 +1,5 @@
 // Phase 2 Transactional Thin Core Integration Suite (#725)
-// Combines Wave 1 consolidation + writer cutover (G6-G10) with the 26-table
+// Combines Wave 1 consolidation + writer cutover (G6-G10) with the 32-public-table
 // Thin Core target schema and T1-T10 transactional invariants in PGlite and
 // native PostgreSQL 16 (ULTRON_POSTGRES_TEST=1).
 
@@ -20,12 +20,13 @@ function readCloudFile(relPath) {
   return readFileSync(new URL(relPath, CLOUD_DIR), 'utf8');
 }
 
+// Release and provider-effect controls stay physically separate until replacement contracts are verified.
+// This is a synthetic retention candidate, not deployable DDL.
 const RETIRED_TABLES = [
   'brain_admin_passkey_capabilities',
   'brain_admin_passkey_stepup_challenges',
   'brain_admin_sandbox_executor_bindings',
   'brain_admin_sandbox_intent_tickets',
-  'brain_autonomous_release_claims',
   'brain_autonomous_repair_events',
   'brain_autonomous_repairs',
   'brain_composio_principals',
@@ -33,12 +34,10 @@ const RETIRED_TABLES = [
   'brain_composio_sessions',
   'brain_continuum_receipts',
   'brain_deep_objectives',
-  'brain_deployment_release_receipts',
   'brain_destiny_completions',
   'brain_github_approval_nonces',
   'brain_github_deep_mutations',
   'brain_mcp_mutations',
-  'brain_mcp_provider_writes',
   'brain_merge_policy_challenges',
   'brain_omni_advisory_signatures',
   'brain_omni_candidate_tools',
@@ -48,12 +47,9 @@ const RETIRED_TABLES = [
   'brain_owner_passkey_challenges',
   'brain_owner_passkey_enrollments',
   'brain_owner_passkeys',
-  'brain_release_dispatch_nonces',
-  'brain_release_dispatch_windows',
   'brain_research_observations',
   'brain_standing_merge_policies',
   'brain_standing_policy_challenges',
-  'brain_standing_release_policies',
   'browser_acceptance_effects',
   'council_room_jobs',
   'council_room_messages',
@@ -354,7 +350,7 @@ BEGIN
 END $$;
 `;
 
-test('Phase 2 Thin Core Integration (74 -> 26 + G8 Writer Cutover + T1-T10 in PGlite)', async () => {
+test('Phase 2 release-retention candidate (74 -> 32, focused synthetic contracts)', async () => {
   const db = new PGlite();
   try {
     const files = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
@@ -403,10 +399,10 @@ test('Phase 2 Thin Core Integration (74 -> 26 + G8 Writer Cutover + T1-T10 in PG
       ['3'.repeat(64), '2'.repeat(64), 'a'.repeat(40)]
     );
 
-    // Apply Phase 2 74 -> 26 consolidation
+    // Apply Phase 2 74 -> 32 consolidation
     await applyReceiptHub(db);
     await db.exec(councilAndThinCoreSql);
-    assert.deepEqual(await counts(db), { physical: 26, app: 25, views: 0 });
+    assert.deepEqual(await counts(db), { physical: 32, app: 31, views: 0 });
 
     // Verify historical rows conserved in hub + observation attempts
     assert.equal((await db.query("SELECT count(*)::int AS n FROM brain_evidence_receipt_hub")).rows[0].n, 3);
@@ -452,8 +448,9 @@ test('Phase 2 Thin Core Integration (74 -> 26 + G8 Writer Cutover + T1-T10 in PG
     );
     assert.equal(updatedAttempt.rows.length, 1);
 
-    // T1-T10 Transactional Thin Core invariants alongside the 26-table schema
+    // T1-T10 Transactional Thin Core invariants alongside the 32-public-table schema
     await db.exec(thinCoreContractDdl);
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema') AND table_type='BASE TABLE'")).rows[0].n,36,'all user schemas, including four separate test-contract tables');
     const head = 'a'.repeat(40), effect = 'c'.repeat(40), res = 'fixture/repo#1';
     await db.query(
       "INSERT INTO thin_core_contract.approvals(id,principal,resource,head,operation,paid_cents,version,expires_at) VALUES('a','fixture-owner',$1,$2,'squash',0,1,clock_timestamp()+interval '1 hour')",
@@ -467,7 +464,7 @@ test('Phase 2 Thin Core Integration (74 -> 26 + G8 Writer Cutover + T1-T10 in PG
   }
 });
 
-test('Phase 2 native PostgreSQL 16: 74 -> 26 consolidation, full-wave rollback, G8 cutover & T1-T10 contention', { skip: process.env.ULTRON_POSTGRES_TEST !== '1', timeout: 180000 }, async () => {
+test('Phase 2 native PostgreSQL 16: synthetic retention, rollback and reservation contention', { skip: process.env.ULTRON_POSTGRES_TEST !== '1', timeout: 180000 }, async () => {
   const run = promisify(execFile);
   const container = assertEphemeralPostgresService({
     containerId: process.env.ULTRON_POSTGRES_CONTAINER_ID,
@@ -483,6 +480,7 @@ test('Phase 2 native PostgreSQL 16: 74 -> 26 consolidation, full-wave rollback, 
   const literal = (v) => {
     if (v === null) return 'NULL';
     if (typeof v === 'number' && Number.isFinite(v)) return String(v);
+    if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
     if (typeof v === 'string') return "'" + v.replaceAll("'", "''") + "'";
     throw Error('unsupported-fixture');
   };
@@ -512,12 +510,12 @@ test('Phase 2 native PostgreSQL 16: 74 -> 26 consolidation, full-wave rollback, 
     await sql('postgres', 'CREATE DATABASE ' + clone + ' TEMPLATE ' + name); cloned = true;
     await applyReceiptHub(adapter);
     await adapter.exec(councilAndThinCoreSql);
-    assert.equal(await sql(name, "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"), '26');
-    assert.equal(await sql(name, "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' AND table_name <> '__hatchable_migrations'"), '25');
+    assert.equal(await sql(name, "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"), '32');
+    assert.equal(await sql(name, "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' AND table_name <> '__hatchable_migrations'"), '31');
 
-    // G10 full-wave 74 -> 26 transactional rollback on cloned DB
+    // G10 full-wave 74 -> 32 transactional rollback on cloned DB
     await sql(clone, 'BEGIN;\n' + captured.join(';\n') + `;\nDO $$ BEGIN
-      IF (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE') <> 26
+      IF (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE') <> 32
       THEN RAISE EXCEPTION 'unexpected-phase2-count'; END IF;
     END $$;\nROLLBACK;`);
     assert.equal(await sql(clone, "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"), '74');
@@ -554,9 +552,29 @@ test('Phase 2 native PostgreSQL 16: 74 -> 26 consolidation, full-wave rollback, 
     holder.stdin.end('COMMIT;\n');
     assert.equal((await done).code, 0);
     assert.equal(await contender, 'HELD');
-    console.log(JSON.stringify({ phase2Integrated: true, physicalTables: 26, appTables: 25, nativeRollback: true, nativeMultiSessionContention: true }));
+    console.log(JSON.stringify({ productionAccepted: false, publicPhysicalTables: 32, appTables: 31, nativeRollback: true, nativeMultiSessionContention: true }));
   } finally {
     if (cloned) await sql('postgres', 'DROP DATABASE ' + clone + ' WITH (FORCE)');
     if (created) await sql('postgres', 'DROP DATABASE ' + name + ' WITH (FORCE)');
   }
+});
+
+test('Phase 2 retirement must preserve historical release attestation and its immutable guard', async()=>{
+ const db=new PGlite();
+ try{
+  await db.exec('CREATE TABLE __hatchable_migrations(filename text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
+  for(const file of readdirSync(MIGRATIONS_DIR).filter(f=>f.endsWith('.sql')).sort())await db.exec(readFileSync(new URL(file,MIGRATIONS_DIR),'utf8'));
+  await db.query("INSERT INTO brain_authority_grants(grant_id,objective_id,actor,operation,resource,policy_sha,expires_at) VALUES('fixture-grant','fixture-objective','fixture-owner','cloud.deploy','hatchable-v191',$1,now()+interval '1 hour')",['a'.repeat(64)]);
+  await db.query("INSERT INTO brain_deployment_release_receipts(receipt_key,target,source_sha,artifact_digest,manifest_file_count,independent_readback,grant_id,policy_sha,profile_version,stop_version) VALUES('fixture-release','hatchable-v191',$1,$2,326,true,'fixture-grant',$3,7,5)",['b'.repeat(40),'sha256:'+'c'.repeat(64),'a'.repeat(64)]);
+  const before=(await db.query("SELECT to_jsonb(r) AS row FROM brain_deployment_release_receipts r")).rows;
+  assert.equal(before.length,1);
+  await applyReceiptHub(db);
+  await db.exec(councilAndThinCoreSql);
+  const exists=(await db.query("SELECT to_regclass('public.brain_deployment_release_receipts') IS NOT NULL AS present")).rows[0].present;
+  assert.equal(exists,true,'historical release receipt table vanished without a replacement adapter');
+  assert.deepEqual((await db.query("SELECT to_jsonb(r) AS row FROM brain_deployment_release_receipts r")).rows,before);
+  await assert.rejects(db.query("DELETE FROM brain_deployment_release_receipts WHERE receipt_key='fixture-release'"),/deployment-release-receipt-immutable/);
+  await assert.rejects(db.query("DELETE FROM brain_authority_grants WHERE grant_id='fixture-grant'"),/foreign key/i);
+  for(const t of ["brain_deployment_release_receipts","brain_autonomous_release_claims","brain_standing_release_policies","brain_release_dispatch_nonces","brain_release_dispatch_windows","brain_mcp_provider_writes"])assert.equal((await db.query("SELECT to_regclass($1) IS NOT NULL AS present",['public.'+t])).rows[0].present,true);
+ }finally{await db.close();}
 });
