@@ -17,6 +17,7 @@
    routes:[
     ['/passkey-owner.html','Owner passkeys'],
     ['/owner-mobile.html','Mobile setup'],
+    ['/admin-sandbox-owner.html','Admin sandbox proof'],
     ['/release-owner.html','Release verification'],
     ['/github-pr-comment-canary.html','GitHub App canary'],
     ['/execution-canary.html','Execution canary'],
