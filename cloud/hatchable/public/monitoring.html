@@ -40,6 +40,7 @@
 @media(max-width:740px){.monitor-grid{grid-template-columns:1fr}.monitor{padding:20px 16px}}
 </style>
 <script src="/workspace-shell.js" defer></script>
+<script src="/sign-in.js" defer></script>
 </head>
 <body>
 <main class="monitor" id="u-main-content">
@@ -51,12 +52,18 @@
   </div>
   <button type="button" id="monitor-refresh">Refresh evidence</button>
  </div>
+ <div data-sign-in-card id="monitor-sign-in"></div>
  <p id="monitor-observed" class="monitor-muted" role="status" aria-live="polite">Evidence has not been checked.</p>
  <section class="monitor-grid" aria-label="Live evidence">
   <article class="monitor-card" id="monitor-runtime" data-state="unknown">
    <h2>Hatchable / Cloud Brain</h2><strong id="monitor-runtime-state">Not checked</strong>
    <p id="monitor-runtime-detail">Runtime availability only; not the result of a full task execution.</p>
    <small>Source: /api/brain/status-public</small>
+  </article>
+  <article class="monitor-card" id="monitor-scheduler" data-state="unknown">
+   <h2>Hatchable / Scheduler timing</h2><strong id="monitor-scheduler-state">Not checked</strong>
+   <p id="monitor-scheduler-detail">Completion coverage and pickup timing are separate. Recovery runs are not proof of primary scheduler acceptance.</p>
+   <small>Source: /api/brain/scheduler-audit (owner)</small>
   </article>
   <article class="monitor-card" id="monitor-edge" data-state="unknown">
    <h2>Cloudflare / Staging ingress</h2><strong id="monitor-edge-state">Not checked</strong>
@@ -137,6 +144,22 @@
    if(d && d.status==='paused')return ['Paused','Runtime reports a pause; no task execution should be inferred.','hold'];
    return ['Unavailable','Runtime did not confirm an active state.','unavailable'];
   }},
+  {id:'scheduler',path:'/api/brain/scheduler-audit',read:d=>{
+   const valid=(w,h)=>{
+    const fields=['expectedSlots','recordedSlots','missingSlots','completedSlots','pendingSlots','historicalReconciled','pickupSloBreaches','onTimeFirstAttemptCandidates','onTime60sFirstAttemptCandidates'];
+    return w?.windowHours===h&&typeof w.windowEndSlot==='string'&&fields.every(k=>Number.isSafeInteger(w[k])&&w[k]>=0)&&
+     w.expectedSlots===h&&w.recordedSlots+w.missingSlots===h&&w.completedSlots+w.pendingSlots<=w.recordedSlots&&
+     w.historicalReconciled<=w.recordedSlots&&w.pickupSloBreaches<=w.recordedSlots&&
+     w.onTime60sFirstAttemptCandidates<=w.onTimeFirstAttemptCandidates&&w.onTimeFirstAttemptCandidates<=w.completedSlots;
+   };
+   if(d?.schema!=='ultron.scheduler-audit.v1'||!valid(d.last24h,24)||!valid(d.last7d,168))
+    return ['Unverified','Scheduler audit returned missing or inconsistent evidence.','unknown'];
+   const summary=w=>w.completedSlots+'/'+w.expectedSlots+' completed; '+w.pickupSloBreaches+' pickup breaches; '+w.missingSlots+' missing; '+w.onTime60sFirstAttemptCandidates+'/'+w.expectedSlots+' within 60s on first attempt; '+w.historicalReconciled+' historical reconciliations.';
+   const degraded=[d.last24h,d.last7d].some(w=>w.pickupSloBreaches>0||w.missingSlots>0||w.completedSlots<w.expectedSlots||w.onTime60sFirstAttemptCandidates<w.expectedSlots||w.historicalReconciled>0);
+   return [degraded?'Timing gaps observed':'Timing candidates observed',
+    '24h: '+summary(d.last24h)+' 7d: '+summary(d.last7d)+' Closed window: '+d.last24h.windowEndSlot+'. Recovery and first-attempt candidates do not establish acceptance.',
+    degraded?'hold':'unknown'];
+  }},
   {id:'edge',path:'/api/brain/cloudflare-edge-health',read:d=>{
    if(d && d.state==='observed' && d.executionAuthorized===false && d.ingressAccepting===true)
     return ['Ingress accepting','Staging admission observed. This does not grant execution or GitHub access.','healthy'];
@@ -171,7 +194,7 @@
    const response=await fetch(s.path,{method:'GET',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
    if(!response.ok){
     const auth=response.status===401||response.status===403;
-    set(s.id,auth?'Owner sign-in required':'Readback unavailable',auth?'Protected route returned HTTP '+response.status+'.':'Endpoint returned HTTP '+response.status+'.','unknown');
+    set(s.id,response.status===403?'Owner access required':auth?'Owner sign-in required':'Readback unavailable',auth?'Protected route returned HTTP '+response.status+'.':'Endpoint returned HTTP '+response.status+'.','unknown');
     return;
    }
    const data=await response.json();
