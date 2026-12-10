@@ -1,14 +1,15 @@
-import {db} from 'hatchable';
+import {db,api} from 'hatchable';
+import {createAuthenticatedGithubReleaseFetch} from 'lib/github-operator-release-fetch.js';
 import {recordGovernanceAcceptance} from 'lib/governance-acceptance.js';
 
 export const access='admin';
 export const methods=['POST'];
 const GH='https://api.github.com/repos/michaeljwilliams0123/Ultron.MW';
-const HEADERS={Accept:'application/vnd.github+json','User-Agent':'UltronMW-Governance-Acceptance'};
+const fetchGithub=createAuthenticatedGithubReleaseFetch({call:(name,args)=>api.call(name,args)});
 const SHA=/^[a-f0-9]{40}$/;
 
 async function github(path){
- const response=await fetch(GH+path,{headers:HEADERS,signal:AbortSignal.timeout(12000)});
+ const response=await fetchGithub(GH+path,{method:'GET'});
  if(!response.ok)throw Error('github-status-'+response.status);
  return response.json();
 }

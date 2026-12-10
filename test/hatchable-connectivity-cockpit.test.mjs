@@ -134,3 +134,37 @@ test('CONNECT-06: issue-comment workflow flood cannot hide successful current-ma
  assert.equal(value.ci.runId,41879685232);
  assert.equal(value.ci.sourceSha,latestMain);
 });
+
+test('HTTP and MCP connectivity use the bounded broker, not anonymous fetch',async()=>{
+ const key=Symbol.for('ultron.connectivity.route.fixture');
+ const oldFetch=globalThis.fetch;const calls=[];
+ const broker={async call(name,request){
+  assert.equal(name,'github_operator');assert.equal(request.method,'GET');
+  calls.push(request.path);
+  const url=new URL('https://api.github.com'+request.path);
+  for(const [k,v] of Object.entries(request.query||{}))url.searchParams.set(k,v);
+  const r=await healthyFetch(url.href);return {status:r.status,body:await r.json()};
+ }};
+ globalThis[key]={db:mockDB,api:broker};
+ globalThis.fetch=async()=>{throw Error('anonymous fetch prohibited')};
+ try{
+  const root=new URL('../cloud/hatchable/',import.meta.url);
+  const sdk='data:text/javascript;base64,'+Buffer.from("export const {db,api}=globalThis[Symbol.for('ultron.connectivity.route.fixture')];").toString('base64');
+  async function load(path){
+   const s=readFileSync(new URL(path,root),'utf8')
+    .replace("'hatchable'",JSON.stringify(sdk))
+    .replace("'lib/github-operator-release-fetch.js'",JSON.stringify(new URL('lib/github-operator-release-fetch.js',root).href))
+    .replace("'lib/connectivity-view.js'",JSON.stringify(new URL('lib/connectivity-view.js',root).href));
+   return (await import('data:text/javascript;base64,'+Buffer.from(s).toString('base64'))).default;
+  }
+  const http=await load('api/brain/connectivity.js');
+  const response=await http({}, {setHeader(){},json(v){return v},status(){return this}});
+  assert.equal(response.github.mainSha,SHA);assert.equal(response.ci.conclusion,'success');
+  const mcp=await load('mcp/ultron_connectivity.js');
+  const observed=await mcp.handler({}, {db:mockDB});
+  assert.equal(observed.github.mainSha,SHA);assert.equal(observed.ci.conclusion,'success');
+  assert.equal(calls.filter(p=>p.endsWith('/git/ref/heads/main')).length,2);
+  const outage=await mcp.handler({}, {db:mockDB,api:{async call(){throw Error('broker unavailable')}}});
+  assert.equal(outage.github.state,'unavailable');assert.equal(outage.ci.conclusion,null);
+ }finally{delete globalThis[key];globalThis.fetch=oldFetch}
+});
