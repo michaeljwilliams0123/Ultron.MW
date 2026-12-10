@@ -1,0 +1,14 @@
+# Wave 1C direct adapter research and live write evidence
+Base main fbf4ab1d; predecessor research 76b6291. No deployable migrations changed.
+## Executed
+- Direct event harness: 13/13 (10 prior + 3 new), all 62 historical migrations, physical tables 67 -> 64; all three event compatibility views removed. Council reservation/replay/CAS and repair CAS execute direct typed INSERTs, original Omni trigger is redirected and original sequence preserved.
+- Direct receipt harness: 13/13 (9 prior + 4 new), all 62 historical migrations, physical tables 67 -> 63 including Wave 1B event consolidation. Both receipt compatibility views removed; actual HMAC verifier and ACK adapter, actual Ed25519 completion adapter, new receipts, replay, conflict and lost acknowledgment exercised.
+- Seven new direct checks, 37 cumulative distinct checks across Wave 1A–1C. Direct event and receipt cutovers tested in separate scratch sessions, not yet together; projected 63 tables + 1 preexisting view when both applied (64 relations, not a measured integrated count). Physical target remains 48; no extra physical reduction in 1C.
+- Harness issues caught and fixed: module-local verified ACK WeakSet must authenticate in the same module instance; JavaScript replacement-string dollar expansion corrupted SQL dollar quotes, fixed with replacement callback. No guard changed.
+## Live administrative write
+Hatchable v191 /api/brain/governance-acceptance, owner context, source fbf4ab1d0f2f8acb7c931e81ffd2d920f4dc7450, profile16 stop9. New positive-cost denial receipt HTTP201, identical replay HTTP200, independently read back database id 36 and count 1. Key gov:db-consolidation-20261209-01; fingerprint 07b3fb8df05c2925490cc3a77a3be565f06d8aa89f3ba5bb2ca9add92ded7ca9. Provider writes=0, paid cents=0, productionAccepted=false. This proves the denial receipt path, NOT a successful provider administrative mutation.
+## Next
+1. Integrate both direct variants in one database and replace exact production adapter sources in a coordinated candidate; readiness table list in council-wiring.js must change atomically with cutover. Audit all remaining consumers and external SQL clients.
+2. Additional candidates: governance acceptance, browser effect and Composio read receipts; preserve separate keys, original browser IDs, owner actor checks, typed principal/session FKs, and evidence boundaries. Council observations in 0061 remain pending.
+3. Verify quota semantics (Hatchable feedback #2952), native PostgreSQL multi-session concurrency, access grants and backup/restore; design migration prefix before pending 0060–0063. No live DDL or source cutover authorized by these results.
+Context7 PostgreSQL documentation consulted on transaction locks and sequence ownership: https://www.postgresql.org/docs/current/explicit-locking.html and https://www.postgresql.org/docs/current/sql-altersequence.html.
