@@ -22,7 +22,7 @@ export function createGitHubAppJwt({ clientId, privateKey, now = Date.now() } = 
   const current = Math.floor(now / 1000);
   const value = b64({ alg: 'RS256', typ: 'JWT' }) + '.' +
     b64({ iss: clientId, iat: current - 60, exp: current + 540 });
-  const sign = createSign('RSA-SHA256');
+  const sign = createSign('sha256');
   sign.update(value);
   sign.end();
   return value + '.' + sign.sign(privateKey).toString('base64url');

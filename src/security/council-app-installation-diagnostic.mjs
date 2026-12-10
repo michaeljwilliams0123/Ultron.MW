@@ -18,7 +18,7 @@ function makeJwt(appId,pem,now){
  const issued=Math.floor(now/1000);
  const unsigned=b64({alg:'RS256',typ:'JWT'})+'.'+
   b64({iat:issued-30,exp:issued+540,iss:String(appId)});
- const signature=sign('RSA-SHA256',Buffer.from(unsigned),createPrivateKey(pem));
+ const signature=sign('sha256',Buffer.from(unsigned),createPrivateKey(pem));
  return unsigned+'.'+signature.toString('base64url');
 }
 function receipt(status,reason,observedAt,extra={}){
