@@ -34,14 +34,16 @@ SELECT (SELECT to_char(hour_utc,'YYYY-MM-DD"T"HH24:00"Z"') FROM last_due) AS win
  count(*) FILTER(WHERE evidence->>'sloBreach'='true')::int AS pickup_slo_breaches,
  count(*) FILTER(WHERE completion_status='done' AND classification='scheduled'
    AND pickup_lag_seconds BETWEEN 0 AND 900
-   AND evidence->>'primaryOnTime'='true'
+   AND evidence->'primaryOnTime'='true'::jsonb
+   AND evidence->'sloBreach'='false'::jsonb
    AND NOT (jsonb_exists(COALESCE(evidence,'{}'::jsonb),'historicalReconciliation'))
    AND repo_status='done' AND council_status='done'
    AND repo_attempts=1 AND council_attempts=1
    AND repo_source='github-api')::int AS on_time_first_attempt_candidates,
  count(*) FILTER(WHERE completion_status='done' AND classification='scheduled'
    AND pickup_lag_seconds BETWEEN 0 AND 60
-   AND evidence->>'primaryOnTime'='true'
+   AND evidence->'primaryOnTime'='true'::jsonb
+   AND evidence->'sloBreach'='false'::jsonb
    AND NOT (jsonb_exists(COALESCE(evidence,'{}'::jsonb),'historicalReconciliation'))
    AND repo_status='done' AND council_status='done'
    AND repo_attempts=1 AND council_attempts=1
