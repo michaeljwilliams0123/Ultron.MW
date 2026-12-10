@@ -167,3 +167,42 @@ test('unavailable governance evidence identifies its stage and never persists a 
   assert.equal(writes,0);
  }
 });
+
+test('owner governance route uses authenticated broker and persists denial; outage stays fail closed',async()=>{
+ const sdkKey=Symbol.for('ultron.governance.route.fixture');
+ const oldFetch=globalThis.fetch;
+ const db=database(),calls=[];
+ let unavailable=false;
+ globalThis[sdkKey]={db,api:{async call(name,request){
+  calls.push({name,request});
+  if(unavailable)throw Error('broker unavailable');
+  assert.equal(name,'github_operator');
+  assert.equal(request.method,'GET');
+  assert.equal(request.path,'/repos/michaeljwilliams0123/Ultron.MW/git/ref/heads/main');
+  return {status:200,body:{object:{sha:MAIN}}};
+ }}};
+ globalThis.fetch=async()=>{throw Error('anonymous fetch forbidden in route test')};
+ try{
+  const root=new URL('../cloud/hatchable/',import.meta.url);
+  const sdk='data:text/javascript;base64,'+Buffer.from("export const {db,api}=globalThis[Symbol.for('ultron.governance.route.fixture')];").toString('base64');
+  const source=(await readFile(new URL('api/brain/governance-acceptance.js',root),'utf8'))
+   .replace("'hatchable'",JSON.stringify(sdk))
+   .replace("'lib/github-operator-release-fetch.js'",JSON.stringify(new URL('lib/github-operator-release-fetch.js',root).href))
+   .replace("'lib/governance-acceptance.js'",JSON.stringify(new URL('lib/governance-acceptance.js',root).href));
+  const route=(await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))).default;
+  async function invoke(body,handle='michaeljwilliams0123'){
+   let status,payload;const res={status(s){status=s;return this},json(v){payload=v;return v}};
+   await route({member:{handle},body},res);return {status,payload};
+  }
+  assert.equal((await invoke(request(),'other')).status,403);
+  assert.equal(calls.length,0);
+  const first=await invoke(request());assert.equal(first.status,201);
+  assert.equal(first.payload.reason,'positive-cost-denied');
+  assert.equal((await invoke(request())).status,200);
+  assert.equal(calls.length,1);assert.equal(db.receipts.size,1);
+  unavailable=true;
+  const fail=await invoke(request({key:'gov:broker-failure-01'}));
+  assert.equal(fail.status,503);assert.equal(fail.payload.evidenceStage,'github-main-read');
+  assert.equal(db.receipts.size,1);assert.equal(calls.length,2);
+ }finally{delete globalThis[sdkKey];globalThis.fetch=oldFetch}
+});
