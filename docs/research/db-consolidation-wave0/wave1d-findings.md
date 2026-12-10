@@ -1,0 +1,7 @@
+# Wave 1D: integrated direct cutover
+- 18/18 checks passed in one disposable PGlite database over 62 historical migrations. 67 -> 63 physical tables; one remaining public view, 64 relations after all five compatibility views removed simultaneously.
+- Both real adapter families exercise signed ACK, signed Destiny completion, Council reservations, repair CAS, and Omni trigger, including replay, conflict, identity preservation and lost acknowledgment.
+- Live production v191: four concurrent owner POSTs for a stale fencing generation (task 13479, actual 1, supplied 2) all returned HTTP 503 at github-main-read. Zero matching persisted receipts and zero provider writes. This is a failed positive concurrency acceptance, not a pass.
+- Existing Hatchable github_operator OAuth proxy returned HTTP 200 and exact main fbf4ab1d0f2f8acb7c931e81ffd2d920f4dc7450 via owner runtime. Native GitHub read independently matched. Anonymous connectivity returned HTTP 403; authenticated routing is the corrective candidate.
+- Live schema returned 67 table/view names, catalog access denied, information_schema aggregate timed out. Do not infer quota semantics or live physical count from this listing. No DDL or deploy executed.
+- Hatchable migrations run while the old app remains active. Keep compatibility routes during transition, verify consumers have switched before removing old relations. The integrated harness is not a release migration. Native concurrency and quota confirmation remain outstanding.
