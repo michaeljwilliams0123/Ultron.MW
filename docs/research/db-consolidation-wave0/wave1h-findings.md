@@ -17,3 +17,8 @@ Run from repo root with installed pinned PGlite:
 node docs/research/db-consolidation-wave0/wave1h-dispatch-replay-prototype.mjs
 node docs/research/db-consolidation-wave0/wave1h-dispatch-replay-prototype.mjs --historical
 ```
+
+## Native concurrency follow-up
+Hatchable reported PostgreSQL 16.16. A temporary loopback-only native PostgreSQL 16.16 cluster ran the same 62 migrations and integrated consolidation, with 720 synthetic historical rows and 16 independent clients. Seven of seven checks passed: complete rollback and exact row preservation; compatibility-domain race; compatibility-window race; observed lock contention and one successful successor after rollback; direct SQL replay races; and all four pending migrations. Final projected physical count 67. No live records copied. The local cluster was stopped and removed. The beta packaging version is a scratch dependency only; no production dependencies changed.
+
+To reproduce, install `embedded-postgres@16.16.0-beta.19` in a disposable dependency environment and make it available to the research script via the checkout's node_modules. Run `node docs/research/db-consolidation-wave0/wave1h-native-concurrency.mjs`. Port 55432 must be unused. Full authorization CTE tests, integrated production adapter cutover and quota remediation remain outstanding.
