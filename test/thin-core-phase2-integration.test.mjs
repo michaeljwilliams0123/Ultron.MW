@@ -350,7 +350,7 @@ BEGIN
 END $$;
 `;
 
-test('Phase 2 release-retention candidate (73 -> 32, focused synthetic contracts)', async () => {
+test('Phase 2 release-retention candidate (72 -> 32, focused synthetic contracts)', async () => {
   const db = new PGlite();
   try {
     const files = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
@@ -359,7 +359,7 @@ test('Phase 2 release-retention candidate (73 -> 32, focused synthetic contracts
       await db.exec(readFileSync(new URL(f, MIGRATIONS_DIR), 'utf8'));
       await db.query('INSERT INTO __hatchable_migrations(filename) VALUES($1)', [f]);
     }
-    assert.deepEqual(await counts(db), { physical: 73, app: 72, views: 1 });
+    assert.deepEqual(await counts(db), { physical: 72, app: 71, views: 1 });
 
     // Seed historical rows using current v191 writers
     const c06Sql = readCloudFile('api/brain/c06-live-canary.js')
@@ -399,7 +399,7 @@ test('Phase 2 release-retention candidate (73 -> 32, focused synthetic contracts
       ['3'.repeat(64), '2'.repeat(64), 'a'.repeat(40)]
     );
 
-    // Apply Phase 2 73 -> 32 consolidation
+    // Apply Phase 2 72 -> 32 consolidation
     await applyReceiptHub(db);
     await db.exec(councilAndThinCoreSql);
     assert.deepEqual(await counts(db), { physical: 32, app: 31, views: 0 });
@@ -505,7 +505,7 @@ test('Phase 2 native PostgreSQL 16: synthetic retention, rollback and reservatio
       await sql(name, readFileSync(new URL(file, MIGRATIONS_DIR), 'utf8'));
       await sql(name, 'INSERT INTO __hatchable_migrations(filename) VALUES(' + literal(file) + ')');
     }
-    assert.equal(await sql(name, "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"), '73');
+    assert.equal(await sql(name, "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"), '72');
 
     await sql('postgres', 'CREATE DATABASE ' + clone + ' TEMPLATE ' + name); cloned = true;
     await applyReceiptHub(adapter);
@@ -513,12 +513,12 @@ test('Phase 2 native PostgreSQL 16: synthetic retention, rollback and reservatio
     assert.equal(await sql(name, "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"), '32');
     assert.equal(await sql(name, "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' AND table_name <> '__hatchable_migrations'"), '31');
 
-    // G10 full-wave 73 -> 32 transactional rollback on cloned DB
+    // G10 full-wave 72 -> 32 transactional rollback on cloned DB
     await sql(clone, 'BEGIN;\n' + captured.join(';\n') + `;\nDO $$ BEGIN
       IF (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE') <> 32
       THEN RAISE EXCEPTION 'unexpected-phase2-count'; END IF;
     END $$;\nROLLBACK;`);
-    assert.equal(await sql(clone, "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"), '73');
+    assert.equal(await sql(clone, "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"), '72');
 
     // T1-T10 multi-session contention in native PostgreSQL 16
     await sql(name, thinCoreContractDdl);

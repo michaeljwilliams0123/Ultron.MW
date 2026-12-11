@@ -362,13 +362,13 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
   const capacityTrace = [];
 
   try {
-    // 1. MIGRATION REPLAY & G6 MIGRATION RANGE ACCOUNTING (0001-0059z = 63, 0060-0063 = 4)
+    // 1. MIGRATION REPLAY & G6 MIGRATION RANGE ACCOUNTING (0001-0059zz = 64, 0060-0063 = 4)
     const files = readdirSync(MIGRATIONS_DIR)
       .filter((f) => f.endsWith('.sql'))
       .sort();
     const applied = files.filter((f) => f < '0060');
     const pending = files.filter((f) => f >= '0060');
-    assert.equal(applied.length, 63, 'Expected 63 applied migrations (< 0060)');
+    assert.equal(applied.length, 64, 'Expected 64 applied migrations (< 0060)');
     assert.equal(pending.length, 4, 'Expected 4 pending migrations (0060-0063)');
     assert.equal(applied[0].slice(0, 4), '0001');
     assert.equal(applied[applied.length - 1].slice(0, 4), '0059');
@@ -382,9 +382,9 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
       await db.exec(readFileSync(new URL(f, MIGRATIONS_DIR), 'utf8'));
       await db.query('INSERT INTO __hatchable_migrations(filename) VALUES($1)',[f]);
     }
-    assert.equal((await db.query('SELECT count(*)::int AS n FROM __hatchable_migrations')).rows[0].n,63);
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM __hatchable_migrations')).rows[0].n,64);
     const countPreWave1 = await recordBoundary(db, capacityTrace, 'post-0059-baseline');
-    assert.equal(countPreWave1, 66);
+    assert.equal(countPreWave1, 65);
 
     // Seed 1 historical record per receipt domain using v191 writer SQL
     const c06Sql = readCloudFile('api/brain/c06-live-canary.js')
@@ -435,9 +435,9 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
       (err) => err.code === 'CONFLICT_ABORT'
     );
 
-    // 3. RECEIPT HUB CONSOLIDATION (66 -> 67 transient -> 64 after dropping 3 legacy tables)
+    // 3. RECEIPT HUB CONSOLIDATION (65 -> 66 transient -> 63 after dropping 3 legacy tables)
     await applyReceiptHub(db, capacityTrace);
-    assert.equal(await baseTableCount(db),64);
+    assert.equal(await baseTableCount(db),63);
 
     // 4. G7 ROW PRESERVATION & DB-LEVEL DIVERGENT REPLAY CHECK
     const snapAfter = {
@@ -469,8 +469,8 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
       await db.query('INSERT INTO __hatchable_migrations(filename) VALUES($1)',[f]);
       await recordBoundary(db, capacityTrace, `applied-${f}`);
     }
-    assert.equal(await baseTableCount(db), 70);
-    assert.equal((await db.query('SELECT count(*)::int AS n FROM __hatchable_migrations')).rows[0].n,67);
+    assert.equal(await baseTableCount(db), 69);
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM __hatchable_migrations')).rows[0].n,68);
 
     // Use the real 0061 role/operation contract: Sentinel has no execution,
     // while Builder and Steward have independently bound planned executions.
@@ -509,9 +509,9 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
     // 6. G10 ACTUAL TRANSACTIONAL MIGRATION ROLLBACK (BEGIN -> DDL + Backfill + Drop -> ROLLBACK)
     await db.exec('BEGIN');
     await db.exec(councilConsolidationSql);
-    assert.equal(await baseTableCount(db), 69, 'Inside uncommitted migration tx, count drops to 69');
+    assert.equal(await baseTableCount(db), 68, 'Inside uncommitted migration tx, count drops to 68');
     await db.exec('ROLLBACK');
-    assert.equal(await baseTableCount(db), 70, 'Transactional rollback restores table count to 70');
+    assert.equal(await baseTableCount(db), 69, 'Transactional rollback restores table count to 69');
     const councilTableTypeAfterRollback = (
       await db.query("SELECT table_type FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'brain_council_observations'")
     ).rows[0].table_type;
@@ -524,7 +524,7 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
 
     // Now apply Council consolidation permanently and verify G7 Council backfill & compatibility view
     await db.exec(councilConsolidationSql);
-    assert.equal(await recordBoundary(db, capacityTrace, 'post-wave1-council-consolidated'), 69);
+    assert.equal(await recordBoundary(db, capacityTrace, 'post-wave1-council-consolidated'), 68);
     const councilAfter = (
       await db.query('SELECT to_jsonb(t) AS row FROM brain_council_observations t ORDER BY observation_digest')
     ).rows;
@@ -749,16 +749,16 @@ async function nativeWave1() {
     assert.match(evidence.serverVersion,/^16\./);
     await sql(name,'CREATE TABLE __hatchable_migrations(filename text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
     const files=readdirSync(MIGRATIONS_DIR).filter(f=>f.endsWith('.sql')).sort();
-    assert.equal(files.filter(f=>f<'0060').length,63);
+    assert.equal(files.filter(f=>f<'0060').length,64);
     assert.equal(files.filter(f=>f>='0060').length,4);
     for(const file of files){
       await sql(name,readFileSync(new URL(file,MIGRATIONS_DIR),'utf8'));
       await sql(name,'INSERT INTO __hatchable_migrations(filename) VALUES('+literal(file)+')');
     }
-    assert.equal(await sql(name,'SELECT count(*) FROM __hatchable_migrations'),'67');
+    assert.equal(await sql(name,'SELECT count(*) FROM __hatchable_migrations'),'68');
     evidence.baselineCounts=await counts(name);
-    assert.equal(evidence.baselineCounts.split('|')[0],'73');
-    assert.equal(evidence.baselineCounts.split('|')[1],'72');
+    assert.equal(evidence.baselineCounts.split('|')[0],'72');
+    assert.equal(evidence.baselineCounts.split('|')[1],'71');
     for(const w of writers)assert.ok(await sql(name,prepared(w.statement,w.fixture)),w.kind+' original native writer seed');
     const historical='2'.repeat(64);
     await newSentinel(historical);
@@ -771,12 +771,12 @@ async function nativeWave1() {
     await applyReceiptHub(adapter,trace);
     await adapter.exec(councilConsolidationSql);
     evidence.migratedCounts=await counts(name);
-    assert.equal(evidence.migratedCounts.split('|')[0],'70');
-    assert.equal(evidence.migratedCounts.split('|')[1],'69');
+    assert.equal(evidence.migratedCounts.split('|')[0],'69');
+    assert.equal(evidence.migratedCounts.split('|')[1],'68');
     assert.deepEqual(await snapshot(name),before,'native historical data conservation');
     // Replay the SAME captured SQL in a single transaction on the database copy.
     await sql(clone,'BEGIN;\n'+captured.join(';\n')+`;\nDO $$ BEGIN
-      IF (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE')<>70
+      IF (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE')<>69
       THEN RAISE EXCEPTION 'unexpected-full-wave-count'; END IF;
     END $$;\nROLLBACK;`);
     assert.deepEqual(await snapshot(clone),before);

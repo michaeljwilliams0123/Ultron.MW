@@ -26,7 +26,7 @@ test('actual PostgreSQL migration chain and concurrent scheduler recovery conser
  const pg=new PGlite();try{
   const files=readdirSync(migrationRoot).filter(f=>f.endsWith('.sql')).sort();
   for(const f of files)await pg.exec(readFileSync(new URL(f,migrationRoot),'utf8'));
-  assert.equal((await pg.query("SELECT count(*)::int n FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'")).rows[0].n,72);
+  assert.equal((await pg.query("SELECT count(*)::int n FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'")).rows[0].n,71);
   const db=bind(pg);const calls=await Promise.all(Array.from({length:16},()=>recoverMissedHours({db,now:at,lookbackHours:6,keyPrefix:'recovery-canary-adapter-test-'})));
   assert.equal(calls.reduce((n,x)=>n+x.recoveredCount,0),12);
   const state=await db.query("SELECT (SELECT count(*)::int FROM brain_tasks WHERE task_key LIKE 'recovery-canary-adapter-test-%') tasks,(SELECT count(*)::int FROM brain_events WHERE event_type='missed-hour-recovery-canary') receipts");
