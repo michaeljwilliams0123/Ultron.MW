@@ -1,0 +1,17 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {scoreAsset,rankAssets,validateRegistry} from '../scripts/asset-priority.mjs';
+const registry=JSON.parse(readFileSync(new URL('../docs/verification/asset-registry.json',import.meta.url)));
+const low={name:'synthetic',severity:1,ability:1,usefulness:1};
+const known={lastRecorded:'2026-12-10T00:00:00Z',rows30d:500,sourceRefs:15,observedAt:'2026-12-10T12:00:00Z'};
+test('all 67 checkpoint ratings reproduce published scores and priorities',()=>{validateRegistry(registry);assert.equal(registry.assets.length,67);for(const a of registry.assets){const s=scoreAsset(a,a.checkpoint);assert.equal(s.score,a.checkpoint.score,a.name);assert.equal(s.priority,a.checkpoint.priority,a.name);assert.equal(s.retirementAuthorized,false);}});
+test('P0 override survives all unknown observations',()=>{const s=scoreAsset({...low,severity:5},{});assert.equal(s.priority,'P0');assert.equal(s.evidenceComplete,false);assert.equal(s.retirementAuthorized,false);});
+test('unknown activity is distinct from observed zero',()=>{const a=scoreAsset(low,{});const b=scoreAsset(low,{recency:0,frequency:0,dependency:0});assert.equal(a.evidenceComplete,false);assert.equal(b.evidenceComplete,true);assert.ok(a.scoreUpper>b.scoreUpper);assert.equal(a.retirementAuthorized,false);});
+test('fresh high activity and dependencies add 30 points',()=>{assert.equal(scoreAsset(low,known).score,44);});
+test('future timestamps and negative counters rejected',()=>{assert.throws(()=>scoreAsset(low,{...known,lastRecorded:'2026-12-11T00:00:00Z'}));assert.throws(()=>scoreAsset(low,{...known,rows30d:-1}));});
+test('empty observed history remains zero without fabricating time',()=>{const s=scoreAsset(low,{...known,lastRecorded:null,rows30d:0,sourceRefs:0});assert.equal(s.score,14);assert.equal(s.evidenceComplete,true);});
+test('duplicate and unclassified assets fail closed',()=>{assert.throws(()=>validateRegistry({...registry,assets:[...registry.assets,registry.assets[0]]}));assert.throws(()=>rankAssets(registry,{unknown:{}}));});
+test('ranking includes unobserved assets and never authorizes deletion',()=>{const a=rankAssets(registry,{});assert.equal(a.length,67);assert.equal(a.filter(x=>x.evidenceComplete).length,0);assert.ok(a.every(x=>x.retirementAuthorized===false));});
+test('malformed ratings and mixed score/raw observation rejected',()=>{assert.throws(()=>scoreAsset({...low,severity:6},{}));assert.throws(()=>scoreAsset(low,{...known,recency:0}));});
+test('frequency thresholds and recency boundary are deterministic',()=>{const s=scoreAsset(low,{observedAt:'2026-12-10T00:00:00Z',lastRecorded:'2026-12-03T00:00:00Z',rows30d:20,sourceRefs:3});assert.deepEqual(s.ratings,[1,1,1,4,3,3]);});
