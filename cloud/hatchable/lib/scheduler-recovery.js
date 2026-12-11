@@ -57,3 +57,25 @@ export async function recoverMissedHours({db,now=new Date(),lookbackHours=6,keyP
   newestHour:key(epoch-HOUR),receiptEventType:evidence.eventType,
   evidenceClass:evidence.evidenceClass});
 }
+
+/** v2 keys encode the requested completed UTC slot; retries cannot move it.
+ * Legacy keys retain the historical hour-relative contract for existing callers.
+ * Only the last six completed hours are admissible. Expiry fails closed.
+ */
+export function resolveRecoveryCanaryWindow({key,now=new Date()}={}){
+ const invalid=()=>{throw Error('recovery-canary-window-invalid');};
+ if(typeof key!=='string'||!/^[a-z0-9](?:[a-z0-9-]{6,46}[a-z0-9])$/.test(key)||
+    !(now instanceof Date)||!Number.isFinite(now.getTime()))invalid();
+ const keyPrefix='recovery-canary-'+key+'-';
+ if(!key.startsWith('v2-'))return {now,keyPrefix,mode:'legacy-hour-relative',slot:null};
+ const match=/^v2-(\d{4})(\d{2})(\d{2})(\d{2})-([a-z0-9][a-z0-9-]{6,32}[a-z0-9])$/.exec(key);
+ if(!match)invalid();
+ const [,y,m,d,h]=match;
+ const iso=y+'-'+m+'-'+d+'T'+h+':00:00.000Z';
+ const slot=new Date(iso);
+ if(!Number.isFinite(slot.getTime())||slot.toISOString()!==iso)invalid();
+ const current=Math.floor(now.getTime()/HOUR)*HOUR;
+ const age=current-slot.getTime();
+ if(age<HOUR||age>6*HOUR)invalid();
+ return {now:new Date(slot.getTime()+HOUR),keyPrefix,mode:'immutable-slot-v2',slot:y+m+d+h};
+}

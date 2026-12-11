@@ -91,3 +91,40 @@ test('C02: existing hourly tick invokes bounded read-only recovery, without extr
  assert.match(text,/recovered_count/);
  assert.doesNotMatch(text,/api\.github\.com|gitlab\.com|browser\.action/);
 });
+
+test('v2 canary key binds one immutable UTC slot across hour rollover with conserved receipts',async()=>{
+ const {resolveRecoveryCanaryWindow}=await import('../cloud/hatchable/lib/scheduler-recovery.js');
+ const db=await setup();
+ try{
+  const key='v2-2026110914-fixture01';
+  const before=new Date('2026-11-09T15:59:59Z'),after=new Date('2026-11-09T16:00:01Z');
+  const first=resolveRecoveryCanaryWindow({key,now:before});
+  const replay=resolveRecoveryCanaryWindow({key,now:after});
+  assert.equal(first.now.toISOString(),replay.now.toISOString());
+  assert.equal(first.mode,'immutable-slot-v2');
+  assert.equal((await recoverMissedHours({db,...first,lookbackHours:1})).recoveredCount,2);
+  assert.equal((await recoverMissedHours({db,...replay,lookbackHours:1})).recoveredCount,0);
+  assert.deepEqual((await db.query('SELECT (SELECT count(*)::int FROM brain_tasks) AS tasks,(SELECT count(*)::int FROM brain_events) AS receipts')).rows,[{tasks:2,receipts:2}]);
+ }finally{await db.close();}
+});
+test('v2 canary rejects invalid, current, future and expired UTC slots without fallback',async()=>{
+ const {resolveRecoveryCanaryWindow}=await import('../cloud/hatchable/lib/scheduler-recovery.js');
+ for(const key of ['v2-2026113114-fixture01','v2-2026110915-fixture01','v2-2026110916-fixture01','v2-2026110908-fixture01','v2-invalid-fixture01','v2-2026110914-x']){
+  assert.throws(()=>resolveRecoveryCanaryWindow({key,now:new Date(AT)}),/recovery-canary-window-invalid/);
+ }
+ const legacy=resolveRecoveryCanaryWindow({key:'legacy-fixture01',now:new Date(AT)});
+ assert.equal(legacy.mode,'legacy-hour-relative');
+ assert.equal(legacy.now.toISOString(),AT);
+});
+
+test('legacy recovery request keys are hour-relative and must not be used for cross-hour retry',async()=>{
+ const {resolveRecoveryCanaryWindow}=await import('../cloud/hatchable/lib/scheduler-recovery.js');
+ const db=await setup();
+ try{
+  const key='legacy-rollover-fixture';
+  for(const now of [new Date('2026-11-09T15:59:59Z'),new Date('2026-11-09T16:00:01Z')]){
+   assert.equal((await recoverMissedHours({db,...resolveRecoveryCanaryWindow({key,now}),lookbackHours:1})).recoveredCount,2);
+  }
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM brain_tasks')).rows[0].n,4);
+ }finally{await db.close();}
+});
