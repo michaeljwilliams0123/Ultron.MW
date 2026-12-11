@@ -3,6 +3,7 @@ import { json, withHeader } from "./lib";
 import { handleAdmin } from "./admin";
 import { handleGithubWebhook } from "./webhooks";
 import { handleQueue } from "./queue";
+import { dispatchSchedulerWake } from "./scheduler-wakeup";
 import { proxyToOrigin } from "./proxy";
 import { unsupportedDiscoveryResponse } from "./discovery-policy";
 import { unknownRouteResponse } from "./routing-policy";
@@ -48,7 +49,7 @@ export default {
     }
     if (path.startsWith("/__ultron/admin")) return handleAdmin(request, env, ctx);
     // Internal readback is called directly by the Workflow, never via the public proxy.
-    if (path === "/api/brain/release-proof-edge" || path === "/api/brain/release-authorization-wakeup") return applyOwnHeaders(json({error:"not_found"},404));
+    if (path === "/api/brain/release-proof-edge" || path === "/api/brain/release-authorization-wakeup" || path === "/api/brain/scheduler-edge-wakeup") return applyOwnHeaders(json({error:"not_found"},404));
     const policy = policyFor(path);
     if (policy) {
       const verdict = await enforceRateLimit(request, env, policy);
@@ -76,8 +77,12 @@ export default {
   async queue(batch: MessageBatch<EdgeEvent>, env: Env): Promise<void> {
     await handleQueue(batch, env);
   },
-  async scheduled(_c: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    if (!env.RELEASE_PROOF) return;
+  async scheduled(c: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    if (c.cron === "17 * * * *") {
+      ctx.waitUntil(dispatchSchedulerWake(c.scheduledTime, env));
+      return;
+    }
+    if (c.cron !== "0 */6 * * *" || !env.RELEASE_PROOF) return;
     ctx.waitUntil(
       env.RELEASE_PROOF.create({ params: { mode: "watch", reason: "cron" } }),
     );
