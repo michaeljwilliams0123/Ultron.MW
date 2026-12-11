@@ -50,6 +50,16 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   const age=Date.now()-Date.parse(s.observedAt);
   if(!Number.isFinite(age)||age<0||age>300000)throw Error('catalog-snapshot-stale');
   const result=checkQuota({...s,migrations:collectMigrations()});
-  console.log(JSON.stringify(result));if(!result.ok)process.exitCode=1;
+  // A historical cap can conservatively block; a positive result needs explicit
+  // fresh provider evidence. This validates operator-recorded metadata, not a signature.
+  if(result.ok){
+   const e=s.entitlement, age=Date.now()-Date.parse(e?.observedAt);
+   if(!e||e.projectId!=='proj_A6GCXRSKizko'||e.limit!==s.limit||
+      !Number.isFinite(age)||age<0||age>300000||
+      !['provider-console','provider-support'].includes(e.source)||
+      typeof e.reference!=='string'||!e.reference.trim()||
+      e.maxIncrementalPaidCents!==0)throw Error('provider-entitlement-unverified');
+  }
+  console.log(JSON.stringify({...result,entitlementStatus:result.ok?'operator-recorded-provider-evidence':'not-required-for-conservative-block'}));if(!result.ok)process.exitCode=1;
  }catch(e){console.error('Quota unverified: '+e.message);process.exitCode=2;}
 }
