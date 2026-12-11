@@ -70,7 +70,7 @@ test('SLOT-05 Node and Hatchable classifier match byte-for-byte',()=>{
 });
 
 test('SLOT-06 cloud tick records pickup and never marks queued work as done',()=>{
- const source=readFileSync(new URL('../cloud/hatchable/api/brain/tick.js',import.meta.url),'utf8');
+ const source=readFileSync(new URL('../cloud/hatchable/lib/scheduler-dispatch.js',import.meta.url),'utf8');
  assert.match(source,/classifySlot\(/);
  assert.match(source,/recordSlot\(\{db,slot\}\)/);
  assert.match(source,/completionStatus:'pending'/);

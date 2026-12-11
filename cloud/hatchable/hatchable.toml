@@ -237,3 +237,9 @@ type = "boolean"
 label = "Enable isolated Admin Sandbox passkey ceremony"
 help = "Default off. Only after migration 0060 and owner review. Allows proof preparation and verification, not GitHub writes or grant issuance."
 default = false
+
+# Dedicated scheduler HMAC; leave the optional route fail-closed until owner setup.
+[[secret]]
+name = "SCHEDULER_EDGE_SECRET"
+required = false
+description = "Dedicated random 32-byte or stronger scheduler HMAC shared only with ultron-edge-shield. Owner supplies matching value through protected setup; never expose in source or receipts."

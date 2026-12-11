@@ -42,7 +42,7 @@ test('LIVE-05: native event subscription relies on the platform client, not JS p
 test('LIVE-06: persisted owner and scheduler work emits changes, MCP calls share the same path',()=>{
  const owner=read('cloud/hatchable/lib/brain-owner.js');
  const runner=read('cloud/hatchable/api/brain/run.js');
- const tick=read('cloud/hatchable/api/brain/tick.js');
+ const tick=read('cloud/hatchable/lib/scheduler-dispatch.js');
  const control=read('cloud/hatchable/api/brain/control.js');
  const mcp=read('cloud/hatchable/mcp/ultron_queue.js');
  const connectivity=read('cloud/hatchable/public/connectivity.js');

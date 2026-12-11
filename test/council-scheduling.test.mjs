@@ -6,13 +6,15 @@ const root=new URL('../cloud/hatchable/',import.meta.url);
 const source=path=>readFileSync(new URL(path,root),'utf8');
 
 test('C04 hourly tick durably admits one repository observation and one $0 advisory review',()=>{
- const tick=source('api/brain/tick.js');
+ const tick=source('lib/scheduler-dispatch.js');
+ const wrapper=source('api/brain/tick.js');
  assert.match(tick,/INSERT INTO brain_tasks\(task_key,objective\)/);
  assert.match(tick,/VALUES\(\$1,'repo\.inspect'\),\(\$2,'council\.review'\)/);
  assert.match(tick,/ON CONFLICT\(task_key\) DO NOTHING/);
  assert.match(tick,/council-hourly-/);
  assert.match(tick,/scheduled-hourly/);
- assert.match(tick,/x-hatchable-trigger/);
+ assert.match(wrapper,/x-hatchable-trigger/);
+ assert.match(wrapper,/dispatchHourly\(/);
  assert.match(tick,/'trigger',\$4::text,'admittedAt',\$5::text/);
  assert.match(tick,/mode:'dispatch-only'/);
  assert.doesNotMatch(tick,/executeObjective\(/);
@@ -32,7 +34,7 @@ test('C04 a new substantive Council case creates one review task in the same fen
 });
 
 test('C04 hourly admission is idempotent across repeated scheduler calls',async()=>{
- const text=source('api/brain/tick.js');
+ const text=source('lib/scheduler-dispatch.js')+'\n'+source('api/brain/tick.js').replace("import {dispatchHourly} from 'lib/scheduler-dispatch.js';",'');
  const ctx={calls:[],ticks:0,notifications:0,sweeps:0};
  globalThis.__c04TickContext=ctx;
  const transformed=text

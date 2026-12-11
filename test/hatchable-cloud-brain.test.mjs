@@ -315,7 +315,7 @@ test('cloud: an expired worker may not requeue a still-owned lease after failure
 });
 
 test('cloud: short hourly tick dispatches slow objective work instead of running it inline',async()=>{
- const tick=await readFile(new URL('../cloud/hatchable/api/brain/tick.js',import.meta.url),'utf8');
+ const tick=await readFile(new URL('../cloud/hatchable/lib/scheduler-dispatch.js',import.meta.url),'utf8');
  assert.match(tick,/scheduler\.now\('\/api\/brain\/run'/);
  assert.doesNotMatch(tick,/runOne\(/);
  assert.doesNotMatch(tick,/import.*browser.*from 'hatchable'/);
@@ -335,7 +335,12 @@ async function endpointUnderTest(name){
  const recovery=dependency('export const recoverMissedHours=async()=>({recoveredCount:0,windowHours:6});');
  const slots=dependency('export const classifySlot=()=>({pickupLagSeconds:0,sloBreach:false});export const recordSlot=async()=>({created:true});');
  const slotReconciliation=dependency('export const reconcileRecentNaturalSlots=async()=>({checked:0,completed:0,failed:0});');
- const transformed=source.replace("from 'hatchable'","from '"+platform+"'")
+ const dispatchSource=name==='tick'?await readFile(new URL('../cloud/hatchable/lib/scheduler-dispatch.js',import.meta.url),'utf8'):'';
+ const dispatch=dispatchSource.replace("from 'lib/scheduler-recovery.js'","from '"+recovery+"'")
+  .replace("from 'lib/slot-ledger.js'","from '"+slots+"'")
+  .replace("from 'lib/scheduler-slot-reconciliation.js'","from '"+slotReconciliation+"'")
+  .replace("from 'lib/owner-live-events.js'","from '"+liveUrl+"'");
+ const transformed=source.replace("from 'lib/scheduler-dispatch.js'","from '"+dependency(dispatch)+"'").replace("from 'hatchable'","from '"+platform+"'")
   .replace("from 'lib/brain-runner.js'","from '"+runner+"'")
   .replace("from 'lib/github-operator-brain-read.js'","from '"+authenticated+"'")
   .replace("from 'lib/mahoraga-actions.js'","from '"+mahoraga+"'")
