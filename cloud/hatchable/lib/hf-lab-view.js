@@ -22,7 +22,8 @@ const frozenEvidence=Object.freeze({
  sourceSha:'8530f25885dab764d4eb03fcf1bc76fb07c4487c',
  corpusSha:'f544c3fc6366959d6def15bc1cb191ff583ee9bc73c284c10cbd1e4bb2817fdd',
  cases:16,
- models:[\n  {key:'baseline',label:'Qwen2.5 0.5B',passed:1,productionEligible:false},
+ models:[
+  {key:'baseline',label:'Qwen2.5 0.5B',passed:1,productionEligible:false},
   {key:'coder-small',label:'Qwen Coder 0.5B',passed:1,productionEligible:false},
   {key:'coder-medium',label:'Qwen Coder 1.5B',passed:2,productionEligible:false},
   {key:'coder-large',label:'Qwen Coder 3B',passed:7,productionEligible:false,
