@@ -1,7 +1,9 @@
-import {db,config,api} from 'hatchable';
+import {db,config,api,events} from 'hatchable';
 import {normalizeUniversalCloudCommand} from 'lib/universal-cloud-routing.js';
 import {gitlabBranchWrite} from 'lib/gitlab-branch-write.js';
 import {graphWrite} from 'lib/mcp-graph-write.js';
+import {executeCloudNote,cloudNoteHttpStatus} from 'lib/cloud-native-action.js';
+import {notifyOwner} from 'lib/owner-live-events.js';
 
 export const access='admin';
 export const methods=['POST'];
@@ -61,7 +63,14 @@ export default async function(req,res) {
   return res.status(422).json(command);
  let result;
  try {
-  if(command.provider==='gitlab') {
+  if(command.provider==='hatchable') {
+   // Same transactional writer and receipt semantics as /cloud-action.
+   const note=await executeCloudNote({db,request:command.request});
+   const status=cloudNoteHttpStatus(note);
+   if(note.status==='completed'&&!note.reused)await notifyOwner(events,'note');
+   return res.status(status).json({schema:'ultron.universal-cloud.v1',
+    ok:note.status==='completed',...note});
+  } else if(command.provider==='gitlab') {
    result=await gitlabBranchWrite({
     mode:command.mode,request:command.request,
     envelope:command.envelope,passkey:command.passkey,

@@ -1,4 +1,5 @@
 import {MCP_CAPABILITIES} from './mcp-capability-registry.js';
+import {normalizeCloudNoteRequest} from './cloud-native-action.js';
 
 const PROVIDERS=Object.freeze({
   gitlab:'gitlab.branch.create',
@@ -96,7 +97,20 @@ export function evaluateAdapterConfig(provider,adapterConfigRaw,operation=null){
  * No caller-supplied verified/authorized/permission flag is accepted.
  */
 export function normalizeUniversalCloudCommand(body,{adapterConfigRaw=null}={}){
-  const operation=PROVIDERS[body?.provider];
+  // Owner-native note admission is separate from signed external grants.
+  if(body?.provider==='hatchable'){
+    const operation='cloud.note.create';
+    if(!exact(body,['provider','mode','estimatedCostCents','request'])||
+       body.mode!=='submit'||body.estimatedCostCents!==0)
+      return held('invalid-native-note-command');
+    const adapter=evaluateAdapterConfig('hatchable',adapterConfigRaw,operation);
+    if(!adapter.ok)return adapter;
+    const request=normalizeCloudNoteRequest(body.request);
+    if(!request)return held('invalid-native-note-request');
+    return Object.freeze({ok:true,provider:'hatchable',operation,mode:'submit',
+      request:Object.freeze({...request}),adapterVersion:adapter.adapterVersion,rolledBack:adapter.rolledBack});
+  }
+  const operation=Object.hasOwn(PROVIDERS,body?.provider)?PROVIDERS[body.provider]:null;
   if(!operation || !MCP_CAPABILITIES.some(c=>
     c.operation===operation&&c.effect==='external-write'&&
     c.admission.includes('signed-grant')))

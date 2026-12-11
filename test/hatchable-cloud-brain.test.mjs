@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const coreSource = `export const ALLOWED=new Set(['repo.inspect']);
-export const CAPABILITIES=[{id:'repo.inspect'}];
+export const CAPABILITIES=[{id:'repo.inspect',effect:'read'}];
 export async function executeObjective(objective){return {objective,source:'fixture',sha:'fixed-test-sha'};}
 export async function buildCouncilRoomResult(){return {objective:'council.room',members:[]};}`;
 const coreUrl='data:text/javascript;base64,'+Buffer.from(coreSource).toString('base64');
@@ -123,7 +123,7 @@ test('cloud: uncertain completion does not immediately replay an already claimed
 });
 test('cloud: real objective execution failure remains lease-fenced and journaled',async()=>{
  const throwingCore=`export const ALLOWED=new Set(['repo.inspect']);
-export const CAPABILITIES=[{id:'repo.inspect'}];
+export const CAPABILITIES=[{id:'repo.inspect',effect:'read'}];
 export async function executeObjective(){throw Error('real-objective-failure');}`;
  const failingCoreUrl='data:text/javascript;base64,'+Buffer.from(throwingCore).toString('base64');
  const {runOne:runFailing}=await moduleUnderTest('brain-runner.js',failingCoreUrl);
