@@ -1,4 +1,4 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
@@ -15,7 +15,7 @@ test('a completed send cannot overwrite another room status after an awaited rel
 test('reasoning mode belongs to the room draft and locks with pending intent',()=>{
  assert.match(source,/reasoningMode:\$\('deep-reasoning'\)\?\.checked/);
  assert.match(source,/\$\('deep-reasoning'\)\.checked=drafts\.get\(id\)\?\.reasoningMode/);
- assert.match(source,/\['composer-body','include-mahoraga','attachment-url','deep-reasoning'\]/);
+ assert.match(source,/\['composer-body','include-mahoraga','attachment-url','deep-reasoning','advisory-only'\]/);
 });
 
 test('a delayed send reload cannot overwrite a newer observation after A-B-A navigation',async()=>{
