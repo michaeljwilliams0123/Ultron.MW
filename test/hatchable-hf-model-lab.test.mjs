@@ -62,17 +62,17 @@ function fakeCache(){
  const calls=[];
  return {calls,async query(sql,args=[]){
   calls.push({sql,args});
-  if(sql.includes('SELECT snapshot,observed_at,lease_until'))return {rows:state?[state]:[]};
-  if(sql.includes('INSERT INTO hf_lab_cache')){
+  if(sql.includes('SELECT cache_snapshot AS snapshot,cache_observed_at AS observed_at,lease_until'))return {rows:state?[state]:[]};
+  if(sql.includes('INSERT INTO hf_github_receipts(cache_key,state,cache_snapshot')){
    if(state?.locked)return {rows:[]};
    state={snapshot:state?.snapshot||{},observed_at:state?.observed_at||'1970-01-01T00:00:00.000Z',locked:true};
    return {rows:[{id:'owner'}]};
   }
-  if(sql.includes('UPDATE hf_lab_cache SET snapshot')){
+  if(sql.includes('UPDATE hf_github_receipts SET cache_snapshot')){
    state={snapshot:JSON.parse(args[1]),observed_at:args[2],locked:false};
    return {rows:[{id:'owner'}]};
   }
-  if(sql.includes('UPDATE hf_lab_cache SET lease_until')){
+  if(sql.includes('UPDATE hf_github_receipts SET lease_until')){
    if(state)state.locked=false;
    return {rows:[{id:'owner'}]};
   }
