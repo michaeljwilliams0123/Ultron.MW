@@ -7,11 +7,13 @@ SELECT table_name, table_type FROM information_schema.tables WHERE table_schema=
 SELECT filename FROM __hatchable_migrations ORDER BY filename
 ```
 
-Run those as separate calls. Make a local JSON snapshot (do not commit it) with observedAt (UTC ISO timestamp at collection), limit (verified provider plan limit), tables (first result rows), and applied (second result filenames). Then run on the exact source checkout:
+Run those as separate calls. Make a local JSON snapshot (do not commit it) with observedAt (UTC ISO timestamp at collection), limit (last documented provider limit for a conservative block, or current confirmed limit for a pass), tables (first result rows), and applied (second result filenames). Then run on the exact source checkout:
 
 ```sh
 node scripts/check-hatchable-table-quota.mjs /path/to/snapshot.json
 ```
+
+For a positive result also include an `entitlement` object with `projectId` = `proj_A6GCXRSKizko`, `limit` matching the snapshot, `observedAt` (fresh provider evidence read within five minutes), `source` = `provider-console` or `provider-support`, `reference` (non-secret provider confirmation identifier), and `maxIncrementalPaidCents` = 0. An operator must verify the evidence directly; these fields are not a signed provider attestation. Never construct evidence from an estimate or a hypothetical exception. A historical limit may still block without this object.
 
 Exit 0: this quota check alone passes; continue other release checks. Exit 1: block deployment. Exit 2: missing/stale/unreviewed evidence; block deployment. Never substitute the platform dry-run for this check while #725 remains open. Do not retry on an unchanged blocked state.
 
