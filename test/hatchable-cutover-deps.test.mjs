@@ -84,3 +84,21 @@ test('repository cloud/hatchable tree has zero unmapped hatchable SDK primitives
   assert.ok(report.memberAuthRouteCount >= 38, `Expected >= 38 member auth routes, got ${report.memberAuthRouteCount}`);
   assert.ok(report.hostReferenceCount >= 20, `Expected >= 20 host references, got ${report.hostReferenceCount}`);
 });
+
+test('CLI emits JSON for a valid tree and rejects a nonexistent root', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hatchable-cli-'));
+  try {
+    fs.mkdirSync(path.join(tmp, 'api'));
+    fs.writeFileSync(path.join(tmp, 'api', 'fixture.js'), "import { db } from 'hatchable';\n");
+    const cli = path.resolve('scripts/audit-hatchable-cutover-deps.mjs');
+    const valid = spawnSync(process.execPath, [cli, tmp], { encoding: 'utf8' });
+    assert.equal(valid.status, 0, valid.stderr);
+    assert.equal(JSON.parse(valid.stdout).primitiveCounts.db, 1);
+    const missing = spawnSync(process.execPath, [cli, path.join(tmp, 'missing')], { encoding: 'utf8' });
+    assert.notEqual(missing.status, 0);
+    assert.throws(() => scanHatchableRoot(path.join(tmp, 'missing')));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

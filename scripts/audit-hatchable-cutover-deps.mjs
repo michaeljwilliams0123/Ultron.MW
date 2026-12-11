@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 export const MAPPED_SDK_PRIMITIVES = Object.freeze([
   'api',
@@ -55,6 +56,9 @@ export function parseHatchableImports(source) {
 }
 
 export function scanHatchableRoot(rootDir) {
+  if (!fs.existsSync(rootDir) || !fs.statSync(rootDir).isDirectory()) {
+    throw new Error('Hatchable source root is missing or not a directory');
+  }
   const files = walkFiles(rootDir).sort();
   const sdkImports = [];
   const memberAuthRoutes = [];
@@ -106,7 +110,7 @@ export function scanHatchableRoot(rootDir) {
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const rootDir = path.resolve(process.argv[2] || 'cloud/hatchable');
   const report = scanHatchableRoot(rootDir);
   console.log(JSON.stringify(report, null, 2));
