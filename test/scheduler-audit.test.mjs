@@ -156,3 +156,33 @@ test('scheduler audit refuses null/coerced counts and impossible closed-window t
   await assert.rejects(readSchedulerAudit({db:{query:async()=>({rows:[bad]})},windowHours:24}),/invalid-scheduler-aggregate|scheduler-audit-inconsistent/);
  }
 });
+
+test('BUG-524 contradictory or non-boolean pickup evidence must never qualify as on-time',async()=>{
+ const {PGlite}=await import('@electric-sql/pglite');
+ const pg=new PGlite();
+ try{
+  await pg.exec("CREATE TABLE brain_scheduler_slots(slot_key text PRIMARY KEY,completion_status text,evidence jsonb,pickup_lag_seconds integer,classification text); CREATE TABLE brain_tasks(task_key text PRIMARY KEY,status text,attempts integer,last_result jsonb);");
+  const flags=[
+   {primaryOnTime:true,sloBreach:false},
+   {primaryOnTime:true,sloBreach:true},
+   {primaryOnTime:true},
+   {primaryOnTime:'true',sloBreach:false},
+   {primaryOnTime:true,sloBreach:'false'},
+   {primaryOnTime:true,sloBreach:null},
+   {primaryOnTime:true,sloBreach:false,historicalReconciliation:'verified-terminal-receipts'}
+  ];
+  for(let i=0;i<flags.length;i++){
+   const key=new Date(Date.parse('2026-11-29T00:00:00Z')-i*3600000).toISOString().slice(0,13)+':00Z';
+   await pg.query("INSERT INTO brain_scheduler_slots VALUES($1,'done',$2::jsonb,30,'scheduled')",[key,JSON.stringify(flags[i])]);
+   const hour=key.slice(0,13).replace(/[-T]/g,'');
+   for(const prefix of ['hourly-','council-hourly-'])await pg.query("INSERT INTO brain_tasks VALUES($1,'done',1,'{\"source\":\"github-api\"}'::jsonb)",[prefix+hour]);
+  }
+  for(const windowHours of [24,168]){
+   const a=await readSchedulerAudit({db:pg,windowHours,asOf:'2026-11-29T00:32:01Z'});
+   assert.equal(a.recordedSlots,7);
+   assert.equal(a.onTimeFirstAttemptCandidates,1);
+   assert.equal(a.onTime60sFirstAttemptCandidates,1);
+   assert.equal(a.pickupSloBreaches,1);
+  }
+ }finally{await pg.close();}
+});

@@ -230,3 +230,10 @@ description = "Existing Composio connected-account ID for the ultron-admin GitHu
 name = "ULTRON_COMPOSIO_GITHUB_AUTH_CONFIG_ID"
 required = false
 description = "Existing Composio GitHub auth-config ID used only for connection readiness verification."
+
+
+# Dedicated scheduler HMAC; leave the optional route fail-closed until owner setup.
+[[secret]]
+name = "SCHEDULER_EDGE_SECRET"
+required = false
+description = "Dedicated random 32-byte or stronger scheduler HMAC shared only with ultron-edge-shield. Owner supplies matching value through protected setup; never expose in source or receipts."
