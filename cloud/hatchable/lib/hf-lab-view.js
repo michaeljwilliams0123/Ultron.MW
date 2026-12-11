@@ -22,8 +22,7 @@ const frozenEvidence=Object.freeze({
  sourceSha:'8530f25885dab764d4eb03fcf1bc76fb07c4487c',
  corpusSha:'f544c3fc6366959d6def15bc1cb191ff583ee9bc73c284c10cbd1e4bb2817fdd',
  cases:16,
- models:[
-  {key:'baseline',label:'Qwen2.5 0.5B',passed:1,productionEligible:false},
+ models:[\n  {key:'baseline',label:'Qwen2.5 0.5B',passed:1,productionEligible:false},
   {key:'coder-small',label:'Qwen Coder 0.5B',passed:1,productionEligible:false},
   {key:'coder-medium',label:'Qwen Coder 1.5B',passed:2,productionEligible:false},
   {key:'coder-large',label:'Qwen Coder 3B',passed:7,productionEligible:false,
@@ -112,7 +111,9 @@ export async function getHfLabView({db,fetchGithub=fetch,
  const at=now(),instant=Date.parse(at);
  let previous;
  try{
-  const r=await db.query('SELECT snapshot,observed_at,lease_until FROM hf_lab_cache WHERE id=$1',['owner']);
+  const r=await db.query(
+   'SELECT cache_snapshot AS snapshot,cache_observed_at AS observed_at,lease_until FROM hf_github_receipts WHERE cache_key=$1',
+   ['owner']);
   previous=r.rows[0]||null;
  }catch{
   // No unsecured direct-fetch fallback: protects the public GitHub API quota.
@@ -134,11 +135,11 @@ export async function getHfLabView({db,fetchGithub=fetch,
  let owned=false;
  try{
   const claimed=await db.query(
-   `INSERT INTO hf_lab_cache(id,snapshot,observed_at,lease_until,refresh_key)
-    VALUES('owner','{}'::jsonb,to_timestamp(0),now()+interval '45 seconds',$1)
-    ON CONFLICT(id) DO UPDATE SET
-      lease_until=now()+interval '45 seconds',refresh_key=EXCLUDED.refresh_key
-    WHERE hf_lab_cache.lease_until < now() RETURNING id`,[key]);
+   `INSERT INTO hf_github_receipts(cache_key,state,cache_snapshot,cache_observed_at,lease_until,cache_refresh_key)
+    VALUES('owner','cache','{}'::jsonb,to_timestamp(0),now()+interval '45 seconds',$1)
+    ON CONFLICT(cache_key) DO UPDATE SET
+      lease_until=now()+interval '45 seconds',cache_refresh_key=EXCLUDED.cache_refresh_key,updated_at=now()
+    WHERE hf_github_receipts.lease_until < now() RETURNING cache_key AS id`,[key]);
   owned=claimed.rows.length===1;
  }catch{
   return present(prior,'stale',at,'cache-claim-unavailable',verified);
@@ -148,15 +149,15 @@ export async function getHfLabView({db,fetchGithub=fetch,
  const observations=snapshot.workflows.filter(x=>x.state!=='unavailable').length;
  if(!observations){
   try{await db.query(
-   `UPDATE hf_lab_cache SET lease_until=now()+interval '5 minutes',
-    refresh_key=NULL WHERE id='owner' AND refresh_key=$1`,[key]);}catch{}
+   `UPDATE hf_github_receipts SET lease_until=now()+interval '5 minutes',
+    cache_refresh_key=NULL,updated_at=now() WHERE cache_key='owner' AND cache_refresh_key=$1`,[key]);}catch{}
   return present(prior,'stale',at,'github-observation-unavailable',verified);
  }
  try{
   const stored=await db.query(
-   `UPDATE hf_lab_cache SET snapshot=$2::jsonb,observed_at=$3::timestamptz,
-    lease_until=to_timestamp(0),refresh_key=NULL
-    WHERE id='owner' AND refresh_key=$1 RETURNING id`,
+   `UPDATE hf_github_receipts SET cache_snapshot=$2::jsonb,cache_observed_at=$3::timestamptz,
+    lease_until=to_timestamp(0),cache_refresh_key=NULL,updated_at=now()
+    WHERE cache_key='owner' AND cache_refresh_key=$1 RETURNING cache_key AS id`,
    [key,JSON.stringify(snapshot),at]);
   if(stored.rows.length!==1)return present(prior,'stale',at,'refresh-fence-lost',verified);
   return present(snapshot,'refreshed',at,null,verified);
