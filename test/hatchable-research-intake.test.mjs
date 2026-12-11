@@ -60,7 +60,7 @@ test('stale, malformed, network-failed and prerelease research sources never tri
  assert.equal(untrusted.paidCents,0);
 });
 test('research runs inside existing six-hour durable task slot, not a separate authorization path',()=>{
- const tick=readFileSync(new URL('../cloud/hatchable/api/brain/tick.js',import.meta.url),'utf8');
+ const tick=readFileSync(new URL('../cloud/hatchable/lib/scheduler-dispatch.js',import.meta.url),'utf8');
  const runner=readFileSync(new URL('../cloud/hatchable/lib/brain-runner.js',import.meta.url),'utf8');
  const core=readFileSync(new URL('../cloud/hatchable/lib/brain-core.js',import.meta.url),'utf8');
  assert.match(tick,/research\.intake/);
