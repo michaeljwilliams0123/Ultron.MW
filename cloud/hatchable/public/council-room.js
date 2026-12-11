@@ -10,7 +10,7 @@ let loadRevision=0,threadMode='rename',searchTimer;
 const drafts=new Map();
 function checkedMentions(){return [...document.querySelectorAll('#mention-row input:checked')].map(x=>x.value);}
 function rememberDraft(){drafts.set(state.room,{body:$('composer-body').value,attachment:$('attachment-url').value,
- mentions:checkedMentions(),includeMahoraga:$('include-mahoraga').checked,reasoningMode:$('deep-reasoning')?.checked??false,key:state.pendingKey,payload:state.pendingPayload});}
+ mentions:checkedMentions(),includeMahoraga:$('include-mahoraga').checked,advisoryOnly:$('advisory-only').checked,reasoningMode:$('deep-reasoning')?.checked??false,key:state.pendingKey,payload:state.pendingPayload});}
 
 async function selectRoom(id,push=true){
  if(!roomPattern.test(id)||id===state.room)return;
@@ -18,6 +18,7 @@ async function selectRoom(id,push=true){
  state.roomInfo={id,title:'Loading conversation',archived:false};$('room-title').textContent='Loading conversation';
  document.querySelectorAll('#mention-row input').forEach(x=>x.checked=!!drafts.get(id)?.mentions?.includes(x.value));
  $('include-mahoraga').checked=drafts.get(id)?.includeMahoraga??true;
+ $('advisory-only').checked=drafts.get(id)?.advisoryOnly??false;
  if($('deep-reasoning'))$('deep-reasoning').checked=drafts.get(id)?.reasoningMode??false;
  $('composer-body').value=drafts.get(id)?.body||'';
  $('attachment-url').value=drafts.get(id)?.attachment||'';
@@ -79,7 +80,8 @@ function pill(state){
 function composerEnabled(on){
  state.ready=on;
  const locked=!!state.pendingPayload;
- for(const id of ['composer-body','include-mahoraga','attachment-url','deep-reasoning'])if($(id))$(id).disabled=!on||locked;
+ for(const id of ['composer-body','include-mahoraga','attachment-url','deep-reasoning','advisory-only'])if($(id))$(id).disabled=!on||locked;
+ if($('advisory-only').checked)$('deep-reasoning').disabled=true;
  document.querySelectorAll('#mention-row input').forEach(x=>x.disabled=!on||locked);
  $('send').disabled=!on||state.sending;
  $('send').textContent=state.sending?'Sending…':locked?'Retry original message':'Send to Ultron ↗';
@@ -257,7 +259,8 @@ async function send(){
  const payload=state.pendingPayload||{room,messageKey:state.pendingKey,body,mentions,
   kind:body.trim().endsWith('?')?'question':'message',
   includeMahoraga:$('include-mahoraga').checked,
-  reasoningMode:$('deep-reasoning')?.checked?'deep':'fast',
+  ...($('advisory-only').checked?{advisoryOnly:true}:{}),
+  reasoningMode:!$('advisory-only').checked&&$('deep-reasoning')?.checked?'deep':'fast',
   attachmentUrl:$('attachment-url').value.trim()||null};
  state.pendingPayload=payload;composerEnabled(state.ready);
  try{
@@ -296,6 +299,7 @@ async function send(){
  $('composer-body').value=text;$('char-count').textContent=text.length+' / 6000';state.draft=true;
  status('Draft carried over. Review it and press Send to council; nothing was sent yet.');
 })();
+$('advisory-only').addEventListener('change',()=>composerEnabled(state.ready));
 $('send').addEventListener('click',send);
 $('composer-body').addEventListener('input',e=>$('char-count').textContent=e.target.value.length+' / 6000');
 $('composer-body').addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();send()}});
