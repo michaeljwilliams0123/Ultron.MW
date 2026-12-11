@@ -31,10 +31,18 @@ ALTER TABLE hf_github_receipts
       AND source_sha IS NULL
       AND conclusion IS NULL
       AND payload_sha256 IS NULL
+      AND github_verified_at IS NULL
+      AND claim_token IS NULL
+      AND failure_code IS NULL
+      AND verification_attempts = 0
+      AND artifact_evidence = '[]'::jsonb
     )
     OR
     (
       cache_key IS NULL
+      AND cache_snapshot IS NULL
+      AND cache_observed_at IS NULL
+      AND cache_refresh_key IS NULL
       AND state IN ('pending', 'retry', 'verified', 'held')
       AND delivery_id IS NOT NULL
       AND run_id IS NOT NULL

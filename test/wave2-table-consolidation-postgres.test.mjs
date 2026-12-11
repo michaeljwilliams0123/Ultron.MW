@@ -55,7 +55,7 @@ test('native postgres: 0059z consolidates hf_lab_cache into hf_github_receipts w
   assert.equal(afterTables,1);
   assert.equal(afterViews,0);
 
-  // Kind guard rejects mixed cache + receipt rows
+  // Kind guard rejects mixed cache + receipt rows and SQL NULL isolation violations
   await assert.rejects(
    client.query(
     `INSERT INTO hf_github_receipts(cache_key,state,delivery_id,run_id,run_attempt,workflow_key,source_sha,conclusion,payload_sha256)
@@ -63,6 +63,21 @@ test('native postgres: 0059z consolidates hf_lab_cache into hf_github_receipts w
     [sha,digest]
    ),
    /hf_github_receipts_kind_guard|unique/i
+  );
+  await assert.rejects(
+   client.query(
+    `INSERT INTO hf_github_receipts(delivery_id,run_id,run_attempt,workflow_key,source_sha,conclusion,payload_sha256,state,cache_refresh_key)
+     VALUES('44444444-4444-4444-8444-444444444444',1002,1,'c06',$1,'success',$2,'pending','sneaky-key')`,
+    [sha,digest]
+   ),
+   /hf_github_receipts_kind_guard/i
+  );
+  await assert.rejects(
+   client.query(
+    `INSERT INTO hf_github_receipts(cache_key,state,cache_snapshot,cache_observed_at)
+     VALUES(NULL,'cache','{}'::jsonb,now())`
+   ),
+   /hf_github_receipts_kind_guard/i
   );
 
   // Adapter receipt admission still works on consolidated table
