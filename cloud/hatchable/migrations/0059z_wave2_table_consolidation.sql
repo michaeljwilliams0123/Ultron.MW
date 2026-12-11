@@ -1,6 +1,6 @@
 -- Wave 2 lossless pre-0060 table consolidation slice (#725).
 -- Folds hf_lab_cache into hf_github_receipts with zero compatibility views so
--- both physical table count and pg_class relation count drop by 1.
+-- the physical application table count drops by 1; indexes/relations are counted separately.
 LOCK TABLE hf_github_receipts, hf_lab_cache IN ACCESS EXCLUSIVE MODE;
 
 ALTER TABLE hf_github_receipts
@@ -20,7 +20,8 @@ ALTER TABLE hf_github_receipts
     CHECK (state IN ('pending', 'retry', 'verified', 'held', 'cache')),
   ADD CONSTRAINT hf_github_receipts_kind_guard CHECK (
     (
-      cache_key = 'owner'
+      cache_key IS NOT NULL
+      AND cache_key = 'owner'
       AND state = 'cache'
       AND cache_snapshot IS NOT NULL
       AND cache_observed_at IS NOT NULL
