@@ -1,10 +1,10 @@
 <!-- ULTRON_SELF_SCAN_REPORT_V1 -->
 # Ultron self-scan — actionable source findings
 
-Finding signature: e3d617816eab73d27f9519f493447ad77ad84e8f67ac122eaad1cb75f4cd38ca
-Observed GitHub main SHA: 913116a770fb57b9051e2a7b591861c8536cf63c
-Observed source tree SHA: be728bb779e9bb46366e6c6bbd95af49468b3231
-Observed at: 2026-11-11T21:27:10.348Z
+Finding signature: 1a2fb7f0e949635fe45c0e021acea198a8c16f8445a77188d60540065b1f4215
+Observed GitHub main SHA: 5f7966b0837ca6e064fef5a99ef8df35d1a746b8
+Observed source tree SHA: b0d597d312ff04dda73f0156cd2e40dc4daa5eea
+Observed at: 2026-12-11T14:27:27.569Z
 Authority: exact GitHub main, not a deployed production runtime
 
 ## Findings
@@ -12,17 +12,18 @@ Authority: exact GitHub main, not a deployed production runtime
 | Priority | Code | Evidence | Suggested next action |
 | --- | --- | --- | --- |
 | high | live-execution-unobserved | Source inspection cannot attest a production request or response | Run an authenticated end-to-end task and validate its durable result |
+| high | ci-head-failing | Exact-main GitHub Verify completed: failure | Repair the failed or blocked check and independently rerun Verify |
 | medium | learning-effect-unobserved | The scan has no independently scored future-task or held-out cognition outcome | Compare actual realized outcomes against prior predictions before updating policy |
 
 ## Scanned source
 
-- Files inventoried: 913
-- Source files: 141
-- Test files: 294
-- Workflow files: 8
+- Files inventoried: 1576
+- Source files: 211
+- Test files: 550
+- Workflow files: 15
 - Static evidence coverage: 1
-- Observed current-main CI: success
-- GitHub CI evidence run: https://github.com/michaeljwilliams0123/Ultron.MW/actions/runs/43044028617
+- Observed current-main CI: failure
+- GitHub CI evidence run: https://github.com/michaeljwilliams0123/Ultron.MW/actions/runs/48795021318
 
 ## Static wiring checks
 
@@ -51,6 +52,7 @@ Authority: exact GitHub main, not a deployed production runtime
 ## Next steps
 
 - Compare actual realized outcomes against prior predictions before updating policy
+- Repair the failed or blocked check and independently rerun Verify
 - Run an authenticated end-to-end task and validate its durable result
 
 This PR is a source scan, not a verified code fix.
