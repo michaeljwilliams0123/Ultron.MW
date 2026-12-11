@@ -85,7 +85,7 @@ test('C02: live canary route is admin-only, bounded and explicitly excluded from
  assert.doesNotMatch(text,/api\.github\.com|gitlab\.com|browser\.action/);
 });
 test('C02: existing hourly tick invokes bounded read-only recovery, without extra cron or provider calls',()=>{
- const text=readFileSync(new URL('../cloud/hatchable/api/brain/tick.js',import.meta.url),'utf8');
+ const text=readFileSync(new URL('../cloud/hatchable/lib/scheduler-dispatch.js',import.meta.url),'utf8');
  assert.match(text,/recoverMissedHours\(/);
  assert.match(text,/lookbackHours:6/);
  assert.match(text,/recovered_count/);
