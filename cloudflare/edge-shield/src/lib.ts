@@ -8,6 +8,7 @@ export interface Env {
   ENFORCE_CSP: string;
   GITHUB_WEBHOOK_SECRET?: string;
   ORIGIN_LOCK_SECRET?: string;
+  SCHEDULER_EDGE_SECRET?: string;
   ADMIN_TOKEN?: string;
   METER_READ_TOKEN_SHA256?: string;
   GITHUB_TOKEN?: string;
