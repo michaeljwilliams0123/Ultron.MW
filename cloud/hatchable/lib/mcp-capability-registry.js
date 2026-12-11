@@ -50,3 +50,42 @@ const records=[
   scope:'ChatGPT/Gemini/Grok ULTRON-WEBHOOK-v3 fenced acknowledgment'},
 ];
 export const MCP_CAPABILITIES=Object.freeze(records.map(record=>Object.freeze(record)));
+
+// Classification is descriptive, not an authorization or dispatch decision.
+const families=Object.freeze({
+ 'gemini.message.generate':'reason','brain.snapshot':'observe','brain.objective.submit':'coordinate',
+ 'brain.objective.reconcile':'verify','cloud.note.create':'remember','cloud.note.prepare-or-reconcile':'verify',
+ 'mcp.task.control':'coordinate','mahoraga.action.execute':'change','mahoraga.action.status':'observe',
+ 'mahoraga.repo.inspect':'observe','brain.connectivity.read':'observe','github.issue.read':'observe',
+ 'github.issue.write':'change','gitlab.branch.create':'change','graph.workbook.cell.read':'observe',
+ 'graph.workbook.cell.write':'change','brain.hf-lab.read':'observe','gitlab.ci.observe':'verify',
+ 'relay.v3.notify':'communicate','relay.v3.ack':'communicate'
+});
+const objectives=Object.freeze({
+ 'repo.inspect':['observe','read','repo.inspect'],
+ 'repo.prs':['observe','read','evidence.read'],
+ 'repo.ci':['verify','read','evidence.read'],
+ 'site.render':['observe','read','research.public'],
+ 'research.intake':['observe','read','research.public'],
+ 'council.review':['reason','advisory','plan.create'],
+ 'council.room':['reason','advisory','plan.create']
+});
+export function buildUniversalCatalog(schedulerCapabilities){
+ const records=MCP_CAPABILITIES.map(record=>{
+  if(!Object.hasOwn(families,record.operation))throw Error('unclassified-mcp-operation');
+  return Object.freeze({...record,family:families[record.operation],executionAuthorized:false,
+   ...(['cloud.note.create','gitlab.branch.create','graph.workbook.cell.write'].includes(record.operation)?
+    {ownerGateway:'/api/brain/universal-cloud',ownerGatewayAdmission:record.operation==='cloud.note.create'?
+     'exact-owner-session-and-profile-and-stop':record.admission}:{})});
+ });
+ for(const capability of schedulerCapabilities){
+  if(!Object.hasOwn(objectives,capability.id))throw Error('unclassified-scheduler-objective');
+  const [family,effect,admission]=objectives[capability.id];
+  if(capability.effect!==effect)throw Error('scheduler-effect-mismatch');
+  records.push(Object.freeze({operation:capability.id,family,effect,admission,
+   kind:capability.kind,description:capability.description,
+   ownerGateway:'/api/brain/tasks',executionAuthorized:false}));
+ }
+ if(new Set(records.map(r=>r.operation)).size!==records.length)throw Error('duplicate-capability');
+ return Object.freeze(records);
+}
