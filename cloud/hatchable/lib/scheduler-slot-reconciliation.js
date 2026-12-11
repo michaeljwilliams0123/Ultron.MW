@@ -39,10 +39,10 @@ const CANDIDATE_SQL=`SELECT s.slot_key,s.classification,
  (SELECT count(*)::int FROM brain_events e WHERE e.task_id=c.id
    AND e.event_type='scheduled-hourly') AS council_admissions,
  (SELECT count(*)::int FROM brain_events e WHERE e.task_id=h.id
-   AND e.event_type='scheduled-hourly' AND e.details->>'trigger'='cron'
+   AND e.event_type='scheduled-hourly' AND e.details->>'trigger' IN ('cron','cloudflare-cron')
    AND left(e.details->>'admittedAt',13)=left(s.slot_key,13)) AS authentic_repo_admissions,
  (SELECT count(*)::int FROM brain_events e WHERE e.task_id=c.id
-   AND e.event_type='scheduled-hourly' AND e.details->>'trigger'='cron'
+   AND e.event_type='scheduled-hourly' AND e.details->>'trigger' IN ('cron','cloudflare-cron')
    AND left(e.details->>'admittedAt',13)=left(s.slot_key,13)) AS authentic_council_admissions,
  (SELECT count(*)::int FROM brain_events e WHERE e.task_id=h.id
    AND e.event_type='observed' AND e.details->>'source'='github-api') AS observed_repo_receipts,
