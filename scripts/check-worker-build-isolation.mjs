@@ -4,6 +4,7 @@
 // This check uses only Node built-ins and consumes no Cloudflare API credits.
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const EXPECTED = Object.freeze({
   script: 'ultron-agent-relay-v3-staging',
@@ -56,7 +57,8 @@ export function verifyWorkerBuild({ root, deployCommand, watchPaths, config, fil
   return { ok: true, script: config.name, main: config.main, database: db.database_name };
 }
 
-export function verifyRepository(repoRoot = process.cwd()) {
+// Resolve from this script, not the process CWD: Workers Builds runs in cloudflare/agent-relay.
+export function verifyRepository(repoRoot = fileURLToPath(new URL('../', import.meta.url))) {
   const dir = resolve(repoRoot, ROOT);
   const configFile = resolve(dir, CONFIG);
   const entryFile = resolve(dir, EXPECTED.main);
@@ -78,7 +80,7 @@ export function verifyRepository(repoRoot = process.cwd()) {
   return result;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname)) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     console.log(JSON.stringify(verifyRepository()));
   } catch (error) {
