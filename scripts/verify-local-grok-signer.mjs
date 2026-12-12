@@ -3,6 +3,8 @@
 import { readFileSync } from 'node:fs';
 import { createPrivateKey, createPublicKey, createHash, verify } from 'node:crypto';
 import { signGrokRelayV3, validateGrokPublicJwk } from './relay-v3-grok-signer.mjs';
+import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 
 export function verifyLocalGrokKeyPair(privatePath, publicPath) {
   if (!privatePath || !publicPath) throw new Error('key-file-paths-required');
