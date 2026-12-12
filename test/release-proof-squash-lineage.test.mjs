@@ -220,3 +220,22 @@ test('owner-routine merge evidence is diagnostic only, never strict release elig
  const stale=await buildReleaseProof({...args,sourcePr:{...sourcePr,merge_commit_sha:HEAD}});
  assert.equal(stale.council.ownerRoutineMerge,undefined);
 });
+
+test('a merged PR without a published Council check remains unverified even with passing CI and deployment evidence',async()=>{
+ const fetchGithub=async url=>{
+  if(url.endsWith('/commits/'+MAIN+'/pulls?per_page=100'))return response([sourcePr]);
+  if(url.endsWith('/pulls/'+PR))return response(sourcePr);
+  if(url.endsWith('/commits/'+HEAD+'/check-runs?check_name=ultron%2Fcouncil-7of7&per_page=100'))
+   return response({total_count:0,check_runs:[]});
+  if(url.endsWith('/git/ref/heads/main'))return response({object:{sha:MAIN}});
+  throw Error('unexpected GitHub request');
+ };
+ const lineage=await collectMergedCouncilReadback({commitSha:MAIN,fetchGithub});
+ assert.equal(lineage.sourcePr?.number,PR);
+ assert.equal(lineage.councilCheck,null);
+ const proof=await buildReleaseProof({commitSha:MAIN,ci,deployment,...lineage});
+ assert.equal(proof.ci.verified,true);
+ assert.equal(proof.deployment.verified,true);
+ assert.equal(proof.council.verified,false);
+ assert.equal(proof.verified,false);
+});
