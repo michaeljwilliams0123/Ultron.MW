@@ -231,7 +231,7 @@ passkeyPrepare?.addEventListener('click',async()=>{
    expectedStopVersion:ownerGrantRequest.stopVersion});
   if(!value.ok||value.status!=='prepared'||value.credentialId!==passkeySelect.value||
      !/^passkey-[A-Za-z0-9-]{16,96}$/.test(value.grantId||'')||
-     typeof value.challenge!=='string'||value.rpId!=='ultron-mw-cloud.hatchable.site')
+     typeof value.challenge!=='string'||value.rpId!==location.hostname)
    throw Error(value.reason||'Challenge creation was not verified.');
   passkeyChallenge=value;
   setStatus('Exact PR #'+prepared.pullRequest+
