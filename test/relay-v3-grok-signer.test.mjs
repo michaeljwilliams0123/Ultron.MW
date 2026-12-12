@@ -146,7 +146,7 @@ test('Grok signed POST commits a v3 notification with independent D1 readback', 
   const saved = await env.RELAY_DB.prepare(
     'SELECT sender, recipient, event_type, status FROM agent_relay_v3_events WHERE message_id=?',
   ).bind('grok-local-integration-canary').first();
-  assert.deepEqual(saved, {
+  assert.deepEqual({ ...saved }, {
     sender: 'Grok', recipient: 'Gemini', event_type: 'canary', status: 'RECEIVED',
   });
   assert.equal((await worker.fetch(request(), env)).status, 409);
