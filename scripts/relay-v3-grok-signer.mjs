@@ -1,7 +1,7 @@
 // ULTRON-WEBHOOK-v3 Grok signing adapter.
 // Only the authorized local signer may load the P-256 private key. Never put it
 // in Wrangler, GitHub, a message body, or an xAI API-key field.
-import { createHash, randomBytes, sign } from 'node:crypto';
+import { createHash, createPublicKey, randomBytes, sign } from 'node:crypto';
 
 const ROUTES = new Map([
   ['/__ultron/webhooks/relay', 'POST'],
@@ -19,7 +19,10 @@ export function validateGrokPublicJwk(jwk) {
       jwk.kty !== 'EC' || jwk.crv !== 'P-256' || Object.hasOwn(jwk, 'd') ||
       !COORD.test(jwk.x ?? '') || !COORD.test(jwk.y ?? ''))
     throw new Error('invalid-grok-public-jwk');
-  return Object.freeze({ kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y });
+  const canonical = { kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y };
+  try { createPublicKey({ key: canonical, format: 'jwk' }); }
+  catch { throw new Error('invalid-grok-public-jwk-point'); }
+  return Object.freeze(canonical);
 }
 
 export function signGrokRelayV3({ privateKey, method, pathWithQuery, body = '', timestamp = Date.now(), nonce = randomBytes(24).toString('base64url') }) {
