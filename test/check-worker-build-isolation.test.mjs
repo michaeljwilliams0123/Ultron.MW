@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { verifyWorkerBuild, verifyRepository, parseWranglerConfig, ROOT, WATCH_PATHS } from '../scripts/check-worker-build-isolation.mjs';
 const good = {
   name: 'ultron-agent-relay-v3-staging',
@@ -40,6 +41,19 @@ test('repository check validates an isolated source fixture without Cloudflare c
     writeFileSync(join(dir, 'wrangler.v3-staging.jsonc'), '// staging only\n' + JSON.stringify(good));
     writeFileSync(join(dir, 'worker-v3.mjs'), 'export default { fetch() {} };\n');
     assert.equal(verifyRepository(tmp).ok, true);
+    const scripts = join(tmp, 'scripts');
+    mkdirSync(scripts);
+    const cliFile = join(scripts, 'check-worker-build-isolation.mjs');
+    copyFileSync(new URL('../scripts/check-worker-build-isolation.mjs', import.meta.url), cliFile);
+    const run = (overrides = {}) => spawnSync(process.execPath, [cliFile], {
+      cwd: dir, encoding: 'utf8', env: { ...process.env, ...overrides },
+    });
+    const accepted = run();
+    assert.equal(accepted.status, 0, accepted.stderr);
+    assert.equal(JSON.parse(accepted.stdout).ok, true);
+    const rejected = run({ CF_WORKER_DEPLOY_COMMAND: 'npx wrangler deploy' });
+    assert.equal(rejected.status, 1);
+    assert.match(rejected.stderr, /WORKER_BUILD_ISOLATION_FAILURE/);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
