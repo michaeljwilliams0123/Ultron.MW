@@ -124,3 +124,35 @@ test('local-file verifier reads matching private and public P-256 keys without o
     assert.equal(verifyLocalGrokKeyPair(privatePath, publicPath).localSignerVerified, false);
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 });
+
+test('Grok signed POST commits a v3 notification with independent D1 readback', async t => {
+  const env = localEnv(t);
+  const raw = JSON.stringify({
+    message_id: 'grok-local-integration-canary',
+    recipient: 'Gemini',
+    event_type: 'canary',
+  });
+  const pathWithQuery = '/__ultron/webhooks/relay';
+  const headers = signGrokRelayV3({
+    privateKey: grok.privateKey, method: 'POST', pathWithQuery,
+    body: raw, nonce: 'grok-post-canary-1234567890',
+  });
+  const request = () => new Request('https://relay.example' + pathWithQuery, {
+    method: 'POST', headers, body: raw,
+  });
+  const first = await worker.fetch(request(), env);
+  assert.equal(first.status, 201);
+  assert.equal((await first.json()).status, 'RECEIVED');
+  const saved = await env.RELAY_DB.prepare(
+    'SELECT sender, recipient, event_type, status FROM agent_relay_v3_events WHERE message_id=?',
+  ).bind('grok-local-integration-canary').first();
+  assert.deepEqual(saved, {
+    sender: 'Grok', recipient: 'Gemini', event_type: 'canary', status: 'RECEIVED',
+  });
+  assert.equal((await worker.fetch(request(), env)).status, 409);
+  const tampered = new Request('https://relay.example' + pathWithQuery, {
+    method: 'POST', headers: { ...headers, 'x-ultron-nonce': 'grok-tamper-nonce-123456' },
+    body: raw,
+  });
+  assert.equal((await worker.fetch(tampered, env)).status, 401);
+});
