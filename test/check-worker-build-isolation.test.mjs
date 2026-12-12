@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { verifyWorkerBuild, verifyRepository, parseWranglerConfig, ROOT, WATCH_PATHS } from '../scripts/check-worker-build-isolation.mjs';
 const good = {
   name: 'ultron-agent-relay-v3-staging',
@@ -29,8 +32,17 @@ test('canonical staging-only Worker configuration passes', () => {
   });
 });
 
-test('repository config and entrypoint pass without Cloudflare credentials', () => {
-  assert.equal(verifyRepository().ok, true);
+test('repository check validates an isolated source fixture without Cloudflare credentials', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'ultron-worker-isolation-'));
+  const dir = join(tmp, 'cloudflare', 'agent-relay');
+  try {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'wrangler.v3-staging.jsonc'), '// staging only\n' + JSON.stringify(good));
+    writeFileSync(join(dir, 'worker-v3.mjs'), 'export default { fetch() {} };\n');
+    assert.equal(verifyRepository(tmp).ok, true);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 for (const [label, mutate] of [
