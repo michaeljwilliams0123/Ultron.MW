@@ -2,7 +2,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const owner='michaeljwilliams0123',repo=owner+'/Ultron.MW-Admin-Sandbox';
-const rp='ultron-mw-cloud.hatchable.site',endpoint='/api/brain/admin-sandbox-passkey';
+const rp=location.hostname,endpoint='/api/brain/admin-sandbox-passkey';
 let busy=false,prepared=null,locked=false,statusRequest=null;
 const fields=['plan','envelope','credential'];
 const status=value=>{$('status').textContent=value};
@@ -27,7 +27,7 @@ async function json(path,body){
  const value=await r.json();if(!r.ok)throw Error('request-denied');return value;
 }
 async function input(){
- if(location.hostname!==rp||!navigator.credentials?.get)throw Error('passkey-unavailable');
+ if(!rp||!navigator.credentials?.get)throw Error('passkey-unavailable');
  const plan=JSON.parse($('plan').value),envelope=JSON.parse($('envelope').value),credentialId=$('credential').value;
  if(!exact(plan,['schema','owner','repository','operation','params','expected','idempotencyKey','expiresAt','maxCostCents'])||
  plan.schema!=='ultron.admin.plan.v1'||plan.owner!==owner||plan.repository!==repo||plan.operation!=='repository.settings.update'||
