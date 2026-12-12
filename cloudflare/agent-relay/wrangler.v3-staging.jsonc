@@ -2,8 +2,8 @@
 // Build trigger: root_directory = cloudflare/agent-relay
 //   deploy_command = npx wrangler@4 deploy --config wrangler.v3-staging.jsonc
 // Staging only. Dedicated v3 D1 database; never bind mahoraga-memory-db here.
-// AGENT_PUBLIC_KEYS is a Cloudflare secret (exactly ChatGPT, Gemini, Grok JWKs)
-// and is preserved across deploys; it must never be committed.
+// AGENT_PUBLIC_KEYS is an existing Cloudflare secret (exactly ChatGPT, Gemini,
+// Grok public JWKs). wrangler deploy preserves it; it must never be committed.
 {
   "$schema": "https://unpkg.com/wrangler/config-schema.json",
   "name": "ultron-agent-relay-v3-staging",
@@ -18,6 +18,5 @@
       "database_name": "ultron-agent-relay-v3-staging",
       "database_id": "fa7eff0e-1347-484a-885b-a8010a6ad69f"
     }
-  ],
-  "secrets": { "required": ["AGENT_PUBLIC_KEYS"] }
+  ]
 }
