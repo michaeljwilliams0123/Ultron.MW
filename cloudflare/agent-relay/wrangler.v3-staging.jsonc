@@ -1,0 +1,23 @@
+// Workers Builds config for the three-agent v3 staging relay (#650).
+// Build trigger: root_directory = cloudflare/agent-relay
+//   deploy_command = npx wrangler@4 deploy --config wrangler.v3-staging.jsonc
+// Staging only. Dedicated v3 D1 database; never bind mahoraga-memory-db here.
+// A code-only deploy can omit AGENT_PUBLIC_KEYS. Require it before deploying;
+// set its value in Cloudflare, never in this repository.
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "ultron-agent-relay-v3-staging",
+  "main": "worker-v3.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": true,
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "RELAY_DB",
+      "database_name": "ultron-agent-relay-v3-staging",
+      "database_id": "fa7eff0e-1347-484a-885b-a8010a6ad69f"
+    }
+  ],
+  "secrets": { "required": ["AGENT_PUBLIC_KEYS"] }
+}
