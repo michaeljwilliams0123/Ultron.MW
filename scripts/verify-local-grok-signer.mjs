@@ -28,7 +28,7 @@ export function verifyLocalGrokKeyPair(privatePath, publicPath) {
   return { algorithm: 'EC', curve: 'P-256', localSignerVerified: matches };
 }
 
-if (process.argv[1] && import.meta.url === new URL('file:///' + process.argv[1].replace(/\\/g, '/').replace(/^\//, '')).href) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const state = verifyLocalGrokKeyPair(
       process.env.ULTRON_GROK_PRIVATE_KEY_FILE,
