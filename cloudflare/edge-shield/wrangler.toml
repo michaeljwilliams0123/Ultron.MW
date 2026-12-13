@@ -9,6 +9,13 @@ workers_dev = true
 [observability]
 enabled = true
 
+[assets]
+directory = "../../cloud/hatchable/public"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "drop-trailing-slash"
+not_found_handling = "none"
+
 [vars]
 HATCHABLE_CORE_ORIGIN   = "https://ultron-mw-cloud.hatchable.site"
 HATCHABLE_RECEIPT_PATH  = "/api/brain/deployment-release-receipt"

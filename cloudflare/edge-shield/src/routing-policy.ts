@@ -51,6 +51,23 @@ function normalizePath(path: string): string {
   return decoded.length > 1 ? decoded.replace(/\/+$/, "") : decoded;
 }
 
+export function isOriginOnlyPath(path: string): boolean {
+  const normalized = normalizePath(path);
+  return (
+    normalized === "/api" ||
+    normalized.startsWith("/api/") ||
+    normalized.startsWith("/__hatchable/") ||
+    normalized === "/mcp" ||
+    normalized.startsWith("/mcp/") ||
+    normalized.startsWith("/__ultron/")
+  );
+}
+
+export function isStaticAssetCandidate(path: string, method: string): boolean {
+  if (method !== "GET" && method !== "HEAD") return false;
+  return isKnownRoute(path) && !isOriginOnlyPath(path);
+}
+
 export function isKnownRoute(path: string): boolean {
   const normalized = normalizePath(path);
   if (KNOWN_EXACT_ROUTES.has(normalized)) return true;

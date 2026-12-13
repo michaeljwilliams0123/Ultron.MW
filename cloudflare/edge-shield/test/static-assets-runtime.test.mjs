@@ -1,0 +1,108 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
+import { createTestHarness } from 'wrangler';
+
+const prodConfig = fileURLToPath(new URL('../wrangler.toml', import.meta.url));
+
+test('production wrangler.toml packages canonical UI via Workers Static Assets without origin hits', async () => {
+  const originHits = [];
+  const origin = createServer((req, res) => {
+    originHits.push({ method: req.method, url: req.url });
+    res.writeHead(200, {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+    });
+    res.end(JSON.stringify({ proxied: true, method: req.method, path: req.url }));
+  });
+  origin.listen(0, '127.0.0.1');
+  await once(origin, 'listening');
+
+  const server = createTestHarness();
+  try {
+    await server.update({
+      workers: [
+        {
+          configPath: prodConfig,
+          vars: {
+            HATCHABLE_CORE_ORIGIN: 'http://127.0.0.1:' + origin.address().port,
+          },
+          secrets: {
+            ORIGIN_LOCK_SECRET: 'runtime-test-fixture-only',
+          },
+        },
+      ],
+    });
+    await server.listen();
+
+    const staticRoutes = [
+      '/',
+      '/workspace',
+      '/council-room',
+      '/monitoring',
+      '/connectors',
+      '/release-owner',
+      '/ultron-chat.js',
+      '/core/cloud-status.mjs',
+      '/vendor/fflate-0.8.2.min.js',
+      '/favicon.svg',
+      '/.well-known/oauth-protected-resource/mcp',
+    ];
+
+    for (const route of staticRoutes) {
+      const res = await server.fetch(route, { redirect: 'manual' });
+      assert.equal(res.status, 200, route);
+      assert.equal(res.headers.get('x-ultron-assets'), 'HIT', route);
+      assert.equal(res.headers.get('x-content-type-options'), 'nosniff', route);
+      assert.ok(res.headers.get('strict-transport-security'), route);
+    }
+
+    for (const [htmlPath, expectedLocation] of [
+      ['/index.html', '/'],
+      ['/workspace.html', '/workspace'],
+    ]) {
+      const res = await server.fetch(htmlPath, { redirect: 'manual' });
+      assert.equal(res.status, 307, htmlPath);
+      assert.equal(res.headers.get('location'), expectedLocation, htmlPath);
+      assert.equal(res.headers.get('x-ultron-assets'), 'HIT', htmlPath);
+    }
+
+    for (const mdPath of ['/AGENTS.md', '/agent-guide.md', '/glossary.md', '/sitemap.md']) {
+      const res = await server.fetch(mdPath, { redirect: 'manual' });
+      assert.equal(res.status, 200, mdPath);
+      assert.equal(res.headers.get('x-ultron-assets'), 'HIT', mdPath);
+      assert.match(res.headers.get('content-type') ?? '', /^text\/markdown/i, mdPath);
+    }
+
+    assert.equal(originHits.length, 0, 'static UI assets must not hit Hatchable origin');
+
+    // Unknown and unsupported discovery routes still fail closed before ASSETS or origin.
+    for (const denied of ['/missing-page.html', '/.well-known/ucp']) {
+      const res = await server.fetch(denied, { redirect: 'manual' });
+      assert.equal(res.status, 404, denied);
+    }
+    assert.equal(originHits.length, 0, 'denied routes must not hit origin');
+
+    // Dynamic API, Hatchable SDK, MCP, and non-GET requests must still proxy to origin.
+    for (const [method, path] of [
+      ['GET', '/api/brain/status-public'],
+      ['GET', '/__hatchable/events.js'],
+      ['GET', '/mcp'],
+      ['POST', '/agent-guide.md'],
+    ]) {
+      const res = await server.fetch(path, { method, redirect: 'manual' });
+      assert.equal(res.status, 200, method + ' ' + path);
+      assert.equal(res.headers.get('x-ultron-assets'), null, method + ' ' + path);
+      assert.deepEqual(await res.json(), { proxied: true, method, path });
+    }
+    assert.equal(originHits.length, 4);
+  } finally {
+    try {
+      await server.close();
+    } finally {
+      await new Promise((resolve, reject) => origin.close((err) => (err ? reject(err) : resolve())));
+    }
+  }
+});
