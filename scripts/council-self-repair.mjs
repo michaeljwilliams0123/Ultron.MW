@@ -42,20 +42,29 @@ async function readRun(gh,runId){
   return {run,jobs,pullRequest,logTail,changedPaths};
 }
 
-/** Exhaust the labeled open-issue inventory before permitting a create.
- * The act job serializes writers across all run IDs. A failed or truncated
- * inventory is unknown, never evidence that the incident does not exist. */
+/** Compare two complete inventories before permitting an incident write.
+ * Offset pagination is not a snapshot: closing/relabeling an earlier issue
+ * can move an unseen incident behind the next page boundary. Drift is unknown,
+ * never evidence that an incident does not exist. This detects observed churn;
+ * workflow serialization remains required and this is not an atomic API lock. */
 export async function findOpenDiagnosisIssue(gh,signature){
-  let canonical=null;
-  for(let page=1;page<=20;page++){
-    const issues=await gh.get('/issues?state=open&labels='+encodeURIComponent(SELF_REPAIR_LABELS[0])+
-      '&per_page=100&sort=created&direction=asc&page='+page);
-    if(!Array.isArray(issues)||issues.length>100)throw Error('self-repair-issue-inventory-invalid');
-    const found=findIssueForSignature(issues,signature);
-    if(found&&(!canonical||found.number<canonical.number))canonical=found;
-    if(issues.length<100)return canonical;
-  }
-  throw Error('self-repair-issue-inventory-incomplete');
+  const scan=async()=>{
+    let canonical=null;
+    const inventory=[];
+    for(let page=1;page<=20;page++){
+      const issues=await gh.get('/issues?state=open&labels='+encodeURIComponent(SELF_REPAIR_LABELS[0])+
+        '&per_page=100&sort=created&direction=asc&page='+page);
+      if(!Array.isArray(issues)||issues.length>100)throw Error('self-repair-issue-inventory-invalid');
+      inventory.push(...issues.map(i=>[i?.number,i?.state,!!i?.pull_request,String(i?.body||'').split(/\r?\n/,1)[0]]));
+      const found=findIssueForSignature(issues,signature);
+      if(found&&(!canonical||found.number<canonical.number))canonical=found;
+      if(issues.length<100)return {canonical,fingerprint:JSON.stringify(inventory)};
+    }
+    throw Error('self-repair-issue-inventory-incomplete');
+  };
+  const first=await scan(),second=await scan();
+  if(first.fingerprint!==second.fingerprint)throw Error('self-repair-issue-inventory-changed');
+  return second.canonical;
 }
 
 /** One run end-to-end. `execute` false => plan only. */

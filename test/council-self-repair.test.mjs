@@ -166,7 +166,7 @@ test('incident inventory paginates, chooses oldest, fails closed on an incomplet
       [{number:772,body:marker}];
   }};
   assert.equal((await findOpenDiagnosisIssue(gh,signature)).number,772);
-  assert.deepEqual(seen,[1,2]);
+  assert.deepEqual(seen,[1,2,1,2]);
   await assert.rejects(findOpenDiagnosisIssue({get:async()=>filler},signature),/inventory-incomplete/);
   await assert.rejects(findOpenDiagnosisIssue({get:async()=>({})},signature),/inventory-invalid/);
 });
