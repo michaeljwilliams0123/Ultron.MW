@@ -124,3 +124,39 @@ test('SLOT-09 configured threshold and failed pickup remain breached after termi
  const row=(await db.query('SELECT evidence FROM brain_scheduler_slots WHERE slot_key=$1',[slot])).rows[0];
  assert.deepEqual(row.evidence,{primaryOnTime:false,sloBreach:true});
 });
+
+test('SLOT-10 early pickup before declaredMinute and non-cron trigger breach SLO and never qualify as primaryOnTime',async t=>{
+ const early=classifySlot({scheduledHour:S,actualPickupAt:'2026-11-11T21:05:00Z',
+  declaredMinute:17,completionStatus:'done'});
+ assert.equal(early.pickupLagSeconds,0);
+ assert.equal(early.sloBreach,true);
+ assert.equal(early.primaryOnTime,false);
+
+ const earlyMs=classifySlot({scheduledHour:S,actualPickupAt:'2026-11-11T21:16:59.000Z',
+  declaredMinute:17,completionStatus:'done'});
+ assert.equal(earlyMs.sloBreach,true);
+ assert.equal(earlyMs.primaryOnTime,false);
+
+ const nonCron=classifySlot({scheduledHour:S,actualPickupAt:'2026-11-11T21:17:10Z',
+  declaredMinute:17,scheduledTrigger:false,completionStatus:'done'});
+ assert.equal(nonCron.sloBreach,true);
+ assert.equal(nonCron.primaryOnTime,false);
+
+ const exact=classifySlot({scheduledHour:S,actualPickupAt:'2026-11-11T21:17:00.000Z',
+  declaredMinute:17,scheduledTrigger:true,completionStatus:'done'});
+ assert.equal(exact.pickupLagSeconds,0);
+ assert.equal(exact.sloBreach,false);
+ assert.equal(exact.primaryOnTime,true);
+
+ const db=new PGlite();t.after(()=>db.close());
+ await db.exec('CREATE TABLE brain_authority_grants(grant_id TEXT PRIMARY KEY)');
+ await db.exec(readFileSync(new URL('../cloud/hatchable/migrations/0045_deep_mutation_and_slots.sql',import.meta.url),'utf8'));
+ const earlyPending=classifySlot({scheduledHour:S,actualPickupAt:'2026-11-11T21:05:00Z',declaredMinute:17});
+ await recordSlot({db,slot:earlyPending});
+ assert.equal((await completeSlot({db,key:S,status:'done'})).updated,true);
+ const row=(await db.query('SELECT evidence FROM brain_scheduler_slots WHERE slot_key=$1',[S])).rows[0];
+ assert.deepEqual(row.evidence,{primaryOnTime:false,sloBreach:true});
+
+ const dispatchSource=readFileSync(new URL('../cloud/hatchable/lib/scheduler-dispatch.js',import.meta.url),'utf8');
+ assert.match(dispatchSource,/scheduledTrigger:\s*invocationTrigger==='cron'\|\|invocationTrigger==='cloudflare-cron'/);
+});
