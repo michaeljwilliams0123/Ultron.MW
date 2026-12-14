@@ -59,3 +59,43 @@ test('CLI preserves inventory churn as incomplete execution with no mutation',()
     assert.match(readFileSync(join(dir,'output'),'utf8'),/^act=false\n$/);
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test('scheduled recovery includes failed owner PR runs omitted by main-only inventory',()=>{
+  const dir=mkdtempSync(join(tmpdir(),'self-repair-owner-pr-'));
+  try{
+    const preload=join(dir,'provider.mjs');
+    const prRun={...run,event:'pull_request',head_branch:'feature',pull_requests:[{number:7}]};
+    const pr={number:7,state:'open',draft:true,user:{login:'michaeljwilliams0123',id:308995719},
+      base:{ref:'main',repo:{full_name:'michaeljwilliams0123/Ultron.MW'}},
+      head:{ref:'feature',sha:run.head_sha,repo:{full_name:'michaeljwilliams0123/Ultron.MW'}}};
+    const foreignRun={...prRun,id:12,pull_requests:[{number:8}]};
+    const foreignPr={...pr,number:8,user:{login:'foreign',id:1}};
+    const prJobs={total_count:2,jobs:[...jobs.jobs,
+      {id:2,name:'fixed-comparison',run_attempt:1,status:'completed',conclusion:'success',steps:[]}]};
+    writeFileSync(preload,`globalThis.fetch=async(url,options)=>{
+      if(options.method!=='GET')throw Error('fixture mutation forbidden');
+      const u=new URL(url),path=u.pathname;
+      const value=path.endsWith('/actions/runs')?{workflow_runs:u.searchParams.has('branch')?[]:${JSON.stringify([prRun,foreignRun])}}:
+        path.endsWith('/runs/11')?${JSON.stringify(prRun)}:
+        path.endsWith('/runs/12')?${JSON.stringify(foreignRun)}:
+        (path.endsWith('/runs/11/jobs')||path.endsWith('/runs/12/jobs'))?${JSON.stringify(prJobs)}:
+        path.endsWith('/jobs/1/logs')?'':
+        path.endsWith('/pulls/7')?${JSON.stringify(pr)}:
+        path.endsWith('/pulls/8')?${JSON.stringify(foreignPr)}:
+        path.endsWith('/pulls/7/files')||path.endsWith('/pulls/8/files')||path.endsWith('/issues')||path.endsWith('/pulls')?[]:null;
+      if(value===null)throw Error('unexpected fixture path');
+      return new Response(JSON.stringify(value),{status:200});
+    };`);
+    const result=spawnSync(process.execPath,['--import',pathToFileURL(preload).href,
+      fileURLToPath(new URL('../scripts/council-self-repair.mjs',import.meta.url)),'--sweep'],
+      {cwd:dir,encoding:'utf8',timeout:10000,env:{PATH:process.env.PATH,
+        SystemRoot:process.env.SystemRoot,SELF_REPAIR_MODE:'act',GITHUB_TOKEN:'fixture'}});
+    assert.equal(result.status,0,result.stdout+result.stderr);
+    const plan=JSON.parse(readFileSync(join(dir,'self-repair-plan.json'),'utf8'));
+    assert.equal(plan.runs.length,2,'eligible owner-PR failure must reach diagnosis');
+    assert.equal(plan.runs[0].diagnosis.scope,'pr#7');
+    assert.deepEqual(plan.runs[0].done,[],'recovery diagnosis does not bypass execute gating');
+    assert.equal(plan.runs[1].diagnosis.scope,null,'foreign author remains out of scope');
+    assert.deepEqual(plan.runs[1].plan.actions,[]);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});

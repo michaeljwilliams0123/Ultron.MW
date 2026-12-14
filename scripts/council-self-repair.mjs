@@ -172,8 +172,11 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
     if(i>0&&/^\d+$/.test(process.argv[i+1]||''))ids.push(process.argv[i+1]);
     if(process.argv.includes('--sweep')){
       const since=new Date(Date.now()-6*3600000).toISOString();
-      const recent=await gh.get('/actions/runs?branch=main&status=failure&per_page=50&created=%3E%3D'+since);
-      for(const r of recent.workflow_runs||[])if(!ids.includes(String(r.id)))ids.push(String(r.id));
+      // Pending act jobs can be replaced for main or owner-PR events alike.
+      // readRun/diagnoseRun still enforce owner, repository and exact-head scope.
+      const recent=await gh.get('/actions/runs?status=failure&per_page=50&created=%3E%3D'+since);
+      for(const r of recent.workflow_runs||[])if((r.head_branch==='main'||r.event==='pull_request')&&
+        !ids.includes(String(r.id)))ids.push(String(r.id));
     }
     for(const id of ids.slice(0,10)){
       try{runs.push(await handleRun(gh,id,{mode,agent,execute,assignToken:process.env.SELF_REPAIR_ASSIGN_TOKEN||null}));}
