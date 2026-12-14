@@ -48,7 +48,6 @@ test('production wrangler.toml packages canonical UI via Workers Static Assets w
       '/core/cloud-status.mjs',
       '/vendor/fflate-0.8.2.min.js',
       '/favicon.svg',
-      '/.well-known/oauth-protected-resource/mcp',
     ];
 
     for (const route of staticRoutes) {
@@ -74,6 +73,28 @@ test('production wrangler.toml packages canonical UI via Workers Static Assets w
       assert.equal(res.status, 200, mdPath);
       assert.equal(res.headers.get('x-ultron-assets'), 'HIT', mdPath);
       assert.match(res.headers.get('content-type') ?? '', /^text\/markdown/i, mdPath);
+    }
+
+    for (const method of ['GET', 'HEAD']) {
+      const res = await server.fetch(
+        'https://87f05924-ultron-edge-shield.mahoraga-mjw0123.workers.dev/.well-known/oauth-protected-resource/mcp',
+        { method, redirect: 'manual' },
+      );
+      assert.equal(res.status, 200, method + ' oauth-protected-resource');
+      assert.equal(res.headers.get('x-ultron-assets'), null, method + ' oauth-protected-resource');
+      assert.match(res.headers.get('content-type') ?? '', /^application\/json/i);
+      assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+      assert.ok(res.headers.get('strict-transport-security'));
+      if (method === 'GET') {
+        const body = await res.json();
+        assert.equal(
+          body.resource,
+          'http://87f05924-ultron-edge-shield.mahoraga-mjw0123.workers.dev/mcp',
+        );
+        assert.deepEqual(body.authorization_servers, [
+          'https://hatchable.com/oauth/ultron-mw-cloud',
+        ]);
+      }
     }
 
     assert.equal(originHits.length, 0, 'static UI assets must not hit Hatchable origin');

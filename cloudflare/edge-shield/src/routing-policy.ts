@@ -65,6 +65,7 @@ export function isOriginOnlyPath(path: string): boolean {
 
 export function isStaticAssetCandidate(path: string, method: string): boolean {
   if (method !== "GET" && method !== "HEAD") return false;
+  if (normalizePath(path).startsWith("/.well-known/oauth-protected-resource/")) return false;
   return isKnownRoute(path) && !isOriginOnlyPath(path);
 }
 

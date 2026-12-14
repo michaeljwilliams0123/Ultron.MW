@@ -62,6 +62,29 @@ export default {
       }
     }
     if (path.startsWith("/__ultron/stream")) return handleStream(request, env);
+    if (
+      env.ASSETS &&
+      path.replace(/\/+$/, "") === "/.well-known/oauth-protected-resource/mcp" &&
+      (request.method === "GET" || request.method === "HEAD")
+    ) {
+      const assetResponse = await env.ASSETS.fetch(
+        new Request(request.url, { method: "GET", headers: request.headers }),
+      );
+      if (assetResponse.status === 200) {
+        const metadata = (await assetResponse.json()) as Record<string, unknown>;
+        metadata.resource = `${url.origin}/mcp`;
+        return applyProxyHeaders(
+          new Response(request.method === "HEAD" ? null : JSON.stringify(metadata), {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Cache-Control": "no-store",
+            },
+          }),
+          env,
+        );
+      }
+    }
     if (env.ASSETS && isStaticAssetCandidate(path, request.method)) {
       const assetResponse = await env.ASSETS.fetch(request);
       if (assetResponse.status >= 200 && assetResponse.status < 400) {
