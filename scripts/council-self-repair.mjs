@@ -42,14 +42,29 @@ async function readRun(gh,runId){
   return {run,jobs,pullRequest,logTail,changedPaths};
 }
 
+/** Exhaust the labeled open-issue inventory before permitting a create.
+ * The act job serializes writers across all run IDs. A failed or truncated
+ * inventory is unknown, never evidence that the incident does not exist. */
+export async function findOpenDiagnosisIssue(gh,signature){
+  let canonical=null;
+  for(let page=1;page<=20;page++){
+    const issues=await gh.get('/issues?state=open&labels='+encodeURIComponent(SELF_REPAIR_LABELS[0])+
+      '&per_page=100&sort=created&direction=asc&page='+page);
+    if(!Array.isArray(issues)||issues.length>100)throw Error('self-repair-issue-inventory-invalid');
+    const found=findIssueForSignature(issues,signature);
+    if(found&&(!canonical||found.number<canonical.number))canonical=found;
+    if(issues.length<100)return canonical;
+  }
+  throw Error('self-repair-issue-inventory-incomplete');
+}
+
 /** One run end-to-end. `execute` false => plan only. */
 export async function handleRun(gh,runId,{mode,agent='none',execute=false,assignToken=null}={}){
   const {run,jobs,pullRequest,logTail,changedPaths}=await readRun(gh,runId);
   const diagnosis=diagnoseRun({run,jobs,pullRequest});
   let existingIssue=null;
   if(diagnosis.signature){
-    const open=await gh.get('/issues?state=open&labels='+encodeURIComponent(SELF_REPAIR_LABELS[0])+'&per_page=100');
-    existingIssue=findIssueForSignature(open,diagnosis.signature);
+    existingIssue=await findOpenDiagnosisIssue(gh,diagnosis.signature);
   }
   const plan=planRepair(diagnosis,{mode,existingIssue,agent,changedPaths});
   const done=[];

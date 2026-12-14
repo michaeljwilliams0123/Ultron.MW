@@ -85,7 +85,10 @@ export function diagnoseRun({run,jobs,pullRequest=null,annotations=[]}={}){
 export function issueMarker(signature){return MARK+'key='+signature+' -->';}
 export function findIssueForSignature(issues,signature){
   const marker=issueMarker(signature);
-  return (Array.isArray(issues)?issues:[]).find(i=>!i.pull_request&&String(i.body||'').includes(marker))||null;
+  return (Array.isArray(issues)?issues:[]).filter(i=>i&&!i.pull_request&&
+    i.state!=='closed'&&Number.isSafeInteger(i.number)&&i.number>0&&
+    String(i.body||'').split(/\r?\n/,1)[0]===marker)
+    .sort((a,b)=>a.number-b.number)[0]||null;
 }
 
 /** Log text is untrusted: redact secrets, defang mentions and fences, bound size. */

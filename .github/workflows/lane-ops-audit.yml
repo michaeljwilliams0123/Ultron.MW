@@ -330,7 +330,9 @@ jobs:
       needs.diagnose.outputs.act == 'true' && vars.ULTRON_SELF_REPAIR_MODE == 'act'
       )
     concurrency:
-      group: council-self-repair-${{ github.event.workflow_run.id || github.run_id }}-act
+      # Single writer for incident upserts across event, dispatch and sweep run IDs.
+      # GitHub may replace pending jobs; scheduled sweep remains the recovery path.
+      group: council-self-repair-main-act
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 5
