@@ -4,7 +4,7 @@ import {mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {handleRun} from '../scripts/council-self-repair.mjs';
 
 const run={id:11,run_attempt:1,path:'.github/workflows/verify.yml',name:'Ultron core verification',event:'push',
@@ -45,7 +45,7 @@ test('CLI preserves inventory churn as incomplete execution with no mutation',()
         if(value===null)throw Error('unexpected fixture path');
         return new Response(JSON.stringify(value),{status:200});
       };`);
-    const result=spawnSync(process.execPath,['--import',preload,
+    const result=spawnSync(process.execPath,['--import',pathToFileURL(preload).href,
       fileURLToPath(new URL('../scripts/council-self-repair.mjs',import.meta.url)),
       '--run','11','--execute'],{cwd:dir,encoding:'utf8',timeout:10000,
       env:{PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,
