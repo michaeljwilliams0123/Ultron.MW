@@ -489,6 +489,9 @@ export function analyzePayloadAST(codeSnippet) {
               unknown('Unsupported statement ' + stmt.declaration.type + ' at line ' + line);
             }
             break;
+          // Interfaces and aliases are erased by TypeScript; unlike enums or namespaces,
+          // they have no runtime statements to evaluate. Lexical inspection remains intact.
+          case 'TSInterfaceDeclaration': case 'TSTypeAliasDeclaration': break;
           case 'FunctionDeclaration': case 'ImportDeclaration': break;
           default:
             // Unsupported control flow must not silently produce a safe verdict.
