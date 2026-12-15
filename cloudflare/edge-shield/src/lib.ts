@@ -1,4 +1,5 @@
 export interface Env {
+  NEON_ARCHIVE?: { connectionString: string };
   HATCHABLE_CORE_ORIGIN: string;
   HATCHABLE_RECEIPT_PATH: string;
   ORIGIN_LOCK_PROBE_PATH: string;

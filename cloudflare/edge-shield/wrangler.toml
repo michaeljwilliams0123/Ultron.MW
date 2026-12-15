@@ -25,6 +25,11 @@ OWNER_LOGIN             = "michaeljwilliams0123"
 ENVIRONMENT             = "production"
 ENFORCE_CSP             = "false"
 
+# Rehearsal archive read-only binding; never grants production authority.
+[[hyperdrive]]
+binding = "NEON_ARCHIVE"
+id = "43582d1a435b4b91bfe1c4512f658d25"
+
 [[queues.producers]]
 binding = "EVENTS"
 queue   = "ultron-edge-events"
