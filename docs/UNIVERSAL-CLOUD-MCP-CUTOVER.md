@@ -7,13 +7,13 @@ This directive supersedes earlier prospective cleanup, deletion and retirement l
 Before any disable: verify consumers and replacement parity; record prior configuration and re-enable procedure; validate authorization, single-writer fence, quiescence, catch-up, natural-slot receipts, replay/denial and rollback; obtain applicable approval. Disable only the superseded path; keep required verification and recovery workflows active. Never replay historical actions to migrate data. PR #800 is merged; production binding and push CI are verified, but authenticated Worker witness/readback/replay and full data/governance migration are pending. Do not infer cutover from green CI or an isolated canary. No incremental paid spend or new control plane.
 
 
-## Source architecture
+## Historical PR #492 source architecture (incumbent baseline, not the target)
 
-- Control plane remains the **existing Hatchable project** proj_A6GCXRSKizko, existing PostgreSQL and existing hourly scheduler; no second app or cron.
+- Incumbent control plane: the existing Hatchable project, PostgreSQL and hourly scheduler. Keep these authoritative until the approved #757 Cloudflare/Neon cutover; do not run competing authoritative schedulers.
 - The only currently certified non-GitHub external-write operations are GitLab branch creation and Microsoft Graph workbook cell write. The new owner-only Hatchable universal endpoint delegates to existing P-256 / WebAuthn provider engines; it does not independently mint provider tokens or treat caller-controlled approval flags as authority.
 - The generic Node executor requires an exact-intent owner P-256 signature, durable nonce consumption, explicit zero paid cents, an atomic database sent fence and independent provider readback before claiming completion.
 - The native PostgreSQL adapter uses brain_tasks rows with status external and idempotent unique keys; queued and leased task execution is unaffected. Lost acknowledgements require reconciliation, not another POST.
-- The stateless MCP handler is source-only until a real remote endpoint is deployed and independently validated. Legacy session state is never created. Legacy client retirement remains gated by issue #348.
+- The stateless MCP handler is source-only until a real remote endpoint is deployed and independently validated. Legacy session state is never created. Legacy client disabling remains gated by issue #348; retain its configuration and recovery path.
 - Reusable-skill selection is Reef-gated on independently read-back PostgreSQL receipts, external ground truth and held-out evaluation. Selection does not publish or promote the skill.
 
 ## Automated source tests
@@ -24,14 +24,16 @@ Before any disable: verify consumers and replacement parity; record prior config
 - test/universal-cloud-routing.test.mjs: registered provider allowlist, strict zero-cost and owner proof.
 - test/universal-cloud-learning.test.mjs: independent persisted receipt plus held-out evaluation.
 
-## Unmet live acceptance and release gates
+## Historical PR #492 acceptance gates (do not dispatch from this section)
+
+The steps below describe the former Hatchable release path. Current execution and cutover decisions follow #757 and the owner policy above. Do not initiate a new Hatchable deployment or change its schedule merely to satisfy these historical steps.
 
 1. Re-fetch the current exact PR head/base and demand successful test, fixed-comparison, reef-runtime-probe and attested-receipt checks. A green Actions job is not App 5765239 ultron/council-7of7 approval.
 2. Require an authentic dedicated Council App verdict, complete HOLD reasons, owner P-256 signature for sensitive code when required and applicable GitHub protected rules.
 3. Reconcile each current Hatchable deployment file to current exact GitHub main; independently verify deployment digest and receipt rather than reusing old v119-v126 counts.
 4. Owner-authorize the release and import only reviewed cloud source into the existing Hatchable project. Validate with dry-run, then separately authorize a production deployment; do not assume a GitHub merge deploys Hatchable.
 5. Validate live owner-only route and HTTP401/403 denials. For one explicitly owner-approved bounded provider canary, independently GET the provider postcondition and DB terminal receipt, checking no replay, wrong target, expired grant, changed stop version, unknown ACK and zero paid inference.
-6. Keep existing cron 17 * * * *. Never schedule a second job or claim missed executions without observed ledger evidence.
+6. Historical incumbent schedule: `17 * * * *`. Verify the actual live setting rather than reapplying this expression. Never enable a competing authoritative scheduler or claim missed executions without observed ledger evidence.
 7. Keep Hugging Face, Composio, cloud-browser, uncertified generated OpenAPI adapters and automatic skill publication disabled until credential, source, conformance, held-out and independent live-acceptance gates pass.
 
 ## Rollback
