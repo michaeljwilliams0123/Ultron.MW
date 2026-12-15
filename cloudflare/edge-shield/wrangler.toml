@@ -17,6 +17,8 @@ html_handling = "drop-trailing-slash"
 not_found_handling = "none"
 
 [vars]
+# Frozen legacy release authorization; enable only for an approved interim Hatchable release.
+ULTRON_HATCHABLE_RELEASE_ENABLED = "false"
 HATCHABLE_CORE_ORIGIN   = "https://ultron-mw-cloud.hatchable.site"
 HATCHABLE_RECEIPT_PATH  = "/api/brain/deployment-release-receipt"
 ORIGIN_LOCK_PROBE_PATH  = "/api/brain/origin-lock-probe"
@@ -67,6 +69,7 @@ class_name = "ReleaseProofWorkflow"
 crons = ["0 */6 * * *"]
 
 [previews.vars]
+ULTRON_HATCHABLE_RELEASE_ENABLED = "false"
 HATCHABLE_CORE_ORIGIN   = "https://ultron-mw-cloud.hatchable.site"
 HATCHABLE_RECEIPT_PATH  = "/api/brain/deployment-release-receipt"
 ORIGIN_LOCK_PROBE_PATH  = "/api/brain/origin-lock-probe"
