@@ -33,3 +33,13 @@ test('client close failure never reports success',async()=>{
  const {probeNeonArchive}=await load();
  assert.deepEqual(await probeNeonArchive({connectionString:'fixture'},async()=>({query:async()=>({rows:[{records:'303',digest:'936fa6721e0ca618032926d5ffae6bec054018d767f66d732d48794b0401ca70'}]}),end:async()=>{throw Error('private');}})),{ok:false,scope:'migration-archive',authoritative:false});
 });
+
+
+test('malformed binding values are rejected without opening a connection',async()=>{
+ const {probeNeonArchive}=await load();
+ let opened=0;
+ for(const binding of [{connectionString:123},{connectionString:{}},{connectionString:'   '},null]){
+  assert.deepEqual(await probeNeonArchive(binding,async()=>{opened++;throw Error('private');}),{ok:false,scope:'migration-archive',authoritative:false});
+ }
+ assert.equal(opened,0);
+});
