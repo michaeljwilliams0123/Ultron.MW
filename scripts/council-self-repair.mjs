@@ -42,14 +42,43 @@ async function readRun(gh,runId){
   return {run,jobs,pullRequest,logTail,changedPaths};
 }
 
+/** Compare two complete inventories before permitting an incident write.
+ * Offset pagination is not a snapshot: closing/relabeling an earlier issue
+ * can move an unseen incident behind the next page boundary. Drift is unknown,
+ * never evidence that an incident does not exist. This detects observed churn;
+ * workflow serialization remains required and this is not an atomic API lock. */
+export async function findOpenDiagnosisIssue(gh,signature){
+  const scan=async()=>{
+    let canonical=null;
+    const inventory=[];
+    for(let page=1;page<=20;page++){
+      const issues=await gh.get('/issues?state=open&labels='+encodeURIComponent(SELF_REPAIR_LABELS[0])+
+        '&per_page=100&sort=created&direction=asc&page='+page);
+    if(!Array.isArray(issues)||issues.length>100||issues.some(i=>
+      !i||typeof i!=='object'||Array.isArray(i)||!Number.isSafeInteger(i.number)||i.number<1||
+      !Object.hasOwn(i,'body')||(i.body!==null&&typeof i.body!=='string')||
+      !['open','closed'].includes(i.state)||
+      (Object.hasOwn(i,'pull_request')&&(!i.pull_request||typeof i.pull_request!=='object'||Array.isArray(i.pull_request)))))
+      throw Error('self-repair-issue-inventory-invalid');
+      inventory.push(...issues.map(i=>[i?.number,i?.state,!!i?.pull_request,String(i?.body||'').split(/\r?\n/,1)[0]]));
+      const found=findIssueForSignature(issues,signature);
+      if(found&&(!canonical||found.number<canonical.number))canonical=found;
+      if(issues.length<100)return {canonical,fingerprint:JSON.stringify(inventory)};
+    }
+    throw Error('self-repair-issue-inventory-incomplete');
+  };
+  const first=await scan(),second=await scan();
+  if(first.fingerprint!==second.fingerprint)throw Error('self-repair-issue-inventory-changed');
+  return second.canonical;
+}
+
 /** One run end-to-end. `execute` false => plan only. */
 export async function handleRun(gh,runId,{mode,agent='none',execute=false,assignToken=null}={}){
   const {run,jobs,pullRequest,logTail,changedPaths}=await readRun(gh,runId);
   const diagnosis=diagnoseRun({run,jobs,pullRequest});
   let existingIssue=null;
   if(diagnosis.signature){
-    const open=await gh.get('/issues?state=open&labels='+encodeURIComponent(SELF_REPAIR_LABELS[0])+'&per_page=100');
-    existingIssue=findIssueForSignature(open,diagnosis.signature);
+    existingIssue=await findOpenDiagnosisIssue(gh,diagnosis.signature);
   }
   const plan=planRepair(diagnosis,{mode,existingIssue,agent,changedPaths});
   const done=[];
@@ -107,9 +136,11 @@ export async function sweepDrafts(gh,{execute=false,now=Date.now(),staleHours=24
   return results;
 }
 
-export function renderSummary({mode,runs=[],drafts=[],executed}){
+export function renderSummary({mode,runs=[],drafts=[],failures=[],executed}){
   const out=['## Council self-repair ('+mode+(executed?', executing':', plan only')+')',''];
-  if(!runs.length&&!drafts.length)out.push('Nothing to repair.');
+  if(!runs.length&&!drafts.length&&!failures.length)out.push('Nothing to repair.');
+  for(const failure of failures)out.push('- Incomplete '+failure.scope+
+    (failure.runId?' '+failure.runId:'')+': '+failure.reason);
   for(const r of runs){
     out.push('### '+(r.diagnosis.workflowName||r.diagnosis.workflowPath)+' run '+r.diagnosis.runUrl,
       '- Scope: '+(r.diagnosis.scope||'out of scope')+'; category **'+r.diagnosis.category+'**: '+r.diagnosis.reason);
@@ -126,26 +157,40 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   const execute=process.argv.includes('--execute')&&mode==='act';
   const agent=process.env.SELF_REPAIR_AGENT==='copilot'?'copilot':'none';
   const gh=githubClient(process.env.GITHUB_TOKEN);
-  const runs=[],drafts=[];
+  const runs=[],drafts=[],failures=[];
+  const recordFailure=(scope,e,runId)=>{
+    // Persist bounded source-defined codes, not provider errors or credentials.
+    const known=['self-repair-issue-inventory-invalid','self-repair-issue-inventory-incomplete',
+      'self-repair-issue-inventory-changed'];
+    const reason=known.includes(e?.message)?e.message:'self-repair-operation-unverified';
+    failures.push({scope,...(runId?{runId}:{}),reason});
+    console.log(scope+(runId?' '+runId:'')+' incomplete: '+reason);
+  };
   if(mode!=='off'){
     const i=process.argv.indexOf('--run');
     const ids=[];
     if(i>0&&/^\d+$/.test(process.argv[i+1]||''))ids.push(process.argv[i+1]);
     if(process.argv.includes('--sweep')){
       const since=new Date(Date.now()-6*3600000).toISOString();
-      const recent=await gh.get('/actions/runs?branch=main&status=failure&per_page=50&created=%3E%3D'+since);
-      for(const r of recent.workflow_runs||[])if(!ids.includes(String(r.id)))ids.push(String(r.id));
+      // Pending act jobs can be replaced for main or owner-PR events alike.
+      // readRun/diagnoseRun still enforce owner, repository and exact-head scope.
+      const recent=await gh.get('/actions/runs?status=failure&per_page=50&created=%3E%3D'+since);
+      for(const r of recent.workflow_runs||[])if((r.head_branch==='main'||r.event==='pull_request')&&
+        !ids.includes(String(r.id)))ids.push(String(r.id));
     }
     for(const id of ids.slice(0,10)){
       try{runs.push(await handleRun(gh,id,{mode,agent,execute,assignToken:process.env.SELF_REPAIR_ASSIGN_TOKEN||null}));}
-      catch(e){console.log('run '+id+' unavailable: '+e.message);}
+      catch(e){recordFailure('run',e,id);}
     }
-    if(process.argv.includes('--sweep'))drafts.push(...await sweepDrafts(gh,{execute}).catch(()=>[]));
+    if(process.argv.includes('--sweep'))drafts.push(...await sweepDrafts(gh,{execute})
+      .catch(e=>{recordFailure('draft-sweep',e);return [];}));
   }
-  const summary=renderSummary({mode,runs,drafts,executed:execute});
+  const summary=renderSummary({mode,runs,drafts,failures,executed:execute});
   if(process.env.GITHUB_STEP_SUMMARY)appendFileSync(process.env.GITHUB_STEP_SUMMARY,summary);
-  writeFileSync('self-repair-plan.json',JSON.stringify({mode,runs:runs.map(r=>({diagnosis:r.diagnosis,plan:r.plan,done:r.done})),drafts},null,2));
+  writeFileSync('self-repair-plan.json',JSON.stringify({mode,status:failures.length?'incomplete':'complete',
+    runs:runs.map(r=>({diagnosis:r.diagnosis,plan:r.plan,done:r.done})),drafts,failures},null,2));
   const wantsAct=mode==='act'&&(runs.some(r=>r.plan.execute)||drafts.some(d=>d.step.op==='pr.update-branch'));
   if(process.env.GITHUB_OUTPUT)appendFileSync(process.env.GITHUB_OUTPUT,'act='+wantsAct+'\n');
   console.log(summary);
+  if(failures.length)process.exitCode=1;
 }
