@@ -217,3 +217,20 @@ test('native Worker archive probe requires owner authentication, rejects writes 
     }
   }finally{await server.close();}
 });
+
+
+test('native Worker write witness preserves owner authorization and fails closed without writer binding',async()=>{
+  const token=randomBytes(32).toString('hex');
+  const server=createTestHarness({workers:[{configPath:config('wrangler.runtime-test.json'),vars:{OWNER_LOGIN:'fixture-owner'},secrets:{ADMIN_TOKEN:token}}]});
+  try{
+    await server.listen();
+    const path='/__ultron/admin/neon-write-witness';
+    const owner={Authorization:'Bearer '+token,'X-Ultron-Owner':'fixture-owner'};
+    for(const [method,headers,status] of [['POST',{},401],['POST',{Authorization:'Bearer '+token,'X-Ultron-Owner':'other'},403],['GET',owner,405],['POST',owner,503]]){
+      const response=await server.fetch(path,{method,headers});
+      assert.equal(response.status,status);
+      assert.equal(response.headers.get('cache-control'),'no-store');
+      if(status===503)assert.deepEqual(await response.json(),{ok:false,scope:'cutover-canary',authoritative:false});
+    }
+  }finally{await server.close();}
+});
