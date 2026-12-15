@@ -30,6 +30,11 @@ ENFORCE_CSP             = "false"
 binding = "NEON_ARCHIVE"
 id = "43582d1a435b4b91bfe1c4512f658d25"
 
+# Isolated writer: fixed acceptance operation only, not core execution authority.
+[[hyperdrive]]
+binding = "NEON_CANARY_WRITER"
+id = "588fc3f8495b4bb88483450692819b21"
+
 [[queues.producers]]
 binding = "EVENTS"
 queue   = "ultron-edge-events"
