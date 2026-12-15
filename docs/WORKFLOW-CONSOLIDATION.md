@@ -7,7 +7,7 @@ This directive supersedes earlier prospective cleanup, deletion and retirement l
 Before any disable: verify consumers and replacement parity; record prior configuration and re-enable procedure; validate authorization, single-writer fence, quiescence, catch-up, natural-slot receipts, replay/denial and rollback; obtain applicable approval. Disable only the superseded path; keep required verification and recovery workflows active. Never replay historical actions to migrate data. PR #800 is merged; production binding and push CI are verified, but authenticated Worker witness/readback/replay and full data/governance migration are pending. Do not infer cutover from green CI or an isolated canary. No incremental paid spend or new control plane.
 
 
-**Status:** phase 2 (live). Owner decision (Nov 10, 2026: "Get to the 8, redeploy
+**Historical phase-2 baseline (November 2026; verify current provider state before use).** Owner decision (Nov 10, 2026: "Get to the 8, redeploy
 cleanly"). Eight canonical lane workflows remain in `.github/workflows/`, alongside the Council Gate. Two optional on-demand diagnostic workflow entries (`composio-v3.yml` and `secret-isolation.yml`) are restored to support manual verification; neither triggers on pull requests, pushes, or schedules. The corresponding checks remain required inside `verify.yml`. The
 required check `test` is still produced by job `test` in an unchanged
 `verify.yml`. Rulesets, branch protection, secrets and variable names are
@@ -93,7 +93,7 @@ prove a lane receipt verifies on Hatchable -> remove old Hatchable paths.
 Rollback: revert this PR. The legacy files come back unchanged and Hatchable
 still trusts their paths until the final step.
 
-## Step 3: old Hatchable paths removed
+## Historical step 3: old Hatchable paths removed (not a current cleanup instruction)
 
 After a lane receipt is proven to verify on the deployed Hatchable, the final
 Hatchable release trusts only the lane identities:
@@ -106,7 +106,7 @@ Hatchable release trusts only the lane identities:
 - Retired OIDC bridge: `lib/github-oidc-bridge.js`,
   `api/brain/hf-oidc-event.js` (public route `/api/brain/hf-oidc-event`) and
   `scripts/hf-oidc-publish.mjs` are deleted. Make sure the Hatchable deploy
-  removes the route rather than leaving the previous version's file in place.
+  removed the route as intended by that historical release. For current work, disable superseded routes and retain their definitions instead.
 
 ## Known follow-ups
 
@@ -115,6 +115,13 @@ Hatchable release trusts only the lane identities:
   the rules and tests for that follow-up.
 - If #397 adds `council-required-status.yml`, that is a ninth, separately
   reviewed file (allowed by the parity check).
+
+## Current reversible disable procedure (2026-12-15)
+
+1. Inventory the exact workflow ID/path, enabled state, triggers, downstream consumers, required checks, active runs and replacement evidence. Record prior configuration and rollback steps in #757. Do not disable required checks, recovery or the incumbent scheduler before accepted replacement.
+2. With the applicable approval and no in-flight ownership conflict, disable only the redundant GitHub workflow via its [disable/enable REST endpoints](https://docs.github.com/en/rest/actions/workflows) or `gh workflow disable WORKFLOW`; verify `disabled_manually` and retain the YAML, history and recovery plan. Restore via `gh workflow enable WORKFLOW` after fencing the competing writer. Never turn off Actions globally.
+3. For Wrangler-managed Worker cron triggers, preserve the current expressions in versioned configuration; use `crons = []` only for the exact superseded trigger set after acceptance. If other triggers are needed, retain those expressions explicitly. Apply through the reviewed deployment process and verify live schedules; rollback by restoring the saved expressions after confirming a single authoritative writer. See [Cloudflare cron configuration](https://developers.cloudflare.com/workers/configuration/cron-triggers/).
+4. Pause superseded ChatGPT tasks instead of deleting them; retain definitions. Keep Hatchable as disabled standby only after authorized cutover; do not drop Neon or Hatchable tables or purge historical receipts. Verify natural-slot completion, deduplication and fail-closed rollback before marking accepted.
 
 ## Historical shadow replay
 
