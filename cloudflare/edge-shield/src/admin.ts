@@ -1,4 +1,3 @@
-import { Client } from 'pg';
 import { probeNeonArchive } from './neon-archive-probe';
 import type { Env } from "./lib";
 import { json } from "./lib";
@@ -21,6 +20,7 @@ export async function handleAdmin(
   if (route === "/neon-archive") {
     if (request.method !== "GET") return applyOwnHeaders(json({error:"method_not_allowed"},405));
     const result = await probeNeonArchive(env.NEON_ARCHIVE, async (connectionString) => {
+      const { Client } = await import('pg');
       const client = new Client({connectionString,connectionTimeoutMillis:5000,query_timeout:5000});
       try { await client.connect(); }
       catch { try { await client.end(); } catch {} throw Error("archive_connect_failed"); }
