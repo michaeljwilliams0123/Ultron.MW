@@ -20,6 +20,10 @@ test('production wrangler.toml packages canonical UI via Workers Static Assets w
   origin.listen(0, '127.0.0.1');
   await once(origin, 'listening');
 
+  const hyperdriveKey = 'CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_NEON_ARCHIVE';
+  const previousConnection = process.env[hyperdriveKey];
+  // Fixture only: static asset routes must never query the database.
+  process.env[hyperdriveKey] = 'postgres://fixture:fixture@127.0.0.1:1/fixture';
   const server = createTestHarness();
   try {
     await server.update({
@@ -123,6 +127,8 @@ test('production wrangler.toml packages canonical UI via Workers Static Assets w
     try {
       await server.close();
     } finally {
+      if (previousConnection === undefined) delete process.env[hyperdriveKey];
+      else process.env[hyperdriveKey] = previousConnection;
       await new Promise((resolve, reject) => origin.close((err) => (err ? reject(err) : resolve())));
     }
   }

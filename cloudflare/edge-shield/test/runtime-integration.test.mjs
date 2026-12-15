@@ -200,3 +200,20 @@ test('native Worker corrects only allowlisted Markdown responses from its origin
     }
   }
 });
+
+
+test('native Worker archive probe requires owner authentication, rejects writes and fails closed without binding',async()=>{
+  const token=randomBytes(32).toString('hex');
+  const server=createTestHarness({workers:[{configPath:config('wrangler.runtime-test.json'),vars:{OWNER_LOGIN:'fixture-owner'},secrets:{ADMIN_TOKEN:token}}]});
+  try{
+    await server.listen();
+    const path='/__ultron/admin/neon-archive';
+    const owner={Authorization:'Bearer '+token,'X-Ultron-Owner':'fixture-owner'};
+    for(const [method,headers,status] of [['GET',{},401],['GET',{Authorization:'Bearer '+token,'X-Ultron-Owner':'other'},403],['POST',owner,405],['GET',owner,503]]){
+      const response=await server.fetch(path,{method,headers});
+      assert.equal(response.status,status);
+      assert.equal(response.headers.get('cache-control'),'no-store');
+      if(status===503)assert.deepEqual(await response.json(),{ok:false,scope:'migration-archive',authoritative:false});
+    }
+  }finally{await server.close();}
+});

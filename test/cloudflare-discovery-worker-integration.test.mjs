@@ -8,6 +8,7 @@ const root = new URL('../cloudflare/edge-shield/src/', import.meta.url).href;
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
     if (context.parentURL?.startsWith(root)) {
+      if (specifier === 'pg') throw new Error('discovery must not load PostgreSQL');
       if (specifier === 'cloudflare:workers') {
         return { url: 'data:text/javascript,export class WorkflowEntrypoint {}', shortCircuit: true };
       }
