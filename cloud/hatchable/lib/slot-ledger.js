@@ -9,16 +9,20 @@ export function slotKey(utcTime){
  return new Date(Math.floor(time/HOUR)*HOUR).toISOString().slice(0,13)+':00Z';
 }
 export function classifySlot({scheduledHour,actualPickupAt=null,declaredMinute=17,recovery=false,
- completionStatus='pending',sloSeconds=900}={}){
+ scheduledTrigger=true,completionStatus='pending',sloSeconds=900}={}){
  if(!SHA.test(scheduledHour||'')||slotKey(scheduledHour)!==scheduledHour||
   !Number.isSafeInteger(declaredMinute)||declaredMinute<0||declaredMinute>59||
   !Number.isSafeInteger(sloSeconds)||sloSeconds<0||
+  typeof recovery!=='boolean'||typeof scheduledTrigger!=='boolean'||
   !['pending','done','failed'].includes(completionStatus))fail('invalid-input');
  const intended=instant(scheduledHour)+declaredMinute*60000;
  const pickup=actualPickupAt==null?null:instant(actualPickupAt);
- const lag=pickup===null?null:Math.max(0,Math.ceil((pickup-intended)/1000));
+ const rawLag=pickup===null?null:Math.ceil((pickup-intended)/1000);
+ const early=rawLag!==null&&rawLag<0;
+ const lag=rawLag===null?null:Math.max(0,rawLag);
  const classification=pickup===null?'missing':recovery?'recovery':'scheduled';
- const sloBreach=(lag!==null&&lag>sloSeconds)||classification!=='scheduled'||completionStatus==='failed';
+ const sloBreach=(lag!==null&&lag>sloSeconds)||early||!scheduledTrigger||
+  classification!=='scheduled'||completionStatus==='failed';
  return Object.freeze({schema:'ultron.scheduler-slot.v1',slotKey:scheduledHour,declaredMinute,
   actualPickupAt:pickup===null?null:new Date(pickup).toISOString(),
   pickupLagSeconds:lag,classification,completionStatus,
