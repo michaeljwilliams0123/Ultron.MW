@@ -187,8 +187,8 @@ export async function runAutonomousRepair({plan,ledger,repairer,patcher,
   }
   if(row.phase==='ready'){
    if(row.attempt>=plan.maxAttempts)return output('exhausted',row);
-   if(now()>=Date.parse(plan.expiresAt)||
-      !await isAuthorized(authorize,plan,'repair.branch.update',row))
+   if(!(now()<Date.parse(plan.expiresAt))||
+      !await isAuthorized(authorize,plan,'repair.branch.update',row)||!(now()<Date.parse(plan.expiresAt)))
     return output('held',row,'authorization-unavailable');
    let manifest;
    try{manifest=await repairer.propose({plan,attempt:row.attempt+1,
@@ -199,8 +199,8 @@ export async function runAutonomousRepair({plan,ledger,repairer,patcher,
    const proposed=await stepLedger(plan,ledger,row,'patch-dispatched',{
     attempt:row.attempt+1,manifest,patchDigest:fingerprint(manifest)});
    // Recheck stop/owner grant immediately before a one-time provider write.
-   if(now()>=Date.parse(plan.expiresAt)||
-      !await isAuthorized(authorize,plan,'repair.branch.update',proposed))
+   if(!(now()<Date.parse(plan.expiresAt))||
+      !await isAuthorized(authorize,plan,'repair.branch.update',proposed)||!(now()<Date.parse(plan.expiresAt)))
     return output('reconcile-required',proposed,'reserved-write-held');
    try{await patcher.apply({plan,manifest,attempt:proposed.attempt,
     expectedHeadSha:proposed.headSha});}
@@ -210,13 +210,13 @@ export async function runAutonomousRepair({plan,ledger,repairer,patcher,
    row=applied;
   }
   if(row.phase==='applied'){
-   if(now()>=Date.parse(plan.expiresAt)||
-      !await isAuthorized(authorize,plan,'repair.ci.dispatch',row))
+   if(!(now()<Date.parse(plan.expiresAt))||
+      !await isAuthorized(authorize,plan,'repair.ci.dispatch',row)||!(now()<Date.parse(plan.expiresAt)))
     return output('held',row,'ci-dispatch-not-authorized');
    const claimed=await stepLedger(plan,ledger,row,'verifying');
    // A fresh operation grant is needed after the durable dispatch fence.
-   if(now()>=Date.parse(plan.expiresAt)||
-      !await isAuthorized(authorize,plan,'repair.ci.dispatch',claimed))
+   if(!(now()<Date.parse(plan.expiresAt))||
+      !await isAuthorized(authorize,plan,'repair.ci.dispatch',claimed)||!(now()<Date.parse(plan.expiresAt)))
     return output('reconcile-required',claimed,'reserved-ci-dispatch-held');
    try{await verifier.start({plan,attempt:claimed.attempt,headSha:claimed.headSha});}
    catch{/* The CI dispatch may have succeeded; observe before proceeding. */}
@@ -234,13 +234,13 @@ export async function runAutonomousRepair({plan,ledger,repairer,patcher,
   if(row.phase==='verified'){
    if(typeof publisher?.start!=='function'||typeof publisher?.observe!=='function')
     return output('verified-awaiting-publication',row);
-   if(now()>=Date.parse(plan.expiresAt)||
-      !await isAuthorized(authorize,plan,'repair.pr.create',row))
+   if(!(now()<Date.parse(plan.expiresAt))||
+      !await isAuthorized(authorize,plan,'repair.pr.create',row)||!(now()<Date.parse(plan.expiresAt)))
     return output('held',row,'publication-not-authorized');
    const claimed=await stepLedger(plan,ledger,row,'publication-dispatched');
    // Revocation between the first check and durable intent must stop POST.
-   if(now()>=Date.parse(plan.expiresAt)||
-      !await isAuthorized(authorize,plan,'repair.pr.create',claimed))
+   if(!(now()<Date.parse(plan.expiresAt))||
+      !await isAuthorized(authorize,plan,'repair.pr.create',claimed)||!(now()<Date.parse(plan.expiresAt)))
     return output('reconcile-required',claimed,'reserved-publication-held');
    try{await publisher.start({plan,headSha:claimed.headSha});}
    catch{/* Unknown POST result is only reconciled by readback. */}
