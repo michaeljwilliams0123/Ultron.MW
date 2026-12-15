@@ -9,7 +9,9 @@ export async function dispatchHourly({db,scheduler,events,now,scheduledHour,invo
  let slotEvidence={recorded:false,pickupLagSeconds:null,sloBreach:null};
  try{
   const slot=classifySlot({scheduledHour,
-   actualPickupAt:now.toISOString(),declaredMinute:17,completionStatus:'pending'});
+   actualPickupAt:now.toISOString(),declaredMinute:17,
+   scheduledTrigger:invocationTrigger==='cron'||invocationTrigger==='cloudflare-cron',
+   completionStatus:'pending'});
   const recorded=await recordSlot({db,slot});
   slotEvidence={recorded:recorded.created||recorded.existingClassification!=='unknown',
    pickupLagSeconds:slot.pickupLagSeconds,sloBreach:slot.sloBreach};
