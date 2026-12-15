@@ -1,3 +1,5 @@
+import { Client } from 'pg';
+import { probeNeonArchive } from './neon-archive-probe';
 import type { Env } from "./lib";
 import { json } from "./lib";
 import { applyOwnHeaders, authorizeAdmin, signStreamToken } from "./security";
@@ -16,6 +18,17 @@ export async function handleAdmin(
   const auth = authorizeAdmin(request, env);
   if (!auth.ok) return applyOwnHeaders(json({ error: auth.reason }, auth.status));
   const route = new URL(request.url).pathname.replace("/__ultron/admin", "") || "/";
+  if (route === "/neon-archive") {
+    if (request.method !== "GET") return applyOwnHeaders(json({error:"method_not_allowed"},405));
+    const result = await probeNeonArchive(env.NEON_ARCHIVE, async (connectionString) => {
+      const client = new Client({connectionString,connectionTimeoutMillis:5000,query_timeout:5000});
+      try { await client.connect(); }
+      catch { try { await client.end(); } catch {} throw Error("archive_connect_failed"); }
+      return client;
+    });
+    return applyOwnHeaders(json(result,result.ok?200:503));
+  }
+
   if(route==='/bandwidth' && (request.method==='GET'||request.method==='POST')){
     try{
       if(request.method==='GET')return applyOwnHeaders(json(await bandwidthCommand(env,{kind:'status'})));
