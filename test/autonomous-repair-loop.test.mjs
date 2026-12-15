@@ -271,3 +271,35 @@ test('plan rejects files the exact-context GitHub patch engine cannot write',()=
  }
  assert.doesNotThrow(()=>plan({allowedPaths:['src/valid.mjs','test/valid.json']}));
 });
+
+test('expiry during an asynchronous grant check prevents proposal generation',async()=>{
+ const p=plan(),f=fixture();let clock=now();
+ const out=await runAutonomousRepair(context(f,p,{now:()=>clock,
+  authorize:async()=>{clock=Date.parse(p.expiresAt);return true;}}));
+ assert.equal(out.status,'held');
+ assert.equal(f.counts.propose,0);
+ assert.equal(f.counts.apply,0);
+ assert.equal(f.records.get(p.id).phase,'ready');
+});
+
+for(const [operation,phase,effect] of [
+ ['repair.branch.update','patch-dispatched','apply'],
+ ['repair.ci.dispatch','verifying','startVerify'],
+ ['repair.pr.create','publication-dispatched','startPublish']
+]){
+ test('expiry during final '+operation+' grant readback never dispatches',async()=>{
+  const p=plan(),f=fixture({unknownPatch:operation==='repair.branch.update',unknownPublish:operation==='repair.pr.create'});let clock=now(),checks=0;
+  if(operation==='repair.ci.dispatch')f.verifier.observe=async()=>({state:'pending'});
+  const options={now:()=>clock,authorize:async({operation:op})=>{
+   if(op===operation&&++checks===2)clock=Date.parse(p.expiresAt);
+   return true;
+  }};
+  const first=await runAutonomousRepair(context(f,p,options));
+  assert.equal(first.status,'reconcile-required');
+  assert.equal(f.counts[effect],0);
+  assert.equal(f.records.get(p.id).phase,phase);
+  // A restart may observe, but may not repeat the provider operation.
+  await runAutonomousRepair(context(f,p,options));
+  assert.equal(f.counts[effect],0);
+ });
+}
