@@ -55,3 +55,18 @@ The existing read-only GitHub Verify workflow now runs the fast smoke before its
 Tests cover a fully successful attempt, failing-test self-correction, three-attempt exhaustion, response-loss recovery without duplicate patch/PR creation, strict source SHA, invalid proposals, owner-denied writes, pending CI, loss of persistence, secret-redacted diagnostics, and real PostgreSQL CAS/event immutability via PGlite.
 
 **Live activation remains blocked** until a trusted runtime configures migration 0039, Hatchable DB access and independently authenticated GitHub App read/write services, an approved repair branch, a free model worker, an owner stop/grant readback, diagnostic log redaction, and end-to-end external source/CI/PR evidence. This PR is not acceptance evidence for universal browser execution or a fully unattended production deployment. Incremental paid spend: **$0**.
+
+## Optional workstation model transport
+
+The Node composition root may explicitly inject a local Ollama model into the existing proposer. The transport targets only the installed Qwen3 8B model at the loopback endpoint and never selects or downloads a model, sends credentials, follows redirects, or falls back to a paid provider.
+
+~~~js
+import {createCpuAutonomousRepairer} from './src/autonomous-repair-model-adapter.mjs';
+import {createLocalOllamaRepairModel} from './src/autonomous-repair-ollama.mjs';
+const repairer=createCpuAutonomousRepairer({
+ get:github.get,
+ model:createLocalOllamaRepairModel()
+});
+~~~
+
+This is a workstation-only opt-in composition example, not an exposed cloud endpoint or automatic deployment. Source scope, exact-head preflight, independent CI, owner grant/stop state, durable checkpoints and protected promotion are unchanged. The existing coordinator still caps each authorized task at three attempts. A failed or truncated model response is a hold, not permission to switch providers. For deterministic transport tests, run `node --test test/autonomous-repair-ollama.test.mjs`. Live model output must be evaluated independently before applying any candidate.
