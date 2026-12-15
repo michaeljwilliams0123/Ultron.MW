@@ -1,7 +1,14 @@
 ---
-description: "Accepted target for a Hatchable-first, self-repairing repository operator."
+description: "Target Cloudflare/Neon repository operator; Hatchable remains incumbent until gated cutover."
 ---
 # Repository Operator target
+
+## Current owner policy — disable and retain (2026-12-15)
+
+This directive supersedes earlier prospective cleanup, deletion and retirement language; dated historical observations remain evidence, not instructions. Cloudflare is the target UI/API/scheduler and Neon is the target authoritative PostgreSQL ledger under [#757](https://github.com/michaeljwilliams0123/Ultron.MW/issues/757). Hatchable remains the incumbent writer until an authorized, fenced cutover passes; then disable its redundant execution paths and retain standby configuration, source, data, history, and rollback assets. Do not delete resources, workflows, tables or receipts. The Hatchable free-tier offset is a platform constraint; do not change its live scheduler to address it.
+
+Before any disable: verify consumers and replacement parity; record prior configuration and re-enable procedure; validate authorization, single-writer fence, quiescence, catch-up, natural-slot receipts, replay/denial and rollback; obtain applicable approval. Disable only the superseded path; keep required verification and recovery workflows active. Never replay historical actions to migrate data. PR #800 is merged; production binding and push CI are verified, but authenticated Worker witness/readback/replay and full data/governance migration are pending. Do not infer cutover from green CI or an isolated canary. No incremental paid spend or new control plane.
+
 
 Ultron's accepted target is one cloud-first operator that can diagnose a
 repository failure, prepare an isolated repair, open and maintain a pull
@@ -11,8 +18,7 @@ GitHub App principal is already deployed.
 
 ## Authority map
 
-* **Hatchable** becomes the sole owner-facing operational UI after a gated
-  cutover; PostgreSQL owns task, action, event and reconciliation state.
+* **Cloudflare** is the target owner-facing UI, API and scheduler; **Neon PostgreSQL** is the target authoritative task, action, event and reconciliation ledger. Hatchable remains the incumbent operational authority until the gated cutover under #757; retain it as disabled standby afterward.
 * **GitHub** remains canonical for source, PRs, CI evidence, review and the
   protected merge boundary.
 * **One Ultron GitHub App principal** supplies a stable installation identity.
@@ -45,9 +51,8 @@ itself or change permissions.
 2. Deliver the repository-scoped repair loop through the unified principal.
 3. Add separately authorized high-impact step-up operations without creating an
    omnibus admin session.
-4. Cut over the owner workflow to Hatchable after live feature/security parity,
-   owner acceptance and rollback.
-5. Retire only specifically proven superseded routes in a distinct cleanup PR.
+4. Cut over the owner workflow to Cloudflare/Neon under #757 only after live feature/security parity, data and governance reconciliation, single-writer fencing, owner acceptance and rollback proof.
+5. Disable only specifically proven superseded routes in a distinct reviewed change; retain the definitions and rollback path.
 
 The canonical [execution tracker](https://github.com/michaeljwilliams0123/Ultron.MW/issues/167)
 and its child issues own implementation acceptance. The full
