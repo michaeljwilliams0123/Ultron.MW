@@ -1,5 +1,12 @@
 # Workflow consolidation: 26 legacy workflows into 8 Council lanes
 
+## Current owner policy — disable and retain (2026-12-15)
+
+This directive supersedes earlier prospective cleanup, deletion and retirement language; dated historical observations remain evidence, not instructions. Cloudflare is the target UI/API/scheduler and Neon is the target authoritative PostgreSQL ledger under [#757](https://github.com/michaeljwilliams0123/Ultron.MW/issues/757). Hatchable remains the incumbent writer until an authorized, fenced cutover passes; then disable its redundant execution paths and retain standby configuration, source, data, history, and rollback assets. Do not delete resources, workflows, tables or receipts. The Hatchable free-tier offset is a platform constraint; do not change its live scheduler to address it.
+
+Before any disable: verify consumers and replacement parity; record prior configuration and re-enable procedure; validate authorization, single-writer fence, quiescence, catch-up, natural-slot receipts, replay/denial and rollback; obtain applicable approval. Disable only the superseded path; keep required verification and recovery workflows active. Never replay historical actions to migrate data. PR #800 is merged; production binding and push CI are verified, but authenticated Worker witness/readback/replay and full data/governance migration are pending. Do not infer cutover from green CI or an isolated canary. No incremental paid spend or new control plane.
+
+
 **Status:** phase 2 (live). Owner decision (Nov 10, 2026: "Get to the 8, redeploy
 cleanly"). Eight canonical lane workflows remain in `.github/workflows/`, alongside the Council Gate. Two optional on-demand diagnostic workflow entries (`composio-v3.yml` and `secret-isolation.yml`) are restored to support manual verification; neither triggers on pull requests, pushes, or schedules. The corresponding checks remain required inside `verify.yml`. The
 required check `test` is still produced by job `test` in an unchanged
