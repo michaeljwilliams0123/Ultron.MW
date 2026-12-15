@@ -6,7 +6,7 @@ import { handleQueue } from "./queue";
 import { dispatchSchedulerWake } from "./scheduler-wakeup";
 import { proxyToOrigin } from "./proxy";
 import { unsupportedDiscoveryResponse } from "./discovery-policy";
-import { unknownRouteResponse } from "./routing-policy";
+import { isStaticAssetCandidate, unknownRouteResponse } from "./routing-policy";
 import {
   applyOwnHeaders,
   applyProxyHeaders,
@@ -62,6 +62,43 @@ export default {
       }
     }
     if (path.startsWith("/__ultron/stream")) return handleStream(request, env);
+    if (
+      env.ASSETS &&
+      path.replace(/\/+$/, "") === "/.well-known/oauth-protected-resource/mcp" &&
+      (request.method === "GET" || request.method === "HEAD")
+    ) {
+      const assetResponse = await env.ASSETS.fetch(
+        new Request(request.url, { method: "GET", headers: request.headers }),
+      );
+      if (assetResponse.status === 200) {
+        const metadata = (await assetResponse.json()) as Record<string, unknown>;
+        metadata.resource = `${url.origin}/mcp`;
+        return applyProxyHeaders(
+          new Response(request.method === "HEAD" ? null : JSON.stringify(metadata), {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Cache-Control": "no-store",
+            },
+          }),
+          env,
+        );
+      }
+    }
+    if (env.ASSETS && isStaticAssetCandidate(path, request.method)) {
+      const assetResponse = await env.ASSETS.fetch(request);
+      if (assetResponse.status >= 200 && assetResponse.status < 400) {
+        const assetType = assetResponse.headers.get("Content-Type")?.trim().toLowerCase();
+        const isPublicMarkdownAsset =
+          publicMarkdownPaths.has(path) &&
+          assetResponse.status === 200 &&
+          (!assetType || assetType === "application/octet-stream");
+        const normalizedAsset = isPublicMarkdownAsset
+          ? withHeader(assetResponse, "Content-Type", "text/markdown; charset=utf-8")
+          : assetResponse;
+        return applyProxyHeaders(withHeader(normalizedAsset, "X-Ultron-Assets", "HIT"), env);
+      }
+    }
     const response = await proxyToOrigin(request, env, ctx);
     const originType = response.headers.get("Content-Type")?.trim().toLowerCase();
     const isPublicMarkdown =
