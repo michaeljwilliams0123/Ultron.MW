@@ -88,8 +88,20 @@ function heldShadowPlan(reason){
  * incomplete evidence or invalid identities never propose a reduced plan.
  * Completeness is an assertion supplied by the caller, NOT proof of provenance.
  */
+function plainInventoryRecord(value,required,optional=[]){
+  if(!value||typeof value!=='object'||Array.isArray(value))return false;
+  const proto=Object.getPrototypeOf(value);
+  if(proto!==Object.prototype&&proto!==null)return false;
+  const keys=Reflect.ownKeys(value);
+  if(keys.some(k=>!required.includes(k)&&!optional.includes(k)))return false;
+  return required.every(k=>Object.hasOwn(value,k))&&keys.every(k=>{
+    const d=Object.getOwnPropertyDescriptor(value,k);
+    return d?.enumerable===true&&Object.hasOwn(d,'value');
+  });
+}
+
 export function planWorkflowModules(input){
-  if(!input||typeof input!=='object'||Array.isArray(input))
+  if(!plainInventoryRecord(input,['baseSha','headSha','inventoryComplete','changes'],['requestedModules']))
     return heldShadowPlan('invalid-input');
   const {baseSha,headSha,inventoryComplete,changes,requestedModules=[]}=input;
   if(typeof baseSha!=='string'||typeof headSha!=='string'||
@@ -102,7 +114,7 @@ export function planWorkflowModules(input){
   const selected=new Set(['A',...requestedModules]);
   const normalized=[],seen=new Set();
   for(const change of changes){
-    if(!change||typeof change!=='object'||Array.isArray(change))
+    if(!plainInventoryRecord(change,['path','status']))
       return heldShadowPlan('invalid-change');
     const {path,status}=change;
     if(typeof path!=='string'||path.length>1024||!/^[A-Za-z0-9._/-]+$/.test(path)||

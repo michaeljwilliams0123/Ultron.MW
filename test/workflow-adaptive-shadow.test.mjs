@@ -81,3 +81,14 @@ test('rejects sparse and oversized manual module selections rather than silently
     assert.equal(result.planDigest,null);
   }
 });
+
+
+test('inherited or unclassified inventory metadata never qualifies for reduction',()=>{
+  const base={baseSha,headSha,inventoryComplete:true,changes:[{path:'README.md',status:'modified'}]};
+  for(const candidate of [Object.create(base),{...base,changes:[Object.create(base.changes[0])]},{...base,changes:[{...base.changes[0],mode:'120000'}]},{...base,unverified:true}]){
+    const result=planWorkflowModules(candidate);
+    assert.deepEqual(result.modules,['A','B','C']);
+    assert.equal(result.eligibleForReduction,false);
+    assert.equal(result.planDigest,null);
+  }
+});
