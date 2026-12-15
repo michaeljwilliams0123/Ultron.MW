@@ -43,12 +43,44 @@ const KNOWN_EXACT_ROUTES = new Set([
 
 const STATIC_ASSET_EXT = /\.(css|js|mjs|svg|png|jpe?g|webp|ico|woff2?|json|map)$/i;
 
+const UNRESERVED_ASCII = /^[A-Za-z0-9._~-]$/;
+const HEX_PAIR = /^[0-9a-f]{2}$/i;
+
 function normalizePath(path: string): string {
-  const decoded = path.replace(/%([0-9a-f]{2})/gi, (escape, hex) => {
-    const ch = String.fromCharCode(Number.parseInt(hex, 16));
-    return /^[A-Za-z0-9._~-]$/.test(ch) ? ch : escape;
-  });
+  let decoded = "";
+  for (let i = 0; i < path.length; i += 1) {
+    if (path[i] === "%" && i + 2 < path.length) {
+      const hex = path.slice(i + 1, i + 3);
+      if (HEX_PAIR.test(hex)) {
+        const ch = String.fromCharCode(Number.parseInt(hex, 16));
+        if (UNRESERVED_ASCII.test(ch)) {
+          decoded += ch;
+          i += 2;
+          continue;
+        }
+      }
+    }
+    decoded += path[i];
+  }
   return decoded.length > 1 ? decoded.replace(/\/+$/, "") : decoded;
+}
+
+export function isOriginOnlyPath(path: string): boolean {
+  const normalized = normalizePath(path);
+  return (
+    normalized === "/api" ||
+    normalized.startsWith("/api/") ||
+    normalized.startsWith("/__hatchable/") ||
+    normalized === "/mcp" ||
+    normalized.startsWith("/mcp/") ||
+    normalized.startsWith("/__ultron/")
+  );
+}
+
+export function isStaticAssetCandidate(path: string, method: string): boolean {
+  if (method !== "GET" && method !== "HEAD") return false;
+  if (normalizePath(path).startsWith("/.well-known/oauth-protected-resource/")) return false;
+  return isKnownRoute(path) && !isOriginOnlyPath(path);
 }
 
 export function isKnownRoute(path: string): boolean {
