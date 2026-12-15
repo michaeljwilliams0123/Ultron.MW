@@ -71,3 +71,13 @@ test('existing shadow CLI emits a non-authorizing plan for an offline inventory'
     assert.equal(held.eligibleForReduction,false);
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test('rejects sparse and oversized manual module selections rather than silently reducing',()=>{
+  const sparse=Array(2); sparse[1]='A';
+  for(const requestedModules of [sparse,Array(65).fill('A')]){
+    const result=plan(['README.md'],{requestedModules});
+    assert.deepEqual(result.modules,['A','B','C']);
+    assert.equal(result.eligibleForReduction,false);
+    assert.equal(result.planDigest,null);
+  }
+});

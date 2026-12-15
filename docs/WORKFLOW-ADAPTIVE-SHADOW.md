@@ -9,7 +9,7 @@ node scripts/workflow-shadow.mjs --module-plan-json inventory.json
 Inventory fields: `baseSha`, `headSha` (distinct lowercase 40-hex SHAs),
 `inventoryComplete` (boolean), `changes` (array of
 `{path,status}` with added/modified status), optional `requestedModules`
-(array of A, B, C). Example:
+(dense array of at most 64 entries drawn from A, B, C). Example:
 
 ```json
 {"baseSha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","headSha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","inventoryComplete":true,"changes":[{"path":"README.md","status":"modified"}]}

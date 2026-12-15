@@ -97,7 +97,7 @@ export function planWorkflowModules(input){
     return heldShadowPlan('invalid-exact-head');
   if(inventoryComplete!==true||!Array.isArray(changes)||changes.length===0||changes.length>3000)
     return heldShadowPlan('incomplete-inventory');
-  if(!Array.isArray(requestedModules)||requestedModules.some(m=>!PLAN_MODULES.includes(m)))
+  if(!Array.isArray(requestedModules)||requestedModules.length>64||[...requestedModules].some(m=>!PLAN_MODULES.includes(m)))
     return heldShadowPlan('invalid-requested-modules');
   const selected=new Set(['A',...requestedModules]);
   const normalized=[],seen=new Set();
