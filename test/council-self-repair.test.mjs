@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {resolveMode,diagnoseRun,planRepair,selectStaleDrafts,planBranchUpdate,sanitizeLog,
   renderIssue,findIssueForSignature,issueMarker,ALLOWED_OPS} from '../src/council-self-repair.mjs';
 import {OWNER_ONLY_OPERATIONS} from '../src/council-of-ultron.mjs';
-import {handleRun,sweepDrafts,renderSummary} from '../scripts/council-self-repair.mjs';
+import {handleRun,sweepDrafts,renderSummary,findOpenDiagnosisIssue} from '../scripts/council-self-repair.mjs';
 import {legacyView} from './workflow-lane-view.mjs';
 
 const REPO='michaeljwilliams0123/Ultron.MW';
@@ -117,7 +117,7 @@ test('adapter: plan-only run makes zero writes; act opens one issue then comment
   await handleRun(wet,11,{mode:'act',execute:true});
   assert.deepEqual(wet.writes.map(w=>w[1]),['/issues']);
   const d=diagnoseRun({run:verifyRun(),jobs:jobs([job('test','failure')])});
-  const again=fakeGitHub([...routes.slice(0,3),[/\/issues\?state=open/,[{number:9,body:issueMarker(d.signature),labels:[]}]]]);
+  const again=fakeGitHub([...routes.slice(0,3),[/\/issues\?state=open/,[{number:9,state:'open',body:issueMarker(d.signature),labels:[]}]]]);
   await handleRun(again,11,{mode:'act',execute:true});
   assert.deepEqual(again.writes.map(w=>w[1]),['/issues/9/comments']);
   assert.match(renderSummary({mode:'act',runs:[r],drafts:[],executed:false}),/plan only/);
@@ -141,4 +141,52 @@ test('workflow is report-only by default, splits read and write jobs, never runs
   assert.equal((y.match(/ref: main/g)||[]).length,2);
   assert.doesNotMatch(y,/pull_request_target|head_sha|head\.ref|\$\{\{ inputs\.run_id \}\}\s*$/m);
   assert.doesNotMatch(y,/GEMINI|GROQ|OPENAI/);
+});
+
+test('canonical incident ignores marker embedded in logs, closed issues, and PRs',()=>{
+  const signature='.github/workflows/release-authorize.yml|main|authorize-release-receipt';
+  const marker=issueMarker(signature);
+  assert.equal(findIssueForSignature([
+    {number:1,body:'quoted log\n'+marker},
+    {number:2,body:marker,state:'closed'},
+    {number:3,body:marker,pull_request:{}},
+    {number:774,state:'open',body:marker},{number:772,state:'open',body:marker},{number:773,body:marker}
+  ],signature).number,772);
+});
+
+test('incident inventory paginates, chooses oldest, fails closed on an incomplete scan',async()=>{
+  const signature='.github/workflows/release-authorize.yml|main|authorize-release-receipt';
+  const marker=issueMarker(signature);
+  const filler=Array.from({length:100},(_,i)=>({number:900+i,state:'open',body:'other'}));
+  const seen=[];
+  const gh={get:async path=>{
+    const page=Number(new URL('https://example.invalid'+path).searchParams.get('page'));
+    seen.push(page);
+    return page===1?[...filler.slice(0,99),{number:774,state:'open',body:marker}]:
+      [{number:772,state:'open',body:marker}];
+  }};
+  assert.equal((await findOpenDiagnosisIssue(gh,signature)).number,772);
+  assert.deepEqual(seen,[1,2,1,2]);
+  await assert.rejects(findOpenDiagnosisIssue({get:async()=>filler},signature),/inventory-incomplete/);
+  await assert.rejects(findOpenDiagnosisIssue({get:async()=>({})},signature),/inventory-invalid/);
+});
+
+test('incomplete incident inventory prevents all self-repair writes',async()=>{
+  const filler=Array.from({length:100},(_,i)=>({number:i+100,state:'open',body:'other'}));
+  const gh=fakeGitHub([
+    [/\/actions\/runs\/11$/,verifyRun()],
+    [/\/jobs\?/,jobs([job('test','failure')].map(j=>({...j,id:1})))],
+    [/\/actions\/jobs\/1\/logs/,'not ok 1'],
+    [/\/issues\?state=open/,filler]
+  ]);
+  await assert.rejects(handleRun(gh,11,{mode:'act',execute:true}),/inventory-incomplete/);
+  assert.equal(gh.writes.length,0);
+});
+
+test('incident writes share one repository-wide act concurrency group',()=>{
+  const y=legacyView('council-self-repair.yml');
+  const act=y.split('\n  act:\n')[1];
+  assert.match(act,/group: council-self-repair-main-act/);
+  assert.match(act,/cancel-in-progress: false/);
+  assert.doesNotMatch(act,/group: council-self-repair-\$\{/);
 });
