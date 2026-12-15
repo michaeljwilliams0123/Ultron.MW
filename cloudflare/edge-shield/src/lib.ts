@@ -14,6 +14,7 @@ export interface Env {
   GITHUB_TOKEN?: string;
   STREAM_TOKEN_SECRET?: string;
   EVENTS: Queue<EdgeEvent>;
+  ASSETS?: Fetcher;
   RELEASE_PROOF?: Workflow;
   STREAM_HUB?: DurableObjectNamespace;
   RATE_LIMITER?: DurableObjectNamespace;
