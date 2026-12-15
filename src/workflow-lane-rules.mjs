@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 /** Lane rules that fix the two cheapest recurring red X's without touching
  * the legacy workflows. Phase 1 uses them only to project what a lane would
  * have reported (shadow); at cutover the lane preflight calls them directly.
@@ -57,4 +58,71 @@ export function laneConclusion(outcomes){
   if(list.some(o=>o==='red'))return 'failure';
   if(list.some(o=>o==='admitted'||o==='success'))return 'success';
   return 'neutral';
+}
+
+// Versioned, advisory-only module planner. Keep the existing lane rules and
+// trusted required-check contract authoritative; never dispatch or skip work
+// based on this output. A = preflight, B = source regression, C = governance.
+const PLAN_SCHEMA='ultron.workflow-module-shadow.v1';
+const PLAN_MODULES=Object.freeze(['A','B','C']);
+const DOC_ONLY=new Set(['README.md','docs/CHANGELOG.md']);
+const CODE_ONLY=new Set(['src/observability.mjs','test/observability.test.mjs']);
+
+function shadowModulesForPath(path){
+  if(DOC_ONLY.has(path))return ['A'];
+  if(CODE_ONLY.has(path))return ['A','B'];
+  if(/^docs\/[A-Za-z0-9._/-]+\.md$/.test(path)||
+     /^\.github\/workflows\/[A-Za-z0-9._-]+\.ya?ml$/.test(path))return ['A','C'];
+  if(/^(?:src|test|scripts|cloud|cloudflare)\//.test(path))return PLAN_MODULES;
+  return null;
+}
+
+function heldShadowPlan(reason){
+  return Object.freeze({schema:PLAN_SCHEMA,mode:'shadow',
+    authorizesExecution:false,eligibleForReduction:false,
+    modules:PLAN_MODULES,planDigest:null,reason});
+}
+
+/** A conservative projection from a complete, exact-head inventory.
+ * Manual requests can only add modules. Unknown paths, destructive changes,
+ * incomplete evidence or invalid identities never propose a reduced plan.
+ * Completeness is an assertion supplied by the caller, NOT proof of provenance.
+ */
+export function planWorkflowModules(input){
+  if(!input||typeof input!=='object'||Array.isArray(input))
+    return heldShadowPlan('invalid-input');
+  const {baseSha,headSha,inventoryComplete,changes,requestedModules=[]}=input;
+  if(typeof baseSha!=='string'||typeof headSha!=='string'||
+     !SHA.test(baseSha)||!SHA.test(headSha)||baseSha===headSha)
+    return heldShadowPlan('invalid-exact-head');
+  if(inventoryComplete!==true||!Array.isArray(changes)||changes.length===0||changes.length>3000)
+    return heldShadowPlan('incomplete-inventory');
+  if(!Array.isArray(requestedModules)||requestedModules.some(m=>!PLAN_MODULES.includes(m)))
+    return heldShadowPlan('invalid-requested-modules');
+  const selected=new Set(['A',...requestedModules]);
+  const normalized=[],seen=new Set();
+  for(const change of changes){
+    if(!change||typeof change!=='object'||Array.isArray(change))
+      return heldShadowPlan('invalid-change');
+    const {path,status}=change;
+    if(typeof path!=='string'||path.length>1024||!/^[A-Za-z0-9._/-]+$/.test(path)||
+       path.split('/').some(segment=>!segment||segment==='.'||segment==='..')||
+       seen.has(path)||!['added','modified'].includes(status)||
+       Object.hasOwn(change,'previousPath')||Object.hasOwn(change,'previous_filename'))
+      return heldShadowPlan('ambiguous-change-inventory');
+    seen.add(path);
+    const modules=shadowModulesForPath(path);
+    if(!modules)return heldShadowPlan('unclassified-path');
+    for(const module of modules)selected.add(module);
+    normalized.push({path,status});
+  }
+  normalized.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
+  const modules=Object.freeze(PLAN_MODULES.filter(m=>selected.has(m)));
+  const requested=PLAN_MODULES.filter(m=>requestedModules.includes(m));
+  const contract={schema:PLAN_SCHEMA,baseSha,headSha,inventoryComplete:true,
+    changes:normalized,requestedModules:requested,modules};
+  return Object.freeze({schema:PLAN_SCHEMA,mode:'shadow',
+    authorizesExecution:false,eligibleForReduction:modules.length<PLAN_MODULES.length,
+    baseSha,headSha,modules,planDigest:createHash('sha256').update(JSON.stringify(contract)).digest('hex'),
+    reason:modules.length===PLAN_MODULES.length?'full-module-plan':'advisory-module-projection'});
 }

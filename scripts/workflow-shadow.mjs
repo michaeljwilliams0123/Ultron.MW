@@ -12,7 +12,7 @@ import {readFileSync,readdirSync,appendFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {execFileSync} from 'node:child_process';
 import {checkParity,LANES,legacyByLane} from '../src/workflow-consolidation.mjs';
-import {classifyLegacyFailure} from '../src/workflow-lane-rules.mjs';
+import {classifyLegacyFailure,planWorkflowModules} from '../src/workflow-lane-rules.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const arg=(name,fallback)=>{const i=process.argv.indexOf('--'+name);return i>0?process.argv[i+1]:fallback;};
@@ -90,7 +90,15 @@ export function renderSummary(parity,results){
   return out.join('\n')+'\n';
 }
 
-if(process.argv[1]===fileURLToPath(import.meta.url)){
+if(process.argv[1]===fileURLToPath(import.meta.url)&&process.argv.includes('--module-plan-json')){
+  try{
+    const input=JSON.parse(readFileSync(arg('module-plan-json',''),'utf8'));
+    console.log(JSON.stringify(planWorkflowModules(input)));
+  }catch{
+    console.error('invalid module-plan input: no reduction authorized');
+    process.exitCode=2;
+  }
+}else if(process.argv[1]===fileURLToPath(import.meta.url)){
   const parity=staticParity();
   const laneArg=arg('lane','all');
   const lanes=laneArg==='all'?Object.keys(LANES):[laneArg];
