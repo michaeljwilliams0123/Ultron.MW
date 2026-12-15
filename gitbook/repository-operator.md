@@ -1,5 +1,5 @@
 ---
-description: "Accepted target for a Hatchable-first, self-repairing repository operator."
+description: "Target Cloudflare/Neon repository operator; Hatchable remains incumbent until gated cutover."
 ---
 # Repository Operator target
 
@@ -18,8 +18,7 @@ GitHub App principal is already deployed.
 
 ## Authority map
 
-* **Hatchable** becomes the sole owner-facing operational UI after a gated
-  cutover; PostgreSQL owns task, action, event and reconciliation state.
+* **Cloudflare** is the target owner-facing UI, API and scheduler; **Neon PostgreSQL** is the target authoritative task, action, event and reconciliation ledger. Hatchable remains the incumbent operational authority until the gated cutover under #757; retain it as disabled standby afterward.
 * **GitHub** remains canonical for source, PRs, CI evidence, review and the
   protected merge boundary.
 * **One Ultron GitHub App principal** supplies a stable installation identity.
@@ -52,8 +51,7 @@ itself or change permissions.
 2. Deliver the repository-scoped repair loop through the unified principal.
 3. Add separately authorized high-impact step-up operations without creating an
    omnibus admin session.
-4. Cut over the owner workflow to Hatchable after live feature/security parity,
-   owner acceptance and rollback.
+4. Cut over the owner workflow to Cloudflare/Neon under #757 only after live feature/security parity, data and governance reconciliation, single-writer fencing, owner acceptance and rollback proof.
 5. Disable only specifically proven superseded routes in a distinct reviewed change; retain the definitions and rollback path.
 
 The canonical [execution tracker](https://github.com/michaeljwilliams0123/Ultron.MW/issues/167)
