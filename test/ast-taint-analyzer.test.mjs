@@ -278,3 +278,18 @@ test('models default-exported object expressions and scans object methods withou
  }
  assert.equal(scan("export default class Foo {}").status,'unknown');
 });
+
+test('erased TypeScript interfaces and aliases do not imply runtime uncertainty', () => {
+  const code = 'export interface Env { name: string }\nexport type Key = string;\ninterface Local { key: Key }\ntype Alias = Local;\nconst fixed: Key = "x";';
+  const result = scan(code);
+  assert.equal(result.status, 'no-known-flow', JSON.stringify(result.unknowns));
+  assert.equal(result.unknowns.length, 0);
+});
+
+test('erased types never hide runtime sinks or unsupported runtime constructs', () => {
+  assert.equal(scan('interface Env { cmd: string }; type Cmd = string; eval(req.body.cmd as Cmd);').status, 'findings');
+  const runtimeEnum = scan('enum E { A = 1 }');
+  assert.equal(runtimeEnum.status, 'unknown');
+  assert.ok(runtimeEnum.unknowns.some(x => x.includes('TSEnumDeclaration')));
+  assert.equal(scan('type X = string; handlers[req.body.action](req.body.value);').status, 'unknown');
+});
