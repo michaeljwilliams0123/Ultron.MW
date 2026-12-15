@@ -9,6 +9,13 @@ workers_dev = true
 [observability]
 enabled = true
 
+[assets]
+directory = "../../cloud/hatchable/public"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "drop-trailing-slash"
+not_found_handling = "none"
+
 [vars]
 HATCHABLE_CORE_ORIGIN   = "https://ultron-mw-cloud.hatchable.site"
 HATCHABLE_RECEIPT_PATH  = "/api/brain/deployment-release-receipt"
@@ -48,3 +55,16 @@ class_name = "ReleaseProofWorkflow"
 
 [triggers]
 crons = ["0 */6 * * *"]
+
+[previews.vars]
+HATCHABLE_CORE_ORIGIN   = "https://ultron-mw-cloud.hatchable.site"
+HATCHABLE_RECEIPT_PATH  = "/api/brain/deployment-release-receipt"
+ORIGIN_LOCK_PROBE_PATH  = "/api/brain/origin-lock-probe"
+GITHUB_REPO             = "michaeljwilliams0123/Ultron.MW"
+OWNER_LOGIN             = "michaeljwilliams0123"
+ENVIRONMENT             = "preview"
+ENFORCE_CSP             = "false"
+
+[[previews.queues.producers]]
+binding = "EVENTS"
+queue   = "ultron-staging-events"

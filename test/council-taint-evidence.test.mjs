@@ -99,3 +99,18 @@ test('relay source coverage includes both entrypoints and retains detected flows
  assert.equal(scanBatch([{filename:'cloudflare/agent-relay/../secret.js',source:'const x=1;'}]).complete,false);
  assert.equal(scanBatch([{filename:'cloudflare/agent-relay-extra/worker.mjs',source:'const x=1;'}]).complete,false);
 });
+
+test('edge-shield runtime tests are included in the exact-head scan and never silently dropped',()=>{
+ const filename='cloudflare/edge-shield/test/static-assets-runtime.test.mjs';
+ const source='const fixture=1;';
+ const e=scanBatch([{filename,source}]);
+ assert.equal(e.complete,true);
+ assert.equal(e.scannedFiles,1);
+ assert.equal(e.reports[0].file,filename);
+ const material=scanBatch([{filename,source:"import {exec} from 'node:child_process'; exec(req.body.command);"}]);
+ assert.equal(material.complete,true);
+ assert.equal(material.reports[0].status,'findings');
+ assert.equal(scanBatch([{filename,source:null}]).complete,false);
+ assert.equal(scanBatch([{filename:'cloudflare/edge-shield/test/../private.mjs',source}]).complete,false);
+ assert.equal(scanBatch([{filename:'cloudflare/edge-shield/test-extra/runtime.mjs',source}]).complete,false);
+});
