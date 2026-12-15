@@ -2,6 +2,7 @@ export interface Env {
   NEON_ARCHIVE?: { connectionString: string };
   NEON_CANARY_WRITER?: { connectionString: string };
   HATCHABLE_CORE_ORIGIN: string;
+  ULTRON_HATCHABLE_RELEASE_ENABLED?: string;
   HATCHABLE_RECEIPT_PATH: string;
   ORIGIN_LOCK_PROBE_PATH: string;
   GITHUB_REPO: string;
