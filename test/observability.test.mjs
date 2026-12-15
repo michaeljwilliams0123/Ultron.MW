@@ -57,3 +57,7 @@ test('observability keeps pending and failure states distinct from completion',(
   assert.equal(executionEvent({kind:'pr-execution',state:'failed'}).state,'failed');
   assert.equal(executionEvent({kind:'pr-execution',state:'responded'}).state,'responded');
 });
+
+test('execution telemetry preserves explicit Unix epoch timestamp',()=>{
+  assert.equal(executionEvent({observedAt:0}).observedAt,'1970-01-01T00:00:00.000Z');
+});

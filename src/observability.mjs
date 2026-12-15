@@ -29,7 +29,7 @@ export function executionEvent(input={}) {
     runId:Number.isSafeInteger(input.runId)&&input.runId>0?input.runId:null,
     checksSucceeded:Number.isSafeInteger(input.checksSucceeded)?input.checksSucceeded:null,
     checksFailed:Number.isSafeInteger(input.checksFailed)?input.checksFailed:null,
-    observedAt:new Date(input.observedAt||Date.now()).toISOString(),
+    observedAt:new Date(input.observedAt===0?0:input.observedAt||Date.now()).toISOString(),
   });
 }
 /** Native GitHub summary first; optional Datadog only with explicit owner config. */
