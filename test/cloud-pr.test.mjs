@@ -272,3 +272,35 @@ test('no browser token or automatic merge route is exposed by workflow',async()=
   assert.match(app,/createCloudPrUrl/);
   assert.doesNotMatch(app,/GITHUB_TOKEN/);
 });
+
+test('githubRequest includes sanitized path and GitHub error message on non-2xx and preserves GET 403 retry', async () => {
+  const { githubRequest, githubReadWithRecovery } = await import('../src/cloud-pr.mjs');
+  const prevFetch = globalThis.fetch;
+  const prevToken = process.env.GITHUB_TOKEN;
+  process.env.GITHUB_TOKEN = 'fixture-token';
+  try {
+    globalThis.fetch = async () => new Response(
+      JSON.stringify({ message: 'GitHub Actions is not permitted to create or approve pull requests.' }),
+      { status: 403, headers: { 'Content-Type': 'application/json' } }
+    );
+    await assert.rejects(
+      () => githubRequest('/repos/michaeljwilliams0123/Ultron.MW/pulls?state=open', { method: 'POST', body: {} }),
+      /GitHub API POST \/repos\/michaeljwilliams0123\/Ultron\.MW\/pulls failed with HTTP 403: GitHub Actions is not permitted to create or approve pull requests\./
+    );
+    let attempts = 0;
+    const recovered = await githubReadWithRecovery('/repos/michaeljwilliams0123/Ultron.MW/pulls', {
+      sleep: async () => {},
+      request: async (p) => {
+        attempts++;
+        if (attempts === 1) throw Error('GitHub API GET ' + p + ' failed with HTTP 403: rate limit');
+        return { ok: true };
+      },
+    });
+    assert.equal(attempts, 2);
+    assert.deepEqual(recovered, { ok: true });
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevToken === undefined) delete process.env.GITHUB_TOKEN;
+    else process.env.GITHUB_TOKEN = prevToken;
+  }
+});
