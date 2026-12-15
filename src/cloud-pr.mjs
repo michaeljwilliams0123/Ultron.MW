@@ -335,8 +335,15 @@ export async function githubRequest(path, { method = 'GET', body, optional = fal
     ...(body === undefined ? {} : {body: JSON.stringify(body)}),
   });
   if (optional && result.status === 404) return null;
-  if (!result.ok)
-    throw Error('GitHub API ' + method + ' failed with HTTP ' + result.status);
+  if (!result.ok) {
+    const cleanPath = String(path).split('?')[0];
+    let detail = '';
+    try {
+      const errBody = await result.json();
+      if (typeof errBody?.message === 'string') detail = errBody.message.replace(/[\r\n]+/g, ' ').trim().slice(0, 160);
+    } catch {}
+    throw Error('GitHub API ' + method + ' ' + cleanPath + ' failed with HTTP ' + result.status + (detail ? ': ' + detail : ''));
+  }
   if (result.status === 204) return {};
   return result.json();
 }
@@ -350,7 +357,7 @@ export async function githubReadWithRecovery(path,{
  for(let attempt=0;attempt<2;attempt++){
   try{return await request(path,{optional});}
   catch(error){
-   if(attempt!==0||!/^GitHub API GET failed with HTTP 403$/.test(error?.message||''))throw error;
+   if(attempt!==0||!/^GitHub API GET(?: [^\s]+)? failed with HTTP 403(?::|$)/.test(error?.message||''))throw error;
    await sleep(500);
   }
  }
