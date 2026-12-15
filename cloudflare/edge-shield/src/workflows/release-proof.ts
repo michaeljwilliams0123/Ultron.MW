@@ -41,7 +41,7 @@ export class ReleaseProofWorkflow extends WorkflowEntrypoint<Env, ReleaseProofPa
     if (observation.status === "held") return observation;
     const proof = observation.proof;
     if (!proof.verified) {
-      if (p.mode === "watch" && shouldWakeAuthorization(proof, p.sourceSha) && proof.commitSha) {
+      if (p.mode === "watch" && shouldWakeAuthorization(proof, p.sourceSha, this.env.ULTRON_HATCHABLE_RELEASE_ENABLED) && proof.commitSha) {
         const sourceSha = proof.commitSha;
         const authResId = `wf-auth-${event.instanceId}`;
         const authReserve = await step.do("reserve-auth-wakeup", () =>

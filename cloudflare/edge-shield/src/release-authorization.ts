@@ -3,8 +3,8 @@ const ORIGIN="https://ultron-mw-cloud.hatchable.site";
 const PATH="/api/brain/release-authorization-wakeup";
 const SHA=/^[a-f0-9]{40}$/;
 type Proof={repo:string;commitSha:string|null;verified:boolean;missingGates:string[]};
-export function shouldWakeAuthorization(p:Proof,sourceSha?:string):boolean {
- return p.repo===REPO && !p.verified && SHA.test(p.commitSha||"") &&
+export function shouldWakeAuthorization(p:Proof,sourceSha?:string,legacyEnabled?:string):boolean {
+ return legacyEnabled === 'true' && p.repo===REPO && !p.verified && SHA.test(p.commitSha||"") &&
   (!sourceSha||sourceSha===p.commitSha) &&
   p.missingGates.includes("signed-deployment-receipt") &&
   !p.missingGates.includes("ci") && !p.missingGates.includes("council-7of7");

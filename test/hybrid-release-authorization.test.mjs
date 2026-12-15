@@ -5,9 +5,9 @@ import { shouldWakeAuthorization, dispatchReleaseAuthorization } from '../cloudf
 const sha='a'.repeat(40), repo='michaeljwilliams0123/Ultron.MW';
 const proof={repo,commitSha:sha,verified:false,missingGates:['signed-deployment-receipt','independent-manifest-readback']};
 test('only canonical current release with CI and Council satisfied wakes authorization',()=>{
- assert.equal(shouldWakeAuthorization(proof,sha),true);
- for(const p of [{...proof,verified:true},{...proof,repo:'other/repo'},{...proof,missingGates:['ci','signed-deployment-receipt']},{...proof,missingGates:['council-7of7','signed-deployment-receipt']},{...proof,missingGates:['independent-manifest-readback']}]) assert.equal(shouldWakeAuthorization(p,sha),false);
- assert.equal(shouldWakeAuthorization(proof,'b'.repeat(40)),false);
+ assert.equal(shouldWakeAuthorization(proof,sha,'true'),true);
+ for(const p of [{...proof,verified:true},{...proof,repo:'other/repo'},{...proof,missingGates:['ci','signed-deployment-receipt']},{...proof,missingGates:['council-7of7','signed-deployment-receipt']},{...proof,missingGates:['independent-manifest-readback']}]) assert.equal(shouldWakeAuthorization(p,sha,'true'),false);
+ assert.equal(shouldWakeAuthorization(proof,'b'.repeat(40),'true'),false);
 });
 test('dispatch sends only a signed canonical SHA; no receipt claims or arbitrary URLs',async()=>{
  let calls=0;
@@ -54,4 +54,18 @@ test('manifest discovery uses only the canonical live deployment and independent
   return fetchImpl(url,opts);
  };
  assert.equal(await discoverAutonomousReleaseManifest({config,sourceSha:sha,fetchImpl:drift,verifyInventory}),null);
+});
+
+test('frozen Hatchable release authorization requires explicit opt-in; all other values hold',()=>{
+  for (const setting of [undefined,'','false','0','TRUE','unexpected']) assert.equal(shouldWakeAuthorization(proof,sha,setting),false);
+  assert.equal(shouldWakeAuthorization(proof,sha,'true'),true);
+});
+test('all legacy workflow invocation paths are gated before OIDC and Worker wakeup',()=>{
+  const workflow=readFileSync(new URL('../.github/workflows/release-authorize.yml',import.meta.url),'utf8');
+  const worker=readFileSync(new URL('../cloudflare/edge-shield/src/workflows/release-proof.ts',import.meta.url),'utf8');
+  const config=readFileSync(new URL('../cloudflare/edge-shield/wrangler.toml',import.meta.url),'utf8');
+  assert.match(workflow,/if: >-\s+vars\.ULTRON_HATCHABLE_RELEASE_ENABLED == 'true' &&\s+github\.ref/);
+  assert.match(workflow,/environment: production-autonomous-release/);
+  assert.match(worker,/shouldWakeAuthorization\(proof, p\.sourceSha, this\.env\.ULTRON_HATCHABLE_RELEASE_ENABLED\)/);
+  assert.equal((config.match(/ULTRON_HATCHABLE_RELEASE_ENABLED = "false"/g)||[]).length,2);
 });
