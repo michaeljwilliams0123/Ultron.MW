@@ -41,6 +41,41 @@ Unsat → safe under explored constraints; sat → concrete counter-example.
 
 Crashes and new coverage feed evolutionary memory; reject patches that enlarge crash surface.
 
+## Self-Source Modification Architecture (material size)
+
+### Authority model
+| Layer | Permission | Gate |
+|-------|------------|------|
+| Candidate generation | Autonomous (Codex / Gemini / local Qwen) | Sandbox only |
+| Source edit | Write to isolated workspace | Exact-head receipt |
+| Test generation & execution | Autonomous | Regression + adversarial suite |
+| Symbolic / taint / fuzz evaluation | Autonomous | Independent solver + coverage evidence |
+| Promotion to main | Protected | Council 7-of-7 + owner receipt |
+| Credentials / spend / production runtime | Owner-only | Never autonomous |
+
+### Workspace layout
+```
+self-mod/
+  candidates/     # immutable snapshots of proposed patches
+  evaluation/     # symbolic traces, Z3 models, fuzz corpora
+  lineage/        # accepted + rejected histories (evolutionary memory)
+  recovery/       # last-known-good restores
+```
+
+### Evaluation pipeline (must pass all)
+1. **Syntax & type** — parse + type-check
+2. **AST taint** — zero new unresolved sinks; known callbacks explicitly annotated
+3. **Symbolic** — Z3 proves no path to authority/credential sinks under bounded depth
+4. **Fuzz** — no new crashes; coverage delta recorded
+5. **Regression** — full existing suite green
+6. **Authorization boundary** — no elevation of privilege surface
+7. **Ledger receipt** — durable, signed evaluation record before any promotion request
+
+### Recovery
+- Every accepted candidate is a reversible lineage node.
+- Automatic restore to last-known-good on post-promotion failure.
+- Rejected candidates retained for future mutation seeds.
+
 ## Proposed RSI Loop (Darwin Gödel Machine pattern)
 1. Detect / reproduce failure
 2. Generate candidate patch (Codex / Gemini / local Qwen)
@@ -60,3 +95,4 @@ Authority boundaries remain owner-controlled for credentials, spending and produ
 - Pin analyzer allow-list for known safe edge-shield paths (owner receipt)
 - Owner-signed override of Council hold after independent verification
 - Wire Z3 + ExpoSE into the existing autonomous repair workspace
+- Implement the self-mod workspace and evaluation pipeline above as the first concrete RSI capability
