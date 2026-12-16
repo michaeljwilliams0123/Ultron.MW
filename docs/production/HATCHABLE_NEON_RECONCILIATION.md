@@ -45,7 +45,7 @@ The 67 application table names match, excluding Hatchable's platform table `__ha
 | `mahoraga_actions` | 9 | 0 |
 | `owner_vault` | 77 | 0 |
 
-The other 31 tables have equal row counts. Equal counts alone do not establish equal keys or content.
+The other 31 tables have equal row counts: 29 are empty on both sides. The two nonempty tables, `brain_composio_principals` (2 rows) and `brain_notes` (166 rows), have identical sorted multisets of `md5(to_jsonb(row)::text)` checksums across providers. This comparison does not establish a final cutover watermark.
 
 ## Key and content comparison
 
