@@ -4,7 +4,7 @@ Observed 2026-12-16 18:25 UTC. Incumbent: Hatchable project `proj_A6GCXRSKizko`,
 
 ## Schema and row inventory
 
-The 67 application table names match, excluding Hatchable's platform table `__hatchable_migrations`. All 625 corresponding columns match by table, name, data type and nullability. Defaults, constraints, indexes, foreign keys and sequences have not yet been reconciled. Row counts differ in 36 of the 67 application tables:
+The 67 application table names match, excluding Hatchable's platform table `__hatchable_migrations`. All 625 corresponding columns match by table, name, data type and nullability. Both sides list 173 indexes with matching table/name pairs and unique flags. Index definitions and column order, defaults, constraints, foreign keys and sequences have not yet been reconciled. Row counts differ in 36 of the 67 application tables:
 
 | Table | Hatchable | Neon |
 | --- | ---: | ---: |
