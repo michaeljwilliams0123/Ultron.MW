@@ -1,6 +1,6 @@
 # Cutover and rollback controls
 
-Current incumbent: Hatchable v191 with an active hourly tick. Current Cloudflare edge deployment: `0daa4ab2-e829-4f89-b41c-42ae00ada076` / Worker version `aa0767ad-7c6b-459d-b745-e81499301cfc`. These identifiers are observations, not an approved rollback target; verify their compatibility and source before any release.
+Current incumbent: Hatchable v191 with an active hourly tick. Current Cloudflare edge deployment: `7d55300f-f29e-46bd-bdec-4d1559852c2b` / Worker version `aa0767ad-7c6b-459d-b745-e81499301cfc`. Credential-bearing version `3c32a3b9-d308-4115-b66d-f8887f8b58a2` is undeployed after a failed authenticated witness probe. These identifiers are observations, not an approved cutover rollback target; verify their compatibility and source before any release.
 
 ## Pre-cutover hold
 
