@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 const REPO='michaeljwilliams0123/Ultron.MW';
 const WORKFLOW=REPO+'/.github/workflows/verify.yml';
 const SHA=/^[a-f0-9]{40}$/;
-const TARGETS=new Set(['artifacts/github-verification-receipt.json','artifacts/hatchable-source-inventory.json']);
+const TARGETS=new Set(['artifacts/github-verification-receipt.json','artifacts/hatchable-source-inventory.json','artifacts/cloudflare-worker/index.js']);
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 export function signingContext(path,env,checkout){
  if(!TARGETS.has(path)||env.GITHUB_ACTIONS!=='true'||env.GITHUB_REPOSITORY!==REPO||env.GITHUB_JOB!=='attested-receipt')throw Error('unexpected signing context');
@@ -14,7 +14,7 @@ export function signingContext(path,env,checkout){
  const push=env.GITHUB_EVENT_NAME==='push'&&ref==='refs/heads/main';
  const pr=env.GITHUB_EVENT_NAME==='pull_request'&&/^refs\/pull\/[1-9][0-9]*\/merge$/.test(ref??'');
  if(!(push||pr)||env.GITHUB_WORKFLOW_REF!==WORKFLOW+'@'+ref||!SHA.test(env.SOURCE_SHA??'')||!SHA.test(env.GITHUB_SHA??'')||checkout!==env.SOURCE_SHA||(push&&env.SOURCE_SHA!==env.GITHUB_SHA))throw Error('source or workflow mismatch');
- if(path.includes('hatchable-source-inventory')&&!push)throw Error('inventory requires main push');
+ if((path.includes('hatchable-source-inventory')||path==='artifacts/cloudflare-worker/index.js')&&!push)throw Error('main-only artifact requires main push');
  return {repo:REPO,workflow:WORKFLOW,ref,eventSha:env.GITHUB_SHA};
 }
 export async function signAndVerify({path,env=process.env,checkout,sign,verify}){
