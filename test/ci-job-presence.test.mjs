@@ -130,7 +130,11 @@ test('verify.yml defines exactly the jobs the presence classifier expects, with 
       "user\\.login == '"+login+"' &&\\s+github\\.event\\.pull_request\\.user\\.id == "+id+'\\)'));
   assert.equal((jobs['attested-receipt'].match(/user\.login == /g)||[]).length,ATTESTED_PR_AUTHORS.length);
   assert.match(jobs['attested-receipt'],/id-token: write/);
-  assert.match(jobs['attested-receipt'],/uses: actions\/attest@[a-f0-9]{40}/);
+  assert.match(jobs['attested-receipt'],/npm ci --prefix scripts\/provenance --ignore-scripts/);
+  assert.equal((jobs['attested-receipt'].match(/run: node scripts\/provenance\/sign-and-verify\.mjs /g)||[]).length,2);
+  assert.match(jobs['attested-receipt'],/\$\{\{ steps\.attest\.outputs\.bundle-path \}\}/);
+  assert.match(jobs['attested-receipt'],/\$\{\{ steps\.hatchable_attest\.outputs\.bundle-path \}\}/);
+  assert.doesNotMatch(jobs['attested-receipt'],/uses: actions\/attest@/);
   // Top-level permissions stay read-only.
   assert.match(workflow,/^permissions:\n  contents: read\njobs:/m);
 });
