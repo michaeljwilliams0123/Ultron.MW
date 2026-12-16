@@ -13,6 +13,7 @@ export interface Env {
   ORIGIN_LOCK_SECRET?: string;
   SCHEDULER_EDGE_SECRET?: string;
   ADMIN_TOKEN?: string;
+  NEON_WITNESS_TOKEN?: string;
   METER_READ_TOKEN_SHA256?: string;
   GITHUB_TOKEN?: string;
   STREAM_TOKEN_SECRET?: string;

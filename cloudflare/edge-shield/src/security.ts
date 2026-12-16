@@ -67,7 +67,7 @@ export async function verifyGithubSignature(
 }
 
 export type AuthResult =
-  | { ok: true; via: "owner" }
+  | { ok: true; via: "owner" | "witness" }
   | { ok: false; status: number; reason: string };
 
 export function authorizeAdmin(request: Request, env: Env): AuthResult {
@@ -84,6 +84,22 @@ export function authorizeAdmin(request: Request, env: Env): AuthResult {
     return { ok: false, status: 403, reason: "owner_required" };
   }
   return { ok: true, via: "owner" };
+}
+
+/** This credential cannot authorize any general admin operation. */
+export function authorizeNeonWitness(request: Request, env: Env): AuthResult {
+  const scoped = env.NEON_WITNESS_TOKEN;
+  if (request.method !== "POST" ||
+      new URL(request.url).pathname !== "/__ultron/admin/neon-write-witness" ||
+      typeof scoped !== "string" || scoped.length < 32 || /\s/.test(scoped) ||
+      !env.OWNER_LOGIN ||
+      !timingSafeEqual(request.headers.get("Authorization") ?? "", "Bearer " + scoped)) {
+    return authorizeAdmin(request, env);
+  }
+  if (!timingSafeEqual(request.headers.get("X-Ultron-Owner") ?? "", env.OWNER_LOGIN)) {
+    return { ok: false, status: 403, reason: "owner_required" };
+  }
+  return { ok: true, via: "witness" };
 }
 
 function b64url(bytes: Uint8Array): string {

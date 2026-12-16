@@ -234,3 +234,34 @@ test('native Worker write witness preserves owner authorization and fails closed
     }
   }finally{await server.close();}
 });
+
+test('witness-only credential is admitted solely for the exact POST witness route',async()=>{
+  const admin=randomBytes(32).toString('hex');
+  const witness=randomBytes(32).toString('hex');
+  const server=createTestHarness({workers:[{configPath:config('wrangler.runtime-test.json'),vars:{OWNER_LOGIN:'fixture-owner'},secrets:{ADMIN_TOKEN:admin,NEON_WITNESS_TOKEN:witness}}]});
+  const path='/__ultron/admin/neon-write-witness';
+  const owner={Authorization:'Bearer '+admin,'X-Ultron-Owner':'fixture-owner'};
+  const scoped={Authorization:'Bearer '+witness,'X-Ultron-Owner':'fixture-owner'};
+  try{
+    await server.listen();
+    for(const [url,method,headers,status] of [
+      [path,'POST',scoped,503],
+      [path,'POST',{Authorization:'Bearer '+witness,'X-Ultron-Owner':'other'},403],
+      [path,'POST',{Authorization:'Bearer '+witness},403],
+      [path,'POST',{},401],
+      [path,'GET',scoped,401],
+      ['/__ultron/admin/neon-archive','GET',scoped,401],
+      ['/__ultron/admin/status','GET',scoped,401],
+      ['/__ultron/admin/config','GET',scoped,401],
+      ['/__ultron/admin/purge','POST',scoped,401],
+      ['/__ultron/admin/release-proof/run','POST',scoped,401],
+      [path+'/','POST',scoped,401],
+      [path,'POST',owner,503],
+      ['/__ultron/admin/status','GET',owner,200],
+    ]){
+      const response=await server.fetch(url,{method,headers});
+      assert.equal(response.status,status,method+' '+url);
+      if(status===503)assert.deepEqual(await response.json(),{ok:false,scope:'cutover-canary',authoritative:false});
+    }
+  }finally{await server.close();}
+});

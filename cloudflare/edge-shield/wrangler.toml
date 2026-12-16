@@ -6,6 +6,12 @@ workers_dev = true
 # No zones exist on this account yet. Uncomment when one does:
 # routes = [{ pattern = "ultron.example.com/*", zone_name = "example.com" }]
 
+# Secret names only. Provision NEON_WITNESS_TOKEN as a distinct random secret
+# in the production Worker settings before deploying this change.
+# Never place a Neon API key, OAuth credential, or witness token under [vars].
+[secrets]
+required = ["ADMIN_TOKEN", "GITHUB_WEBHOOK_SECRET", "ORIGIN_LOCK_SECRET", "METER_READ_TOKEN_SHA256", "STREAM_TOKEN_SECRET", "NEON_WITNESS_TOKEN"]
+
 [observability]
 enabled = true
 
