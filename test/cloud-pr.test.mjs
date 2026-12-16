@@ -304,3 +304,37 @@ test('githubRequest includes sanitized path and GitHub error message on non-2xx 
     else process.env.GITHUB_TOKEN = prevToken;
   }
 });
+
+test('githubRequest strips C0/C1/DEL control chars and redacts credential-shaped text in error diagnostics', async () => {
+  const { githubRequest } = await import('../src/cloud-pr.mjs');
+  const prevFetch = globalThis.fetch;
+  const prevToken = process.env.GITHUB_TOKEN;
+  process.env.GITHUB_TOKEN = 'fixture-token';
+  try {
+    globalThis.fetch = async () => new Response(
+      JSON.stringify({
+        message: 'Denied\u0000\u001b[31m\u007f\u009b for ghp_syntheticToken00000000 and github_pat_syntheticToken00000000 Bearer syntheticBearerValue123 api_key=syntheticKey123 https://alice:syntheticPass@example.com/cb'
+      }),
+      { status: 422, headers: { 'Content-Type': 'application/json' } }
+    );
+    let caught;
+    try {
+      await githubRequest('/repos/michaeljwilliams0123/Ultron.MW/pulls\u0007\u001b/ghp_syntheticPathToken00000?token=secret');
+    } catch (err) {
+      caught = err;
+    }
+    assert.ok(caught, 'expected githubRequest to throw');
+    assert.doesNotMatch(caught.message, /[\u0000-\u001f\u007f-\u009f]/);
+    assert.doesNotMatch(caught.message, /ghp_synthetic/);
+    assert.doesNotMatch(caught.message, /github_pat_synthetic/);
+    assert.doesNotMatch(caught.message, /syntheticBearerValue123/);
+    assert.doesNotMatch(caught.message, /syntheticKey123/);
+    assert.doesNotMatch(caught.message, /syntheticPass/);
+    assert.match(caught.message, /\[REDACTED\]/);
+    assert.match(caught.message, /GitHub API GET \/repos\/michaeljwilliams0123\/Ultron\.MW\/pulls\/\[REDACTED\] failed with HTTP 422:/);
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevToken === undefined) delete process.env.GITHUB_TOKEN;
+    else process.env.GITHUB_TOKEN = prevToken;
+  }
+});
