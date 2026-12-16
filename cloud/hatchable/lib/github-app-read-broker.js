@@ -34,7 +34,8 @@ async function responseJson(fetchImpl,url,options){
  const res=await fetchImpl(url,{redirect:'error',signal:AbortSignal.timeout(10000),...options});
  if(!res||typeof res.status!=='number'||typeof res.json!=='function')
   throw Error('github-app-read-provider-unavailable');
- return {status:res.status,body:await res.json()};
+ const link=typeof res.headers?.get==='function'?res.headers.get('link'):null;
+ return {status:res.status,body:await res.json(),headers:link?{link}:{}};
 }
 
 export function createGithubAppReadCall({config,fetchImpl=globalThis.fetch,now=Date.now}={}){
@@ -77,7 +78,7 @@ export function createGithubAppReadCall({config,fetchImpl=globalThis.fetch,now=D
    const value=await token();
    const result=await responseJson(fetchImpl,url,{method:'GET',headers:{...HEADERS,
     Authorization:'Bearer '+value}});
-   return {status:result.status,body:result.body};
+   return {status:result.status,body:result.body,headers:result.headers};
   }catch{throw Error('authenticated-github-readback-unavailable');}
  };
 }

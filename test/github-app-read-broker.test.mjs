@@ -13,7 +13,7 @@ const privateKey=pair.privateKey.export({format:'pem',type:'pkcs8'}).toString();
 const config={get:async name=>({ULTRON_GITHUB_APP_ID:'5633654',
  ULTRON_GITHUB_INSTALLATION_ID:'179066535',ULTRON_GITHUB_APP_PRIVATE_KEY:privateKey})[name]};
 const now=Date.parse('2026-12-16T05:00:00Z');
-const reply=(status,body)=>({status,json:async()=>body});
+const reply=(status,body,link=null)=>({status,json:async()=>body,headers:{get:()=>link}});
 
 test('mints a repository-scoped read token, verifies its grant and reuses it',async()=>{
  const calls=[];
@@ -23,12 +23,13 @@ test('mints a repository-scoped read token, verifies its grant and reuses it',as
    expires_at:new Date(now+3600000).toISOString(),
    repositories:[{id:1424939667,full_name:'michaeljwilliams0123/Ultron.MW'}],
    permissions:{metadata:'read',contents:'read',pull_requests:'read',actions:'read',checks:'read'}});
-  return reply(200,{sha:'a'.repeat(40)});
+  return reply(200,{sha:'a'.repeat(40)},'<https://api.github.com/repos/michaeljwilliams0123/Ultron.MW/pulls?page=2>; rel="next"');
  };
  const call=createGithubAppReadCall({config,fetchImpl,now:()=>now});
  const first=await call('github_operator',{method:'GET',path:'/repos/michaeljwilliams0123/Ultron.MW/git/ref/heads/main'});
  const second=await call('github_operator',{method:'GET',path:'/repos/michaeljwilliams0123/Ultron.MW/pulls',query:{state:'open'}});
  assert.equal(first.status,200);assert.equal(second.status,200);
+ assert.match(second.headers.link,/rel="next"/);
  assert.equal(calls.length,3);
  const minted=JSON.parse(calls[0].options.body);
  assert.deepEqual(minted.repository_ids,[1424939667]);
