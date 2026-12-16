@@ -323,6 +323,20 @@ export async function launchIssueCommentPr({ event, actor, repository, executorS
   });
 }
 
+function sanitizeDiagnosticText(value, { preserveSpaces = true } = {}) {
+  let text = String(value ?? '');
+  text = preserveSpaces
+    ? text.replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/\s+/g, ' ')
+    : text.replace(/[\u0000-\u001f\u007f-\u009f\s]+/g, '');
+  return text
+    .replace(/(https?:\/\/)[^/\s:@]+:[^/\s@]+@/gi, '$1[REDACTED]@')
+    .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{10,}|github_pat_[A-Za-z0-9_]{10,})\b/g, '[REDACTED]')
+    .replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi, '[REDACTED]')
+    .replace(/\b(?:token|access_token|api[_ -]?key|secret|password|passcode|private[_ -]?key)\s*[:=]\s*[^\s,;'"`]+/gi, '[REDACTED]')
+    .replace(/\bx-access-token:[^\s@]+/gi, '[REDACTED]')
+    .trim();
+}
+
 export async function githubRequest(path, { method = 'GET', body, optional = false } = {}) {
   if (!path.startsWith(REPO_API + '/') || !process.env.GITHUB_TOKEN)
     throw Error('Untrusted repository API request');
@@ -336,11 +350,11 @@ export async function githubRequest(path, { method = 'GET', body, optional = fal
   });
   if (optional && result.status === 404) return null;
   if (!result.ok) {
-    const cleanPath = String(path).split('?')[0];
+    const cleanPath = sanitizeDiagnosticText(String(path).split('?')[0], { preserveSpaces: false });
     let detail = '';
     try {
       const errBody = await result.json();
-      if (typeof errBody?.message === 'string') detail = errBody.message.replace(/[\r\n]+/g, ' ').trim().slice(0, 160);
+      if (typeof errBody?.message === 'string') detail = sanitizeDiagnosticText(errBody.message).slice(0, 160);
     } catch {}
     throw Error('GitHub API ' + method + ' ' + cleanPath + ' failed with HTTP ' + result.status + (detail ? ': ' + detail : ''));
   }
