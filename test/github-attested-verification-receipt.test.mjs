@@ -100,14 +100,14 @@ test('core verification attests only a successful same-repository receipt with m
   assert.match(yml, /pull_request\.user\.id == 354634860/);
   assert.match(yml, /pull_request\.user\.id == 308995719/);
   assert.match(yml, /id-token: write/);
-  assert.match(yml, /attestations: write/);
-  assert.match(yml, /artifact-metadata: write/);
-  assert.match(yml, /actions\/attest@1e69f48acb82d1966a394da916b4c1698aa569d6/);
-  assert.match(yml, /subject-path: artifacts\/github-verification-receipt\.json/);
+  assert.doesNotMatch(yml, /attestations: write/);
+  assert.doesNotMatch(yml, /artifact-metadata: write/);
+  assert.match(yml, /node scripts\/provenance\/sign-and-verify\.mjs/);
+  assert.match(yml, /sign-and-verify\.mjs artifacts\/github-verification-receipt\.json/);
   assert.match(yml, /steps\.attest\.outputs\.bundle-path/);
   assert.match(yml, /retention-days: 7/);
   assert.ok(
-    yml.indexOf('node scripts/write-github-verification-receipt.mjs') < yml.indexOf('actions/attest@'),
+    yml.indexOf('node scripts/write-github-verification-receipt.mjs') < yml.indexOf('node scripts/provenance/sign-and-verify.mjs'),
     'the exact-source receipt must exist before GitHub signs its digest',
   );
 });
