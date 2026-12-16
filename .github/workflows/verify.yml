@@ -232,12 +232,10 @@ jobs:
           if-no-files-found: error
           retention-days: 90
       - name: Install audited Worker build dependencies
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           npm ci --prefix cloudflare/edge-shield --ignore-scripts --no-audit --no-fund
           npm audit --prefix cloudflare/edge-shield --audit-level=moderate
-      - name: Build exact-main Cloudflare Worker bundle without deployment
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Build exact-source Cloudflare Worker bundle without deployment
         working-directory: cloudflare/edge-shield
         run: npx --no-install wrangler versions upload --dry-run --outdir "$GITHUB_WORKSPACE/artifacts/cloudflare-worker"
       - name: Sign Cloudflare Worker bundle provenance
