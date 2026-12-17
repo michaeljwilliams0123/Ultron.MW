@@ -2,6 +2,24 @@
 
 Observed 2026-12-16 UTC. Statuses here are NOT_STARTED, IN_PROGRESS, BLOCKED, FAILED, VERIFIED and ACCEPTED. Unknown fields are explicitly unavailable. This ledger tracks evidence; it does not grant release authority.
 
+## 2026-12-17 UTC update for #757 and #828
+
+This update supersedes the December 16 observations below for the scoped witness and fixed operation only. Gate 3 is VERIFIED for the scoped caller. Gate 5 remains IN_PROGRESS for broader reconciliation.
+
+Cloudflare reported version 25 (7102e367-f3cf-4058-a1be-1de712ff0e59) serving 100% of ultron-edge-shield traffic. An unauthenticated POST to /__ultron/admin/neon-write-witness returned 401. The scoped caller on SD009WC7 received 200 twice, with ok=true and authoritative=false for neon-cutover-20261215-worker-write-v1.
+
+| Independent Neon observation | CF-Ray | Rows | State | Generation | xmin |
+| --- | --- | ---: | --- | ---: | ---: |
+| Before | none | 0 | absent | n/a | n/a |
+| First authenticated POST | a6b35faafb1ebba5-IAD | 1 | committed | 1 | 45069 |
+| Same request repeated | a6b35ff57c0bf39d-IAD | 1 | committed | 1 | 45069 |
+
+On branch br-damp-glade-ardsqhti in ultron, both reads of cutover_acceptance.operation_canary verified that intent and receipt equal SHA-256 of the UTF-8 operation ID (9155c199e1d0df147f011d25fe7b1a582933773089cc7883c7ef04a7034dabd7). Replay returned success without a second effect. Leave this row intact. Version 25 did not report an outcome field. The insert and replay distinction in #828 passed local testing (21 runtime tests, TypeScript). A subsequent call for this ID should report replayed after release.
+
+Separately, GitHub CLI verified both downloaded Sigstore bundles from [main Verify](https://github.com/michaeljwilliams0123/Ultron.MW/actions/runs/49960832406) against verify.yml, refs/heads/main and 77df4165d061d29c9a54ae4a3283e686ac63cc1f with self-hosted runners excluded. Worker artifact 17075195129 and verification receipt artifact 17074981610 each passed. This does not establish byte equality with live version 25, deployment of #828, migration parity or cutover authority.
+
+## December 16 snapshot
+
 ## Baseline
 
 | Surface | Independent observation | Evidence |
