@@ -45,7 +45,7 @@ test('records known Coordinator callers under shared token issuers', () => {
     app: 'Coordinator',
     file: 'scripts/council-live-review.mjs',
     workflow: '.github/workflows/council-required-status.yml',
-    permissions: { metadata: 'read' },
+    permissions: { metadata: 'read', issues: 'read', pull_requests: 'write' },
   }]);
   assert.deepEqual(fleet.reviewedCallers, [{
     app: 'Coordinator',

@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ULTRON_REPOSITORY as REPO, requiredTokenPermissions } from '../src/github-principal-policy.mjs';
+import { COUNCIL_LIVE_REVIEW_PERMISSIONS } from '../src/council-live-review-token.mjs';
 
 const REPO_OWNER = REPO.split('/')[0];
 const COORDINATOR = 'Coordinator';
@@ -48,6 +49,7 @@ const REVIEWED_COORDINATOR_CALLERS = {
   'src/council-members.mjs': {
     file: 'scripts/council-live-review.mjs',
     workflow: '.github/workflows/council-required-status.yml',
+    permissions: COUNCIL_LIVE_REVIEW_PERMISSIONS,
   },
   'src/security/crypto_auth.mjs': {
     file: 'scripts/verify-council-fleet.mjs',
@@ -205,7 +207,7 @@ function councilDefaultPermissions({ nodes, context }) {
 function reviewedCoordinatorCallers(file, index, find) {
   const caller = REVIEWED_COORDINATOR_CALLERS[file];
   if (!caller) return [];
-  const permissions = caller.operation ? requiredTokenPermissions(caller.operation) : councilDefaultPermissions(index);
+  const permissions = caller.permissions ?? (caller.operation ? requiredTokenPermissions(caller.operation) : councilDefaultPermissions(index));
   if (!explicitPermissions(permissions)) {
     find('unresolved-coordinator-caller-permissions');
     return [];

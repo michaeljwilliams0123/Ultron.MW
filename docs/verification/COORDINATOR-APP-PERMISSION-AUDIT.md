@@ -24,8 +24,9 @@ records the known Coordinator callers where source identifies them.
   Operator App. Secondary Admin and Mahoraga also use separate credentials.
 - The dedicated Council Gate requests `checks:write`. That request belongs
   to the Gate App installation.
-- The Council live review and Council fleet proof both request
-  `metadata:read` with Coordinator credentials through shared issuers. Other
+- The Council live review requests `metadata:read`, `issues:read`, and
+  `pull_requests:write` to read its exact PR target and publish one COMMENT
+  review. Council fleet proof requests `metadata:read`. Other
   users of those issuers depend on their configured identity and operation.
   For example, the operation policy defines `webhooks:write` for
   `webhooks.ping`. That profile alone cannot establish live Coordinator use.
