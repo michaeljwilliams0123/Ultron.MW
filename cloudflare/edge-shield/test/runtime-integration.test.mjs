@@ -5,7 +5,24 @@ import {once} from 'node:events';
 import {fileURLToPath} from 'node:url';
 import {createTestHarness} from 'wrangler';
 
+import { edgeStatus, versionId } from '../src/edge-status.ts';
+
 const config = name => fileURLToPath(new URL('../'+name, import.meta.url));
+
+async function checkVersionRendering(){
+  const request=new Request('https://example.org/__ultron/status');
+  const id='7102e367-f3cf-4058-a1be-1de712ff0e59';
+  const valid={EDGE_VERSION:{id}};
+  assert.equal(versionId(valid),id);
+  assert.ok((await edgeStatus(request,valid).text()).includes(id));
+  for(const env of [{},{EDGE_VERSION:{id:'<script>unsafe</script>'}}]){
+    assert.equal(versionId(env),null);
+    const html=await edgeStatus(request,env).text();
+    assert.match(html,/Unavailable/);
+    assert.doesNotMatch(html,/unsafe/);
+  }
+}
+test('status renders only valid Worker version identifiers',checkVersionRendering);
 test('native Worker rejects discovery before origin but forwards supported metadata', async () => {
   let calls=0;
   const origin=createServer((req,res)=>{
