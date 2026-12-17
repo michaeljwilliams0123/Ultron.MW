@@ -10,8 +10,8 @@ import {createHash} from 'node:crypto';
 import {buildCouncilPrContext} from '../src/council-pr-context.mjs';
 import {buildCouncilReviewText} from '../src/council-review-plan.mjs';
 import {councilCaseSha} from '../src/council-app-identities.mjs';
-import {mintInstallationToken,runMemberActions,verifyCouncilActionTarget}
- from '../src/council-members.mjs';
+import {runMemberActions} from '../src/council-members.mjs';
+import {prepareCouncilLiveReviewToken} from '../src/council-live-review-token.mjs';
 import {createLedgerClient} from '../src/council-ledger-client.mjs';
 
 const OUT='council-live-review-result.json';
@@ -40,8 +40,7 @@ if(!plan.isPr||!plan.ownerMode||!/^[a-f0-9]{40}$/.test(sourceSha||'')){
   }else{
    const credentials={appId:'5633654',
     privateKey:process.env.COUNCIL_COORDINATOR_PRIVATE_KEY.replace(/\\n/g,'\n')};
-   const token=await mintInstallationToken(credentials);
-   await verifyCouncilActionTarget(token,{number:prNumber,isPr:true,sourceSha});
+   const token=await prepareCouncilLiveReviewToken(credentials,{number:prNumber,sourceSha});
    const get=await fetch('https://api.github.com/repos/'+owner+'/'+repo+'/pulls/'+prNumber,{
     headers:{authorization:'Bearer '+token,accept:'application/vnd.github+json','user-agent':'ultron-council'}});
    if(!get.ok)throw Error('github-pr-readback-unavailable:'+get.status);
