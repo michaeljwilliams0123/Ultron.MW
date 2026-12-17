@@ -149,11 +149,13 @@ test('HTTP and MCP connectivity use the bounded broker, not anonymous fetch',asy
  globalThis.fetch=async()=>{throw Error('anonymous fetch prohibited')};
  try{
   const root=new URL('../cloud/hatchable/',import.meta.url);
-  const sdk='data:text/javascript;base64,'+Buffer.from("export const {db,api}=globalThis[Symbol.for('ultron.connectivity.route.fixture')];").toString('base64');
+  const sdk='data:text/javascript;base64,'+Buffer.from("export const {db,api}=globalThis[Symbol.for('ultron.connectivity.route.fixture')];export const config={};").toString('base64');
+  const app='data:text/javascript;base64,'+Buffer.from("export const createGithubAppReadCall=()=>globalThis[Symbol.for('ultron.connectivity.route.fixture')].api.call;").toString('base64');
   async function load(path){
    const s=readFileSync(new URL(path,root),'utf8')
     .replace("'hatchable'",JSON.stringify(sdk))
     .replace("'lib/github-operator-release-fetch.js'",JSON.stringify(new URL('lib/github-operator-release-fetch.js',root).href))
+    .replace("'lib/github-app-read-broker.js'",JSON.stringify(app))
     .replace("'lib/connectivity-view.js'",JSON.stringify(new URL('lib/connectivity-view.js',root).href));
    return (await import('data:text/javascript;base64,'+Buffer.from(s).toString('base64'))).default;
   }

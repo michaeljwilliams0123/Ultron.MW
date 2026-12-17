@@ -9,7 +9,13 @@ import { APP, REPO, canary } from './helpers/github-branch-canary-fixture.mjs';
 test('inventories direct requests and workflow steps individually', () => {
   const report = auditCoordinatorAppPermissions();
   assert.equal(report.ok, true, JSON.stringify(report.findings));
-  assert.equal(report.inventoriedCount, 18);
+  assert.equal(report.inventoriedCount, 19);
+  const readBroker=report.inventory.find(({file})=>file==='cloud/hatchable/lib/github-app-read-broker.js');
+  assert.equal(readBroker.app,'Coordinator');
+  assert.deepEqual(readBroker.repositoryScope,{kind:'repository_ids',values:[1424939667]});
+  assert.deepEqual(readBroker.permissionSets,[{
+    metadata:'read',contents:'read',pull_requests:'read',actions:'read',checks:'read'
+  }]);
   const steps = report.inventory.filter(({ file, app }) => file.startsWith('.github/') && app === 'Coordinator');
   assert.deepEqual(steps.map(({ site, repositoryScope, permissionSets }) => ({ site, repositoryScope, permissionSets })), [
     {

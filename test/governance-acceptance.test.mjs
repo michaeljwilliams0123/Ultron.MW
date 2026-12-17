@@ -184,10 +184,12 @@ test('owner governance route uses authenticated broker and persists denial; outa
  globalThis.fetch=async()=>{throw Error('anonymous fetch forbidden in route test')};
  try{
   const root=new URL('../cloud/hatchable/',import.meta.url);
-  const sdk='data:text/javascript;base64,'+Buffer.from("export const {db,api}=globalThis[Symbol.for('ultron.governance.route.fixture')];").toString('base64');
+  const sdk='data:text/javascript;base64,'+Buffer.from("export const {db,api}=globalThis[Symbol.for('ultron.governance.route.fixture')];export const config={};").toString('base64');
+  const app='data:text/javascript;base64,'+Buffer.from("export const createGithubAppReadCall=()=>globalThis[Symbol.for('ultron.governance.route.fixture')].api.call;").toString('base64');
   const source=(await readFile(new URL('api/brain/governance-acceptance.js',root),'utf8'))
    .replace("'hatchable'",JSON.stringify(sdk))
    .replace("'lib/github-operator-release-fetch.js'",JSON.stringify(new URL('lib/github-operator-release-fetch.js',root).href))
+   .replace("'lib/github-app-read-broker.js'",JSON.stringify(app))
    .replace("'lib/governance-acceptance.js'",JSON.stringify(new URL('lib/governance-acceptance.js',root).href));
   const route=(await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))).default;
   async function invoke(body,handle='michaeljwilliams0123'){

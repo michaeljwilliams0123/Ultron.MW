@@ -1,11 +1,12 @@
-import {db,api} from 'hatchable';
+import {db,config} from 'hatchable';
 import {createAuthenticatedGithubReleaseFetch} from 'lib/github-operator-release-fetch.js';
+import {createGithubAppReadCall} from 'lib/github-app-read-broker.js';
 import {recordGovernanceAcceptance} from 'lib/governance-acceptance.js';
 
 export const access='admin';
 export const methods=['POST'];
 const GH='https://api.github.com/repos/michaeljwilliams0123/Ultron.MW';
-const fetchGithub=createAuthenticatedGithubReleaseFetch({call:(name,args)=>api.call(name,args)});
+const fetchGithub=createAuthenticatedGithubReleaseFetch({call:createGithubAppReadCall({config})});
 const SHA=/^[a-f0-9]{40}$/;
 
 async function github(path){
