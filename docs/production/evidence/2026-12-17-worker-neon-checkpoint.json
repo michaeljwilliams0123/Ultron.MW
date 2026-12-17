@@ -32,6 +32,8 @@
     "witness_secret_binding_present": true,
     "post_deploy_missing_token_status": 401,
     "post_deploy_wrong_token_status": 401,
+    "post_deploy_correct_token_wrong_owner_status": 403,
+    "post_deploy_witness_token_on_general_admin_status": 401,
     "post_deploy_authorized_replay_statuses": [200, 200]
   },
   "neon": {
