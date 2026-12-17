@@ -1,0 +1,92 @@
+{
+  "observed_at_utc": "2026-12-17T13:15:07Z",
+  "scope": "Non-authoritative Worker canary and migration rehearsal; no scheduler or business-writer transfer",
+  "github": {
+    "main_sha": "77df4165d061d29c9a54ae4a3283e686ac63cc1f",
+    "verify_run_id": 49960832406,
+    "worker_artifact_id": 17075195129,
+    "worker_index_sha256": "3c702926df833310be7c39b6a90f178e85c2408434bde8ad645f0c1d49f94180",
+    "independent_gh_attestation_verify": {
+      "device": "SD009WC7",
+      "repository": "michaeljwilliams0123/Ultron.MW",
+      "workflow": ".github/workflows/verify.yml",
+      "source_ref": "refs/heads/main",
+      "source_digest": "77df4165d061d29c9a54ae4a3283e686ac63cc1f",
+      "deny_self_hosted_runners": true,
+      "valid_exit": 0,
+      "wrong_digest_exit": 1,
+      "tampered_artifact_exit": 1
+    },
+    "locked_wrangler_dry_build_sha256": "3c702926df833310be7c39b6a90f178e85c2408434bde8ad645f0c1d49f94180",
+    "attestation_scope_limit": "index.js only; static assets not covered"
+  },
+  "cloudflare": {
+    "worker": "ultron-edge-shield",
+    "prior_live_version": "7102e367-f3cf-4058-a1be-1de712ff0e59",
+    "version": "2a91cee7-3f4a-48c8-a8e6-83257b82aa45",
+    "deployment_id": "0f1cb89c-972a-48c8-af1e-9704e8c5593b",
+    "deployment_created_on": "2026-12-17T13:02:26.297051Z",
+    "traffic_percentage": 100,
+    "script_etag": "2a0f78ab5c3cd753471d12a4baadaee971127daf4716dc5e201e3dfbf3805365",
+    "binding_count": 22,
+    "witness_secret_binding_present": true,
+    "post_deploy_missing_token_status": 401,
+    "post_deploy_wrong_token_status": 401,
+    "post_deploy_authorized_replay_statuses": [200, 200]
+  },
+  "neon": {
+    "project": "calm-river-91779382",
+    "branch": "br-damp-glade-ardsqhti",
+    "database": "ultron",
+    "sql_tool": "neon_run_sql",
+    "query_observed_at": "2026-12-17T13:15:04.343Z",
+    "task_count": 1853,
+    "event_count": 3909,
+    "scheduler_slot_count": 812,
+    "owner_vault_count": 0,
+    "task_max_id": 15980,
+    "task_sequence_before": { "last_value": 15639, "is_called": false },
+    "task_sequence_collision_check": {
+      "next_generated_id_before_repair": 15639,
+      "id_15639_exists": true,
+      "id_15640_exists": true
+    },
+    "task_sequence_repair_sql": "SELECT setval('public.brain_tasks_id_seq'::regclass, 16590, true)",
+    "task_sequence_after": { "last_value": 16590, "is_called": true },
+    "canary_operation_id": "neon-cutover-20261215-worker-write-v1",
+    "canary_rows_after_replay": 1,
+    "canary_state": "committed",
+    "canary_intent_receipt_digest_equal": true
+  },
+  "hatchable": {
+    "project": "proj_A6GCXRSKizko",
+    "schema": "app_a46c588d90c3a18f",
+    "sql_tool": "hatchable_execute_sql",
+    "query_observed_at": "2026-12-17T13:15:07.38352Z",
+    "task_count": 2825,
+    "event_count": 10023,
+    "scheduler_slot_count": 820,
+    "owner_vault_count": 77,
+    "task_max_id": 16576,
+    "task_sequence_last_value": 16590,
+    "hourly_tick_last_fired_at": "2026-12-17T12:40:05Z"
+  },
+  "schema_comparison": {
+    "sequence_definition_rows_each": 23,
+    "sequence_definition_fields": ["sequence_name", "data_type", "start_value", "minimum_value", "maximum_value", "increment"],
+    "sequence_definition_rows_equal": true,
+    "named_constraint_tables": ["brain_tasks", "brain_events", "brain_scheduler_slots"],
+    "constraint_fields": ["constraint_name", "constraint_type"],
+    "generated_not_null_names_excluded": true,
+    "named_constraint_rows_equal_for_listed_tables": true,
+    "uncompared": ["constraint definitions", "index definitions", "all live sequence positions"]
+  },
+  "remaining": [
+    "Cause and row-level parity of the increased partial Neon copy",
+    "Recoverable Hatchable backup within zero incremental spend",
+    "Complete migration, final watermark, all sequence positions and credential custody",
+    "Full replay/conflict matrix and signed independent relay",
+    "Protected PR #816 merge, runtime deployment and GitHub readback",
+    "Single-writer scheduler and database authority transfer"
+  ]
+}

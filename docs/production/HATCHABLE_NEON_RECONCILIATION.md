@@ -64,3 +64,11 @@ Neon's `brain_tasks` rows are all `done`, with maximum ID `15622` and latest `up
 ## Disposition
 
 Full migration parity is **not verified**. No rows were copied, no database authority changed, and no scheduler or writer fence moved. Before cutover: classify every table's required state and credential handling; verify schema constraints and sequences; capture a recoverable backup within the $0 spend rule; migrate missing records behind a single-writer fence; then compare complete key sets, canonical row hashes, foreign keys, statuses and a final watermark. Sensitive owner and credential tables require their existing custody rules during that work.
+
+## Later direct-provider checkpoint (2026-12-17)
+
+The original 2026-12-16 counts above remain a dated checkpoint. Fresh direct SQL returned 2,825 Hatchable tasks versus 1,853 Neon tasks (all Neon rows `done`), 10,023 versus 3,909 events, 820 versus 812 scheduler slots, and 77 versus zero `owner_vault` rows. The destination task and slot counts increased since the original checkpoint, while the event count did not. The cause and full key/hash parity of that increase have not been established. Hatchable `/api/brain/tick` remained active and last fired at 2026-12-17 12:40:05 UTC. No database or scheduler authority moved.
+
+The 23 application sequence definitions match by name, data type, start, minimum, maximum and increment. Named constraints for `brain_tasks`, `brain_events` and `brain_scheduler_slots` match by name and type after excluding generated not-null names. The task sequence's live value was unsafe: Neon had `last_value=15639`, `is_called=false`, versus maximum stored task ID 15980 and an occupied next ID. The incumbent sequence was at 16590. Neon's rehearsal sequence was advanced to 16590 and read back with `is_called=true` and maximum stored ID still 15980; no task row changed. This is a provisional collision repair, not proof of final sequence or data parity. All sequence values, constraint definitions, index definitions, foreign keys and the final migration watermark still require reconciliation.
+
+The [redacted checkpoint](evidence/2026-12-17-worker-neon-checkpoint.json) retains provider identifiers, query timestamps and readbacks without row contents or credentials.
