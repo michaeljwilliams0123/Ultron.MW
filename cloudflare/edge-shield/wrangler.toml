@@ -12,6 +12,9 @@ workers_dev = true
 [secrets]
 required = ["ADMIN_TOKEN", "GITHUB_WEBHOOK_SECRET", "ORIGIN_LOCK_SECRET", "METER_READ_TOKEN_SHA256", "STREAM_TOKEN_SECRET", "NEON_WITNESS_TOKEN"]
 
+[version_metadata]
+binding = "EDGE_VERSION"
+
 [observability]
 enabled = true
 

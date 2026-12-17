@@ -33,6 +33,22 @@ test('native Worker rejects discovery before origin but forwards supported metad
       }
     }
     assert.equal(calls,0);
+    const page=await server.fetch('/__ultron/status?token=do-not-reflect');
+    assert.equal(page.status,200);
+    assert.match(page.headers.get('content-type'),/text\/html/);
+    assert.match(page.headers.get('content-security-policy'),/default-src 'self'/);
+    assert.match(page.headers.get('cache-control'),/no-store/);
+    const markup=await page.text();
+    assert.match(markup,/Edge responding/);
+    assert.doesNotMatch(markup,/do-not-reflect|runtime-test-fixture-only|<script/i);
+    const health=await server.fetch('/__ultron/health',{headers:{Origin:'https://michaeljwilliams0123.github.io'}});
+    assert.equal(health.headers.get('access-control-allow-origin'),'https://michaeljwilliams0123.github.io');
+    assert.equal((await health.json()).service,'ultron-edge-shield');
+    const other=await server.fetch('/__ultron/health',{headers:{Origin:'https://other.invalid'}});
+    assert.equal(other.headers.get('access-control-allow-origin'),null);
+    assert.equal(await (await server.fetch('/__ultron/status',{method:'HEAD'})).text(),'');
+    assert.equal((await server.fetch('/__ultron/status',{method:'POST'})).status,405);
+    assert.equal(calls,0);
     const positive=await server.fetch('/.well-known/oauth-protected-resource/mcp');
     assert.equal(positive.status,200);
     assert.deepEqual(await positive.json(),{path:'/.well-known/oauth-protected-resource/mcp'});

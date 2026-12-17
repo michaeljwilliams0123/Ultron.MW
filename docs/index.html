@@ -90,6 +90,12 @@
   <section class="panel hidden" id="pane-systems">
   <h2>Execution & owner actions</h2>
   <p class="muted" id="system-state">Default: GitHub Pages + GitHub-hosted Actions and durable GitHub Issue receipts. No fixed machine or localhost port.</p>
+  <section class="evolution-controls" aria-label="Cloudflare edge">
+    <strong>Cloudflare Worker</strong>
+    <p class="muted" id="edge-result" role="status">Check the edge independently of the scheduler.</p>
+    <button type="button" id="edge-check">Check edge</button>
+    <a href="https://ultron-edge-shield.mahoraga-mjw0123.workers.dev/__ultron/status">Open edge status</a>
+  </section>
   <section class="evolution-controls" id="hatchable-cloud" aria-label="Hosted cloud brain">
     <strong>Hatchable production — inside Ultron.MW</strong>
     <p class="muted">This read-only view checks the persistent PostgreSQL-backed cloud runtime. Owner operations, task content, tokens, and approvals remain restricted to authenticated backend routes.</p>
@@ -133,6 +139,7 @@
   <footer class="foot">Ultron.MW · Public GitHub task issues and receipts. Encrypted browser memory stays on this device unless exported. No PC required for cloud jobs.</footer>
  </main>
 </div>
+<script src="./edge-check.js" defer></script>
 <script src="./app.js" defer></script>
 <script src="./council-front-door.js" defer></script>
 </body>
