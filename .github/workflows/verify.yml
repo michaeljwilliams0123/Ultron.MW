@@ -231,6 +231,29 @@ jobs:
             ${{ steps.hatchable_attest.outputs.bundle-path }}
           if-no-files-found: error
           retention-days: 90
+      - name: Install audited Worker build dependencies
+        run: |
+          npm ci --prefix cloudflare/edge-shield --ignore-scripts --no-audit --no-fund
+          npm audit --prefix cloudflare/edge-shield --audit-level=moderate
+      - name: Build exact-source Cloudflare Worker bundle without deployment
+        working-directory: cloudflare/edge-shield
+        run: npx --no-install wrangler versions upload --dry-run --outdir "$GITHUB_WORKSPACE/artifacts/cloudflare-worker"
+      - name: Sign Cloudflare Worker bundle provenance
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: worker_attest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/provenance/sign-and-verify.mjs artifacts/cloudflare-worker/index.js
+      - name: Retain attested Cloudflare Worker bundle
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: attested-cloudflare-worker-${{ env.SOURCE_SHA }}-${{ github.run_attempt }}
+          path: |
+            artifacts/cloudflare-worker/index.js
+            ${{ steps.worker_attest.outputs.bundle-path }}
+          if-no-files-found: error
+          retention-days: 90
   fixed-comparison:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
