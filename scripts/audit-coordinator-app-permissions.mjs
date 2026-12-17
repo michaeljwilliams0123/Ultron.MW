@@ -17,6 +17,7 @@ const REQUEST_SOURCES = {
   'cloud/hatchable/lib/chat-executor.js': { app: COORDINATOR },
   'cloud/hatchable/lib/council-deep-dispatch.js': { app: COORDINATOR },
   'cloud/hatchable/lib/github-app-installation-proof.js': { app: COORDINATOR },
+  'cloud/hatchable/lib/github-app-read-broker.js': { app: COORDINATOR },
   'cloud/hatchable/lib/github-branch-canary.js': { app: COORDINATOR },
   'cloud/hatchable/lib/github-pr-comment-canary.js': { app: COORDINATOR },
   'cloud/hatchable/lib/mahoraga-actions.js': {

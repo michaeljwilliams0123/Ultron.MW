@@ -6,7 +6,7 @@ for the active deployment and installation settings.
 
 ## Source inventory
 
-The current checkout contains 14 direct JavaScript requests and four
+The current checkout contains 15 direct JavaScript requests and four
 GitHub Actions token steps. The inventory records the App, source location,
 repository target, and explicit permission sets for each recognized site.
 For requests controlled by callers, the result names the relevant policy and
@@ -15,6 +15,10 @@ records the known Coordinator callers where source identifies them.
 - Coordinator requests explicitly cover `actions:write`, `contents:read`,
   `contents:write`, `issues:write`, `metadata:read`, and `pull_requests:write`.
   They include Lane Ops branch refresh and both Council Debate token steps.
+- The incumbent runtime's private-repository read broker requests
+  `metadata:read`, `contents:read`, `pull_requests:read`, `actions:read`,
+  and `checks:read` for repository `1424939667`. It checks the returned
+  repository and exact read grants before using the token.
 - The Admin sandbox rejects the Coordinator identity. Its administration
   requests and the Admin Operator verifiers belong to the separate Admin
   Operator App. Secondary Admin and Mahoraga also use separate credentials.

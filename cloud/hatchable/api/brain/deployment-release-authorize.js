@@ -1,7 +1,8 @@
-import { db, config, api } from 'hatchable';
+import { db, config } from 'hatchable';
 import { verifyGithubReleaseOidc } from 'lib/github-oidc-release-identity.js';
 import { evaluateAndAuthorizeAutonomousRelease } from 'lib/autonomous-release-eligibility.js';
 import { createAuthenticatedGithubReleaseFetch } from 'lib/github-operator-release-fetch.js';
+import {createGithubAppReadCall} from 'lib/github-app-read-broker.js';
 import { collectConnectivity } from 'lib/connectivity-view.js';
 import { readTrustedMergedCouncilDecision } from 'lib/release-proof.js';
 import { collectMergedCouncilReadback } from 'lib/release-github-readback.js';
@@ -75,7 +76,7 @@ export default async function (req, res) {
       mode=policy?.rows?.[0]?.enabled===true?'authorize':'decision-only';
     }
     const fetchGithub = createAuthenticatedGithubReleaseFetch({
-      call: (name, args) => api.call(name, args),
+      call: createGithubAppReadCall({config}),
     });
     const observation = await collectConnectivity({ db, fetchGithub });
     const mainSha = observation.github?.mainSha || null;

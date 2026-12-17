@@ -12,7 +12,9 @@ test('main exact-source scope and PR merge event binding',()=>{
  assert.deepEqual(signingContext(path,env,sha),{repo,workflow,ref:'refs/heads/main',eventSha:sha});
  const pr={...env,GITHUB_EVENT_NAME:'pull_request',GITHUB_REF:'refs/pull/123/merge',GITHUB_WORKFLOW_REF:workflow+'@refs/pull/123/merge',GITHUB_SHA:merge};
  assert.equal(signingContext(path,pr,sha).eventSha,merge);
- assert.throws(()=>signingContext('artifacts/hatchable-source-inventory.json',pr,sha),/inventory requires main/);
+ assert.throws(()=>signingContext('artifacts/hatchable-source-inventory.json',pr,sha),/main-only artifact requires main push/);
+ assert.deepEqual(signingContext('artifacts/cloudflare-worker/index.js',env,sha),{repo,workflow,ref:'refs/heads/main',eventSha:sha});
+ assert.throws(()=>signingContext('artifacts/cloudflare-worker/index.js',pr,sha),/main-only artifact requires main push/);
  for(const bad of [{GITHUB_REPOSITORY:'other/repo'},{GITHUB_WORKFLOW_REF:workflow+'@refs/heads/other'},{GITHUB_SHA:merge},{GITHUB_JOB:'other'}])assert.throws(()=>signingContext(path,{...env,...bad},sha));
  assert.throws(()=>signingContext(path,env,merge));
  assert.throws(()=>signingContext('../secret.json',env,sha));
