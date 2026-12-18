@@ -1,4 +1,5 @@
-import {db,config,api} from 'hatchable';
+import {db,config} from 'hatchable';
+import {createGithubAppReadCall} from 'lib/github-app-read-broker.js';
 import {readAppCredentials,mintActionsToken} from 'lib/council-deep-dispatch.js';
 import {readCanonicalReleaseProof} from 'lib/release-proof-readback.js';
 import {projectEdgeReleaseProof} from 'lib/release-proof-edge-auth.js';
@@ -25,7 +26,7 @@ export default async function(req,res){
    return res.status(403).json({status:'denied'});
   const seen=await db.query('INSERT INTO brain_release_dispatch_nonces(nonce) VALUES($1) ON CONFLICT DO NOTHING RETURNING nonce',[nonce]);
   if(seen?.rows?.length!==1)return res.status(403).json({status:'denied'});
-  const proof=projectEdgeReleaseProof(await readCanonicalReleaseProof({db,config,api}));
+  const proof=projectEdgeReleaseProof(await readCanonicalReleaseProof({db,config,api:{call:createGithubAppReadCall({config})}}));
   if(proof.verified||proof.commitSha!==sourceSha||!proof.missingGates.includes('signed-deployment-receipt')||
    proof.missingGates.includes('ci')||proof.missingGates.includes('council-7of7'))return res.json({status:'not-eligible'});
   const claim=await db.query('INSERT INTO brain_release_dispatch_windows(source_sha,window_id) VALUES($1,floor(extract(epoch from clock_timestamp())/900)::bigint) ON CONFLICT DO NOTHING RETURNING window_id',[sourceSha]);
