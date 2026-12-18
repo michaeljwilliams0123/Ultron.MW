@@ -1,6 +1,7 @@
 import type { EdgeEvent, Env } from "./lib";
 import { json, withHeader } from "./lib";
 import { handleAdmin } from "./admin";
+import { edgeStatus, versionId } from "./edge-status";
 import { handleGithubWebhook } from "./webhooks";
 import { handleQueue } from "./queue";
 import { dispatchSchedulerWake } from "./scheduler-wakeup";
@@ -31,14 +32,20 @@ export default {
     if (discovery) return applyOwnHeaders(discovery);
     const unknown = unknownRouteResponse(path, request.method);
     if (unknown) return applyOwnHeaders(unknown);
+    if (path === "/__ultron/status") return applyOwnHeaders(edgeStatus(request, env));
     if (path === "/__ultron/health") {
+      const headers: Record<string, string> = { Vary: "Origin" };
+      if (request.headers.get("Origin") === "https://michaeljwilliams0123.github.io") {
+        headers["Access-Control-Allow-Origin"] = "https://michaeljwilliams0123.github.io";
+      }
       return applyOwnHeaders(
         json({
           ok: true,
           service: "ultron-edge-shield",
           environment: env.ENVIRONMENT,
+          versionId: versionId(env),
           ts: new Date().toISOString(),
-        }),
+        }, 200, headers),
       );
     }
     if (path === "/__ultron/webhooks/github") {

@@ -1,4 +1,5 @@
 export interface Env {
+  EDGE_VERSION?: { id: string };
   NEON_ARCHIVE?: { connectionString: string };
   NEON_CANARY_WRITER?: { connectionString: string };
   HATCHABLE_CORE_ORIGIN: string;
