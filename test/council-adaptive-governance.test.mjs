@@ -17,7 +17,7 @@ function facts(path='src/format-number.mjs',votes=6){
  legacy:{sourceSha:H,baseSha:B,prNumber:P,status:'held',reason:'council-not-unanimous',approvedCount:votes,holdRoles:roles.slice(votes),modelHoldRoles:[]}};
 }
 test('classifies only bounded routine paths; critical names and renames take precedence',()=>{
- for(const [filename,tier] of [['docs/note.md',0],['cloud/hatchable/public/style.css',1],['src/format-number.mjs',2],['cloudflare/edge-shield/src/neon-write-probe.ts',2],['cloudflare/edge-shield/test/runtime-integration.test.mjs',2],['cloudflare/edge-shield/src/release-authorization.ts',4],['cloudflare/edge-shield/wrangler.toml',3],['cloud/hatchable/migrations/0001_table.sql',3],['cloud/hatchable/lib/release-proof.js',4],['cloud/hatchable/public/standing-policy.js',4],['src/council-adaptive-governance.mjs',4],['.github/workflows/verify.yml',4],['unknown/path',3]]){
+ for(const [filename,tier] of [['docs/note.md',0],['cloud/hatchable/public/style.css',1],['src/format-number.mjs',2],['cloudflare/edge-shield/src/neon-write-probe.ts',2],['cloudflare/edge-shield/test/runtime-integration.test.mjs',2],['cloudflare/agent-relay/worker.mjs',3],['cloudflare/edge-shield/src/release-authorization.ts',4],['cloudflare/edge-shield/wrangler.toml',3],['cloud/hatchable/migrations/0001_table.sql',3],['cloud/hatchable/lib/release-proof.js',4],['cloud/hatchable/public/standing-policy.js',4],['src/council-adaptive-governance.mjs',4],['.github/workflows/verify.yml',4],['unknown/path',3]]){
   assert.equal(classifyAdaptiveRisk({files:[{filename}],filesComplete:true}).tier,tier,filename);
  }
  assert.equal(classifyAdaptiveRisk({files:[{filename:'docs/note.md',previous_filename:'src/council-trusted-gate.mjs'}],filesComplete:true}).tier,4);
