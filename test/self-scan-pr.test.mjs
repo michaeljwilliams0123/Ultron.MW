@@ -170,7 +170,7 @@ test('ordinary source-tree inventory growth is not a material new finding',async
   assert.equal(mock.state.postCalls.filter(x=>x.path.endsWith('/pulls')).length,1);
 });
 
-test('source-evidence regression changes self-scan signature even if file count does not',()=>{
+test('source-evidence regression changes self-scan signature even if file count does not',async()=>{
   const original=scanReport();
   const regressed=scanReport();
   regressed.evidence=[{...regressed.evidence[0],status:'missing',
@@ -209,7 +209,7 @@ test('stale authority, foreign actor, incomplete report and stray branches make 
   assert.equal(stale.state.postCalls.length,0);
 });
 
-test('scan signatures bind material evidence, not wall-clock time',()=>{
+test('scan signatures bind material evidence, not wall-clock time',async()=>{
   const same=selfScanSignature(scanReport({time:'2026-10-19T01:00:00Z'}));
   assert.equal(same,selfScanSignature(scanReport({time:'2026-10-19T20:00:00Z'})));
   assert.notEqual(same,selfScanSignature(scanReport({weakness:'different'})));
@@ -266,4 +266,54 @@ test('occupied fallback never overwrites old branch or publishes a PR',async()=>
   await assert.rejects(()=>publishSelfScanPr(args(mock,report)),/fallback scan branch is occupied/);
   assert.equal(mock.state.postCalls.length,0);
   assert.equal(mock.state.putCalls.length,0);
+});
+
+test('stale PR head SHA during eventual consistency retries and succeeds on update',async()=>{
+  const mock=github();
+  await publishSelfScanPr(args(mock));
+  const staleSha='e'.repeat(40);
+  let prReads=0;
+  const originalGet=mock.get;
+  mock.get=async path=>{
+    if(path===ROOT+'/pulls/45'){
+      prReads++;
+      const current=await originalGet(path);
+      // Simulate GitHub returning the prior head.sha for the first two post-update reads.
+      if(mock.state.putCalls.length===2 && prReads<=3){
+        return {...current,head:{...current.head,sha:staleSha}};
+      }
+      return current;
+    }
+    return originalGet(path);
+  };
+  let sleeps=0;
+  const updated=await publishSelfScanPr({
+    ...args(mock,scanReport({weakness:'New missing routing proof'})),
+    sleep:async()=>{sleeps++;},
+  });
+  assert.equal(updated.status,'updated');
+  assert.equal(updated.commitSha,NEW);
+  assert.equal(sleeps,2);
+  assert.equal(mock.state.postCalls.filter(x=>x.path.endsWith('/dispatches')).length,2);
+});
+
+test('persistent PR head SHA mismatch still fails closed after bounded retries',async()=>{
+  const mock=github();
+  await publishSelfScanPr(args(mock));
+  const staleSha='e'.repeat(40);
+  const originalGet=mock.get;
+  mock.get=async path=>{
+    if(path===ROOT+'/pulls/45' && mock.state.putCalls.length===2){
+      const current=await originalGet(path);
+      return {...current,head:{...current.head,sha:staleSha}};
+    }
+    return originalGet(path);
+  };
+  let sleeps=0;
+  await assert.rejects(()=>publishSelfScanPr({
+    ...args(mock,scanReport({weakness:'Persistent stale head'})),
+    sleep:async()=>{sleeps++;},
+  }),/Scan PR verification failed on head SHA or main base/);
+  assert.equal(sleeps,4);
+  assert.equal(mock.state.postCalls.filter(x=>x.path.endsWith('/dispatches')).length,1);
 });

@@ -111,13 +111,15 @@ export async function publishSelfScanPr({
   eventName, actor, repository, executorSha,
   get, getOptional, post, put,
   scan = observeCloudSelf,
+  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
 } = {}) {
   if (repository !== SELF_SCAN_REPO ||
     !['schedule','workflow_dispatch'].includes(eventName) ||
     (eventName === 'workflow_dispatch' && actor !== SELF_SCAN_OWNER) ||
     !SHA.test(executorSha || '') ||
     typeof get !== 'function' || typeof getOptional !== 'function' ||
-    typeof post !== 'function' || typeof put !== 'function')
+    typeof post !== 'function' || typeof put !== 'function' ||
+    typeof sleep !== 'function')
     throw Error('Self-scan PR requires trusted GitHub Actions context');
 
   const report = await scan({get});
@@ -227,11 +229,19 @@ export async function publishSelfScanPr({
     created = true;
   }
   if (!validatePull(pr)) throw Error('Published scan PR identity invalid');
-  const confirmedPr = await get(REPO_API + '/pulls/' + pr.number);
-  if (!validatePull(confirmedPr) ||
-      confirmedPr.head.ref !== branch ||
-      confirmedPr.head.sha !== written.commit.sha ||
-      !/^https:\/\/github\.com\/michaeljwilliams0123\/Ultron\.MW\/pull\/\d+$/.test(confirmedPr.html_url||''))
+  let confirmedPr = null;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const candidate = await get(REPO_API + '/pulls/' + pr.number);
+    if (validatePull(candidate) &&
+        candidate.head.ref === branch &&
+        candidate.head.sha === written.commit.sha &&
+        /^https:\/\/github\.com\/michaeljwilliams0123\/Ultron\.MW\/pull\/\d+$/.test(candidate.html_url||'')) {
+      confirmedPr = candidate;
+      break;
+    }
+    if (attempt < 4) await sleep(1000);
+  }
+  if (!confirmedPr)
     throw Error('Scan PR verification failed on head SHA or main base');
 
   await post(REPO_API+'/actions/workflows/verify.yml/dispatches',{ref:branch});
