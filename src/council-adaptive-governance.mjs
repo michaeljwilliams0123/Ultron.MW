@@ -22,7 +22,7 @@ const tierFor=p=>{
  if(CRITICAL.test(p)||/^(?:\.github|config|src\/security)\//.test(p)||/^package(?:-lock)?\.json$/.test(p)||/^scripts\/(?:verify|enforce|lint-workflows)/.test(p))return 4;
  if(/^docs\/[A-Za-z0-9_.\/-]+\.(?:md|txt)$/i.test(p)||/^(?:README|CHANGELOG)\.md$/.test(p))return 0;
  if(/^cloud\/hatchable\/public\/[A-Za-z0-9_.\/-]+\.css$/i.test(p))return 1;
- if(/^(?:src|test)\/[A-Za-z0-9_.\/-]+\.(?:mjs|js|cjs|ts|tsx|jsx)$/i.test(p))return 2;
+ if(/^(?:src|test|cloudflare\/edge-shield\/(?:src|test))\/[A-Za-z0-9_.\/-]+\.(?:mjs|js|cjs|ts|tsx|jsx)$/i.test(p))return 2;
  return 3; // default high; unknown paths never receive a low classification
 };
 export function classifyAdaptiveRisk({files,filesComplete}={}){
@@ -104,7 +104,7 @@ export function evaluateAdaptiveShadow({pr,files,filesComplete,report,receipt,ci
  }
  let unresolved=false,nonMaterialAdvisories=0;
  const exact=buildCouncilExactHeadEvidence(ci);
- const changedTests=files.some(f=>['added','modified'].includes(f.status)&&/^test\/[A-Za-z0-9_.\/-]+\.test\.(?:mjs|cjs|js|ts|tsx|jsx)$/.test(f.filename));
+ const changedTests=files.some(f=>['added','modified'].includes(f.status)&&/^(?:test|cloudflare\/edge-shield\/test)\/[A-Za-z0-9_.\/-]+\.test\.(?:mjs|cjs|js|ts|tsx|jsx)$/.test(f.filename));
  for(const role of ROLES){
   const m=members.get(role),p=published.get(role);
   if(!m||!p||!empty(p.unknowns)||!empty(p.dissentTags)||!validEvidenceRefs(p.evidenceRefs)){unresolved=true;details.nonApprovals.push(role);continue;}
