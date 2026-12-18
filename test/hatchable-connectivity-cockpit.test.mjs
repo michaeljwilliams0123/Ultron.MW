@@ -135,7 +135,7 @@ test('CONNECT-06: issue-comment workflow flood cannot hide successful current-ma
  assert.equal(value.ci.sourceSha,latestMain);
 });
 
-test('HTTP and MCP connectivity use the bounded broker, not anonymous fetch',async()=>{
+test('HTTP and MCP use the same scoped GitHub App and fail closed on outage',async()=>{
  const key=Symbol.for('ultron.connectivity.route.fixture');
  const oldFetch=globalThis.fetch;const calls=[];
  const broker={async call(name,request){
@@ -145,12 +145,18 @@ test('HTTP and MCP connectivity use the bounded broker, not anonymous fetch',asy
   for(const [k,v] of Object.entries(request.query||{}))url.searchParams.set(k,v);
   const r=await healthyFetch(url.href);return {status:r.status,body:await r.json()};
  }};
- globalThis[key]={db:mockDB,api:broker};
+ let legacyCalls=0;
+ const legacy={async call(){legacyCalls++;return {status:404,body:{}}}};
+ globalThis[key]={db:mockDB,api:legacy,config:{},broker};
  globalThis.fetch=async()=>{throw Error('anonymous fetch prohibited')};
  try{
   const root=new URL('../cloud/hatchable/',import.meta.url);
-  const sdk='data:text/javascript;base64,'+Buffer.from("export const {db,api}=globalThis[Symbol.for('ultron.connectivity.route.fixture')];export const config={};").toString('base64');
-  const app='data:text/javascript;base64,'+Buffer.from("export const createGithubAppReadCall=()=>globalThis[Symbol.for('ultron.connectivity.route.fixture')].api.call;").toString('base64');
+  const sdk='data:text/javascript;base64,'+Buffer.from("export const {db,api,config}=globalThis[Symbol.for('ultron.connectivity.route.fixture')];").toString('base64');
+  const app='data:text/javascript;base64,'+Buffer.from(`const fixture=globalThis[Symbol.for('ultron.connectivity.route.fixture')];
+   export function createGithubAppReadCall({config}){
+    if(config!==fixture.config)throw Error('expected runtime config');
+    return fixture.broker.call;
+   }`).toString('base64');
   async function load(path){
    const s=readFileSync(new URL(path,root),'utf8')
     .replace("'hatchable'",JSON.stringify(sdk))
@@ -163,10 +169,12 @@ test('HTTP and MCP connectivity use the bounded broker, not anonymous fetch',asy
   const response=await http({}, {setHeader(){},json(v){return v},status(){return this}});
   assert.equal(response.github.mainSha,SHA);assert.equal(response.ci.conclusion,'success');
   const mcp=await load('mcp/ultron_connectivity.js');
-  const observed=await mcp.handler({}, {db:mockDB});
+  const observed=await mcp.handler({}, {db:mockDB,api:legacy});
   assert.equal(observed.github.mainSha,SHA);assert.equal(observed.ci.conclusion,'success');
   assert.equal(calls.filter(p=>p.endsWith('/git/ref/heads/main')).length,2);
-  const outage=await mcp.handler({}, {db:mockDB,api:{async call(){throw Error('broker unavailable')}}});
+  globalThis[key].broker={async call(){throw Error('broker unavailable')}};
+  const outage=await mcp.handler({}, {db:mockDB,api:legacy});
   assert.equal(outage.github.state,'unavailable');assert.equal(outage.ci.conclusion,null);
+  assert.equal(legacyCalls,0);
  }finally{delete globalThis[key];globalThis.fetch=oldFetch}
 });
