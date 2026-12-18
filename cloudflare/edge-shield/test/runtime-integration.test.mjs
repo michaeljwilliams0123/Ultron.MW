@@ -1,13 +1,21 @@
-import {test} from 'node:test';
+﻿import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {fileURLToPath} from 'node:url';
+import {createHash,randomBytes} from 'node:crypto';
 import {createTestHarness} from 'wrangler';
 
 import { edgeStatus, versionId } from '../src/edge-status.ts';
 
-const config = name => fileURLToPath(new URL('../'+name, import.meta.url));
+function config(name){
+  return fileURLToPath(new URL('../'+name, import.meta.url));
+}
+
+async function closeOrigin(origin){
+  origin.close();
+  await once(origin,'close');
+}
 
 async function checkVersionRendering(){
   const request=new Request('https://example.org/__ultron/status');
@@ -22,14 +30,15 @@ async function checkVersionRendering(){
     assert.doesNotMatch(html,/unsafe/);
   }
 }
-test('status renders only valid Worker version identifiers',checkVersionRendering);
-test('native Worker rejects discovery before origin but forwards supported metadata', async () => {
+
+async function testNativeWorkerDiscoveryAndStatus(){
   let calls=0;
-  const origin=createServer((req,res)=>{
+  function handleOrigin(req,res){
     calls++;
     res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
     res.end(JSON.stringify({path:req.url}));
-  });
+  }
+  const origin=createServer(handleOrigin);
   origin.listen(0,'127.0.0.1');
   await once(origin,'listening');
   const server=createTestHarness();
@@ -81,11 +90,12 @@ test('native Worker rejects discovery before origin but forwards supported metad
     assert.equal(calls,5,'unknown page must not request the origin');
   }finally{
     try{await server.close();}finally{
-      await new Promise((resolve,reject)=>origin.close(err=>err?reject(err):resolve()));
+      await closeOrigin(origin);
     }
   }
-});
-test('native preview entrypoint denies non-public operations',async()=>{
+}
+
+async function testNativePreviewDeniesNonPublic(){
   const server=createTestHarness({workers:[{configPath:config('wrangler.preview.json')}]});
   try{
     await server.listen();
@@ -103,11 +113,9 @@ test('native preview entrypoint denies non-public operations',async()=>{
     assert.equal(discovery.status,404);
     assert.equal(await discovery.text(),'{"error":"not_found"}');
   }finally{await server.close();}
-});
+}
 
-import {createHash,randomBytes} from 'node:crypto';
-
-test('dedicated meter credential reads existing ledger without admin authority', async()=>{
+async function testDedicatedMeterCredential(){
   const token=randomBytes(32).toString('hex');
   const admin=randomBytes(32).toString('hex');
   const digest=createHash('sha256').update(token).digest('hex');
@@ -137,10 +145,17 @@ test('dedicated meter credential reads existing ledger without admin authority',
     for(const path of ['/__ultron/admin/bandwidth','/__ultron/admin/config','/__ultron/admin/status','/__ultron/admin/purge','/__ultron/admin/release-proof/run','/__ultron/admin/stream/token']){
       for(const method of ['GET','POST'])assert.equal((await server.fetch(path,{method,headers:{...auth,'X-Ultron-Owner':'fixture-owner'}})).status,401,path+' '+method);
     }
-    // Exercise different exact-length incorrect credentials and simultaneous reads.
-    const incorrect = Array.from({length:64}, (_,i) => token.slice(0,i)+(token[i]==='0'?'1':'0')+token.slice(i+1));
-    for (let i=0;i<incorrect.length;i+=8) {
-      const denied=await Promise.all(incorrect.slice(i,i+8).map(value=>server.fetch(meter,{headers:{Authorization:'Bearer '+value}})));
+    const incorrect=[];
+    for(let i=0;i<64;i++){
+      const flipped=token[i]==='0'?'1':'0';
+      incorrect.push(token.slice(0,i)+flipped+token.slice(i+1));
+    }
+    for(let i=0;i<incorrect.length;i+=8){
+      const batch=[];
+      for(let j=i;j<i+8;j++){
+        batch.push(server.fetch(meter,{headers:{Authorization:'Bearer '+incorrect[j]}}));
+      }
+      const denied=await Promise.all(batch);
       for(const response of denied){assert.equal(response.status,401);assert.equal(response.headers.get('cache-control'),'no-store');}
     }
     for(const value of ['Basic '+token,'Bearer '+token.toUpperCase(),'Bearer '+token.slice(1),'Bearer '+token+'0','Bearer '+token+', Bearer '+token]){
@@ -149,7 +164,11 @@ test('dedicated meter credential reads existing ledger without admin authority',
     for(const suffix of ['/','/extra','%2f','-other']){
       assert.equal((await server.fetch(meter+suffix,{headers:auth})).status,401);
     }
-    const reads=await Promise.all(Array.from({length:32},()=>server.fetch(meter,{headers:auth})));
+    const readPromises=[];
+    for(let i=0;i<32;i++){
+      readPromises.push(server.fetch(meter,{headers:auth}));
+    }
+    const reads=await Promise.all(readPromises);
     for(const response of reads){assert.equal(response.status,200);assert.deepEqual(await response.json(),initial);}
     const day=initial.day;
     const observed=await server.fetch('/__ultron/admin/bandwidth',{method:'POST',headers:{...owner,'Content-Type':'application/json'},body:JSON.stringify({day,bytes:380_000_000})});
@@ -165,40 +184,46 @@ test('dedicated meter credential reads existing ledger without admin authority',
     assert.equal(state.recoveryRemainingBytes,120_000_000);
     assert.deepEqual(await (await server.fetch(meter,{headers:auth})).json(),state);
   }finally{await server.close();}
-});
+}
 
-test('meter read fails closed when credential or governor is missing',async()=>{
+async function assertMeterReadFailsClosed(configPath,secrets,value,digest){
+  const server=createTestHarness({workers:[{configPath,secrets}]});
+  try{
+    await server.listen();
+    const res=await server.fetch('/__ultron/admin/bandwidth/read',{headers:{Authorization:'Bearer '+value}});
+    assert.equal(res.status,503);
+    assert.equal(res.headers.get('cache-control'),'no-store');
+    assert.equal((await res.json()).error,secrets.METER_READ_TOKEN_SHA256===digest?'bandwidth_governor_unavailable':'meter_read_not_configured');
+  }finally{await server.close();}
+}
+
+async function testMeterReadFailsClosed(){
   const value=randomBytes(32).toString('hex');
   const digest=createHash('sha256').update(value).digest('hex');
   const configPath=config('wrangler.runtime-test.json');
   for(const secrets of [{},{METER_READ_TOKEN_SHA256:'malformed'},{METER_READ_TOKEN_SHA256:digest}]){
-    const server=createTestHarness({workers:[{configPath,secrets}]});
-    try{
-      await server.listen();
-      const res=await server.fetch('/__ultron/admin/bandwidth/read',{headers:{Authorization:'Bearer '+value}});
-      assert.equal(res.status,503);
-      assert.equal(res.headers.get('cache-control'),'no-store');
-      assert.equal((await res.json()).error,secrets.METER_READ_TOKEN_SHA256===digest?'bandwidth_governor_unavailable':'meter_read_not_configured');
-    }finally{await server.close();}
+    await assertMeterReadFailsClosed(configPath,secrets,value,digest);
   }
-});
+}
 
-test('native Worker corrects only allowlisted Markdown responses from its origin', async () => {
-  const approved = ['/AGENTS.md', '/agent-guide.md', '/glossary.md', '/sitemap.md'];
-  const origin = createServer((req, res) => {
-    const scenario = new URL(req.url, 'http://fixture.invalid').searchParams.get('response');
-    const status = scenario === 'denied' ? 403 : scenario === 'missing' ? 404 : 200;
-    const type = scenario === 'fallback' ? 'text/html' : 'application/octet-stream';
-    res.writeHead(status, {
-      'Content-Type': type,
-      'Cache-Control': 'no-store',
-      'ETag': '"fixture-markdown"',
-    });
-    res.end('# Fixture bytes\n');
+function handleMarkdownOrigin(req,res){
+  const scenario=new URL(req.url,'http://fixture.invalid').searchParams.get('response');
+  const status=scenario==='denied'?403:scenario==='missing'?404:200;
+  const type=scenario==='fallback'?'text/html':'application/octet-stream';
+  res.writeHead(status,{
+    'Content-Type':type,
+    'Cache-Control':'no-store',
+    'ETag':'"fixture-markdown"',
   });
-  origin.listen(0, '127.0.0.1');
-  await once(origin, 'listening');
-  const server = createTestHarness();
+  res.end('# Fixture bytes\n');
+}
+
+async function testMarkdownResponses(){
+  const approved=['/AGENTS.md','/agent-guide.md','/glossary.md','/sitemap.md'];
+  const origin=createServer(handleMarkdownOrigin);
+  origin.listen(0,'127.0.0.1');
+  await once(origin,'listening');
+  const server=createTestHarness();
   try {
     await server.update({ workers: [{
       configPath: config('wrangler.runtime-test.json'),
@@ -229,13 +254,12 @@ test('native Worker corrects only allowlisted Markdown responses from its origin
     }
   } finally {
     try { await server.close(); } finally {
-      await new Promise((resolve, reject) => origin.close(err => err ? reject(err) : resolve()));
+      await closeOrigin(origin);
     }
   }
-});
+}
 
-
-test('native Worker archive probe requires owner authentication, rejects writes and fails closed without binding',async()=>{
+async function testArchiveProbe(){
   const token=randomBytes(32).toString('hex');
   const server=createTestHarness({workers:[{configPath:config('wrangler.runtime-test.json'),vars:{OWNER_LOGIN:'fixture-owner'},secrets:{ADMIN_TOKEN:token}}]});
   try{
@@ -249,10 +273,9 @@ test('native Worker archive probe requires owner authentication, rejects writes 
       if(status===503)assert.deepEqual(await response.json(),{ok:false,scope:'migration-archive',authoritative:false});
     }
   }finally{await server.close();}
-});
+}
 
-
-test('native Worker write witness preserves owner authorization and fails closed without writer binding',async()=>{
+async function testWriteWitness(){
   const token=randomBytes(32).toString('hex');
   const server=createTestHarness({workers:[{configPath:config('wrangler.runtime-test.json'),vars:{OWNER_LOGIN:'fixture-owner'},secrets:{ADMIN_TOKEN:token}}]});
   try{
@@ -266,9 +289,9 @@ test('native Worker write witness preserves owner authorization and fails closed
       if(status===503)assert.deepEqual(await response.json(),{ok:false,scope:'cutover-canary',authoritative:false});
     }
   }finally{await server.close();}
-});
+}
 
-test('witness-only credential is admitted solely for the exact POST witness route',async()=>{
+async function testWitnessOnlyCredential(){
   const admin=randomBytes(32).toString('hex');
   const witness=randomBytes(32).toString('hex');
   const server=createTestHarness({workers:[{configPath:config('wrangler.runtime-test.json'),vars:{OWNER_LOGIN:'fixture-owner'},secrets:{ADMIN_TOKEN:admin,NEON_WITNESS_TOKEN:witness}}]});
@@ -297,4 +320,14 @@ test('witness-only credential is admitted solely for the exact POST witness rout
       if(status===503)assert.deepEqual(await response.json(),{ok:false,scope:'cutover-canary',authoritative:false});
     }
   }finally{await server.close();}
-});
+}
+
+test('status renders only valid Worker version identifiers',checkVersionRendering);
+test('native Worker rejects discovery before origin but forwards supported metadata',testNativeWorkerDiscoveryAndStatus);
+test('native preview entrypoint denies non-public operations',testNativePreviewDeniesNonPublic);
+test('dedicated meter credential reads existing ledger without admin authority',testDedicatedMeterCredential);
+test('meter read fails closed when credential or governor is missing',testMeterReadFailsClosed);
+test('native Worker corrects only allowlisted Markdown responses from its origin',testMarkdownResponses);
+test('native Worker archive probe requires owner authentication, rejects writes and fails closed without binding',testArchiveProbe);
+test('native Worker write witness preserves owner authorization and fails closed without writer binding',testWriteWitness);
+test('witness-only credential is admitted solely for the exact POST witness route',testWitnessOnlyCredential);
