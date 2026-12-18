@@ -1,7 +1,8 @@
-import {db,config,api} from 'hatchable';
+import {db,config} from 'hatchable';
 import {discoverReleaseReceiptInput,prepareReleasePasskey,submitReleasePasskey} from 'lib/release-passkey.js';
 import {readDeploymentReleaseReceipt} from 'lib/deployment-release-receipt/read.js';
 import {createAuthenticatedGithubReleaseFetch} from 'lib/github-operator-release-fetch.js';
+import {createGithubAppReadCall} from 'lib/github-app-read-broker.js';
 export const access='admin';
 export const methods=['POST'];
 const held=reason=>({ok:false,status:'held',reason});
@@ -13,7 +14,7 @@ export default async function(req,res){
  if(req.method!=='POST')return res.status(405).json(held('method-not-allowed'));
  const b=req.body;
  try{
-  const fetchGithub=createAuthenticatedGithubReleaseFetch({call:(name,args)=>api.call(name,args)});
+  const fetchGithub=createAuthenticatedGithubReleaseFetch({call:createGithubAppReadCall({config})});
   let r;
   if(b?.mode==='discover'&&exact(b,['mode']))r=await discoverReleaseReceiptInput({config,fetchGithub});
   else if(b?.mode==='prepare'&&exact(b,['mode','request','credentialId']))r=await prepareReleasePasskey({db,config,fetchGithub,request:b.request,credentialId:b.credentialId});

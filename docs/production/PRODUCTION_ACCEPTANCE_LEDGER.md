@@ -18,6 +18,14 @@ On branch br-damp-glade-ardsqhti in ultron, both reads of cutover_acceptance.ope
 
 Separately, GitHub CLI verified both downloaded Sigstore bundles from [main Verify](https://github.com/michaeljwilliams0123/Ultron.MW/actions/runs/49960832406) against verify.yml, refs/heads/main and 77df4165d061d29c9a54ae4a3283e686ac63cc1f with self-hosted runners excluded. Worker artifact 17075195129 and verification receipt artifact 17074981610 each passed. This does not establish byte equality with live version 25, deployment of #828, migration parity or cutover authority.
 
+## 2026-12-17 checkpoint (supersedes the dated baseline below)
+
+The [redacted provider readback](evidence/2026-12-17-worker-neon-checkpoint.json) records exact identifiers, source SHA, UTC times, query results and limits. PR #820 protected merged as main `77df4165d061d29c9a54ae4a3283e686ac63cc1f`; hosted Worker artifact `17075195129` passed independent restricted Sigstore verification, and the locked local dry build matched its `index.js` SHA-256. Cloudflare deployment `0f1cb89c-972a-48c8-af1e-9704e8c5593b` now serves exact-main-uploaded Worker version `2a91cee7-3f4a-48c8-a8e6-83257b82aa45` at 100%, retaining prior version `7102e367-f3cf-4058-a1be-1de712ff0e59` for rollback. Script etag and 22 bindings were read back. The attestation covers the JS bundle, not static assets.
+
+Gate 3 is **VERIFIED for the dedicated fixed witness**: missing and incorrect bearer tokens returned 401; the protected caller on SD009WC7 received 200. Gate 5 remains **IN_PROGRESS**: independent direct Neon SQL found one committed fixed operation with equal intent and receipt digests after two identical post-deploy replays. This is a Worker-originated non-authoritative canary, not the complete conflict/retry/lease matrix or business-writer proof. Hatchable v191 still owns the hourly tick and database writes. The prior baseline's statement that the canary row was absent is superseded by this checkpoint.
+
+Full Neon migration is **BLOCKED** on backup, state transfer and reconciliation. At 2026-12-17 13:15 UTC, Hatchable and Neon respectively had 2,825 versus 1,853 tasks, 10,023 versus 3,909 events, 820 versus 812 slots, and 77 versus zero owner-vault rows. The cause of the destination task/slot count increase since the prior checkpoint is unverified. Neon's task sequence had an occupied next value; it was advanced from 15639 (`is_called=false`) to the incumbent's observed high-water 16590 (`is_called=true`) and independently read back above Neon's maximum task ID 15980. This is a provisional collision repair; repeat all sequence checks after the final delta. No task row or authority changed. Gate 4 remains **BLOCKED** on the new exact-head owner Council authorization for PR #816, protected merge, Hatchable deployment and live readback. Gate 6 remains **NOT_STARTED**; Gate 7 remains **BLOCKED**. No cutover gate is ACCEPTED.
+
 ## December 16 snapshot
 
 ## Baseline
