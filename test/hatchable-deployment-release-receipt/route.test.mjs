@@ -42,8 +42,10 @@ test('receipt route enforces owner, origin and exact mode bodies',async()=>{
   }
   export async function readDeploymentReleaseReceipt(){return {ok:true,status:'observed',marker:'reconcile'}}
  `).toString('base64');
+ const appUrl='data:text/javascript;base64,'+Buffer.from('export const createGithubAppReadCall=()=>async()=>({status:200,body:{}});').toString('base64');
  const route=await import('data:text/javascript;base64,'+Buffer.from(source
   .replace("'lib/github-operator-release-fetch.js'",JSON.stringify(new URL('../../cloud/hatchable/lib/github-operator-release-fetch.js',import.meta.url).href))
+  .replace("'lib/github-app-read-broker.js'",JSON.stringify(appUrl))
   .replace("'hatchable'",`'${hatchableUrl}'`)
   .replace("'lib/deployment-release-receipt.js'",`'${libUrl}'`))
   .toString('base64')+'#route');
