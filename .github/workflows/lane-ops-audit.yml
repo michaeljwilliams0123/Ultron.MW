@@ -4,7 +4,7 @@ name: Ultron ops audit lane
 on:
   pull_request:
     branches: [main]
-    types: [opened, reopened, synchronize]
+    types: [opened, reopened, synchronize, edited]
   workflow_call:
     inputs:
       ops_task:
@@ -42,7 +42,7 @@ on:
         type: string
 concurrency:
   # PR refs are unique. All owner maintenance and automatic repair share main.
-  group: ultron-ops-${{ github.ref }}
+  group: ultron-ops-${{ github.event.action == 'edited' && !github.event.changes.base && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
@@ -90,8 +90,9 @@ jobs:
         run: node scripts/ci-observability-snapshot.mjs
 
   reef-runtime-probe:
+    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'metadata-reef-runtime-probe' || 'reef-runtime-probe' }}
     if: >-
-      github.event_name == 'pull_request' ||
+      (github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base != null)) ||
       (github.repository == 'michaeljwilliams0123/Ultron.MW' &&
        github.ref == 'refs/heads/main' &&
        github.event_name == 'workflow_dispatch' &&

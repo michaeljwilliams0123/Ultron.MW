@@ -52,3 +52,21 @@ test('verify-only is isolated, sync is opt-in after success, and self-heal has a
     assert.match(job(id), /github\.repository_id == '1424939667'/);
   }
 });
+
+test('manual checks and cancelled completions cannot take a production concurrency slot', () => {
+  assert.match(core(), /group: .*github\.event\.workflow_run\.event, github\.event\.workflow_run\.conclusion/);
+  assert.match(read('verify.yml'), /group: .*inputs\.mode/);
+  assert.match(read('production-sync.yml'), /group: ultron-production-.*\n  cancel-in-progress: false/);
+});
+
+test('retargeting to main runs both proofs, plain metadata edits preserve their names and cancel neither', () => {
+  for (const file of ['verify.yml','lane-ops-audit.yml']) {
+    const body=read(file);
+    assert.match(body,/branches: \[main\]\n    types: \[opened, reopened, synchronize, edited\]/);
+    assert.match(body,/group: .*github\.event\.action == 'edited' && !github\.event\.changes\.base && github\.run_id/);
+    assert.match(body,/github\.event\.action != 'edited' \|\| github\.event\.changes\.base != null/);
+    for (const name of file==='verify.yml' ? ['test','fixed-comparison','attested-receipt'] : ['reef-runtime-probe']) {
+      assert.ok(body.includes("!github.event.changes.base && 'metadata-"+name+"' || '"+name+"'"));
+    }
+  }
+});

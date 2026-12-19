@@ -100,17 +100,18 @@ function jobBlocks(text){
 }
 test('verify.yml defines exactly the jobs the presence classifier expects, with intact conditions',()=>{
   assert.match(workflow,/^name: Ultron core verification$/m);
-  assert.match(workflow,/pull_request:\n\s+branches: \[main\]\n\s+types: \[opened, reopened, synchronize\]/);
+  assert.match(workflow,/pull_request:\n\s+branches: \[main\]\n\s+types: \[opened, reopened, synchronize, edited\]/);
   const jobs=jobBlocks(workflow);
   assert.deepEqual(Object.keys(jobs).sort(),[...VERIFY_WORKFLOW.jobs].sort());
   // The branch-protected check executes the checks itself, without a fan-in.
   assert.deepEqual(Object.keys(jobs),['test','attested-receipt','fixed-comparison']);
-  assert.doesNotMatch(jobs.test,/^    (if|needs):/m);
+  assert.doesNotMatch(jobs.test,/^    needs:/m);
+  assert.match(jobs.test,/^    if: github\.event\.action != 'edited' \|\| github\.event\.changes\.base != null$/m);
   assert.match(jobs.test,/ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
   assert.match(jobs.test,/run: npm run verify:fast/);
-  // fixed-comparison: root job that always runs on pull_request, exact head and base.
+  // Compare exact head and base on source changes and retargets.
   assert.doesNotMatch(jobs['fixed-comparison'],/^    needs:/m);
-  assert.match(jobs['fixed-comparison'],/^    if: github\.event_name == 'pull_request'\n/m);
+  assert.match(jobs['fixed-comparison'],/^    if: github\.event_name == 'pull_request' && \(github\.event\.action != 'edited' \|\| github\.event\.changes\.base != null\)$/m);
   assert.match(jobs['fixed-comparison'],/ref: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
   assert.match(jobs['fixed-comparison'],/check-protected-issue-closures\.mjs/);
   assert.match(jobs['fixed-comparison'],/compare-acceptance-evidence\.mjs "\$BASE_SHA" "\$CANDIDATE_SHA"/);

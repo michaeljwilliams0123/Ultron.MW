@@ -7,8 +7,13 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-    types: [opened, reopened, synchronize]
+    types: [opened, reopened, synchronize, edited]
   workflow_call:
+    inputs:
+      mode:
+        description: Separate manual verification from a full production run
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       repair_correlation:
@@ -20,12 +25,15 @@ on:
         type: boolean
         default: false
 concurrency:
-  group: ultron-verify-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  # Metadata edits must not evict source checks or replace their protected names.
+  group: ultron-verify-${{ github.workflow }}-${{ github.event_name }}-${{ inputs.mode || 'direct' }}-${{ github.event.action == 'edited' && !github.event.changes.base && github.run_id || github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   test:
+    if: github.event.action != 'edited' || github.event.changes.base != null
+    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'metadata-test' || 'test' }}
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -133,6 +141,7 @@ jobs:
           node integrations/composio/verify-live-primary.mjs --dry-run
 
   attested-receipt:
+    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'metadata-attested-receipt' || 'attested-receipt' }}
     needs: test
     if: >-
       needs.test.result == 'success' &&
@@ -228,7 +237,8 @@ jobs:
           if-no-files-found: error
           retention-days: 90
   fixed-comparison:
-    if: github.event_name == 'pull_request'
+    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'metadata-fixed-comparison' || 'fixed-comparison' }}
+    if: github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base != null)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

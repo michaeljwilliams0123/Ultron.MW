@@ -21,9 +21,10 @@ on:
 permissions:
   contents: read
 
-# Supersede stale checks. A fresh push must never interrupt an in-flight write.
+# A cancelled or dispatch-only Verify completion cannot replace a pending sync.
+# Each callee also locks its actual writes across manual and automatic callers.
 concurrency:
-  group: ultron-core-${{ github.ref }}-${{ github.event_name == 'schedule' && 'audit' || inputs.mode == 'verify-only' && 'verify' || 'production' }}
+  group: ultron-core-${{ github.ref }}-${{ github.event_name == 'workflow_run' && format('{0}-{1}', github.event.workflow_run.event, github.event.workflow_run.conclusion) || inputs.mode || 'audit' }}
   cancel-in-progress: ${{ github.event_name == 'schedule' || inputs.mode == 'verify-only' }}
 
 jobs:
@@ -39,6 +40,8 @@ jobs:
       contents: read
       id-token: write
     uses: ./.github/workflows/verify.yml
+    with:
+      mode: ${{ inputs.mode }}
 
   audit:
     needs: verify
