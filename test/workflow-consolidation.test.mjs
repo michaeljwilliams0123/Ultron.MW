@@ -35,7 +35,8 @@ test('phase 2: exactly eight canonical lanes with separately reviewed on-demand 
   assert.equal(cutoverFileCount(),8);
   assert.deepEqual(staged(),[],'shadow lane copies are removed');
   assert.deepEqual(LEGACY_WORKFLOWS.filter(w=>w.disposition==='retired').map(w=>w.file).sort(),
-    ['c06-reconcile-publish.yml','governed-execution.yml','hf-oidc-bridge.yml']);
+    ['c06-owner-model-release.yml','c06-reconcile-publish.yml','governed-execution.yml',
+     'hf-free-cpu-tournament.yml','hf-heldout-cpu.yml','hf-oidc-bridge.yml','inline-pr-chat.yml']);
 });
 
 test('parity check catches an unmapped workflow, a leftover legacy file, a lost job and a removed pin',()=>{
@@ -73,9 +74,9 @@ test('secondary Admin verifier is owner-gated in the protected canary lane',()=>
   assert.equal(list().includes('verify-secondary-admin.yml'),false);
 });
 
-test('required check `test` is still produced only by verify.yml, with parallel prerequisites',()=>{
+test('required check `test` is still produced only by verify.yml, with separate trust evidence',()=>{
   assert.deepEqual(scanWorkflow(read('.github/workflows/verify.yml')).jobs,
-    ['source-preflight','regression-a','regression-b','integration','test','attested-receipt','fixed-comparison']);
+    ['test','attested-receipt','fixed-comparison']);
   assert.match(read('.github/workflows/verify.yml'),/^name: Ultron core verification$/m);
   for(const file of list().filter(f=>f!=='verify.yml'))
     assert.doesNotMatch(read('.github/workflows/'+file),/^  test:\s*$/m,file+' must not define a job named test');
@@ -92,7 +93,7 @@ test('every moved job keeps its original trigger behind a job-level gate',()=>{
       assert.match(body,gate,file+'#'+job);
       assert.match(body,/^    permissions:/m,file+'#'+job+' must declare its own permissions');
     }
-    assert.match(yml,/^permissions:\n  contents: read\njobs:/m,file+' workflow default must stay read-only');
+    assert.match(yml,/^permissions:\n  contents: read\n/m,file+' workflow default must stay read-only');
   }
 });
 

@@ -1,0 +1,105 @@
+name: Ultron Universal Pipeline
+
+# Verify owns the protected test check and the signing identity (388875616).
+# Consume its completed push once. A PR never enters the production pipeline.
+on:
+  workflow_run:
+    workflows: ["Ultron core verification"]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Production operation on main
+        required: true
+        default: full
+        type: choice
+        options: [full, verify-only, self-heal]
+
+permissions:
+  contents: read
+
+# A cancelled or dispatch-only Verify completion cannot replace a pending sync.
+# Each callee also locks its actual writes across manual and automatic callers.
+concurrency:
+  group: ultron-core-${{ github.ref }}-${{ github.event_name == 'workflow_run' && format('{0}-{1}', github.event.workflow_run.event, github.event.workflow_run.conclusion) || inputs.mode || 'audit' }}
+  cancel-in-progress: ${{ github.event_name == 'schedule' || inputs.mode == 'verify-only' }}
+
+jobs:
+  verify:
+    if: >-
+      github.repository_id == '1424939667' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.actor_id == '308995719' && github.triggering_actor == 'michaeljwilliams0123' &&
+      (inputs.mode == 'full' || inputs.mode == 'verify-only')
+    # The callee declares an OIDC signer for pushes and trusted PRs only.
+    # Dispatch runs only its read-only test job, without any inherited secrets.
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/verify.yml
+    with:
+      mode: ${{ inputs.mode }}
+
+  audit:
+    needs: verify
+    if: >-
+      !cancelled() && github.repository_id == '1424939667' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' && inputs.mode == 'full' && needs.verify.result == 'success'))
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/production-sync.yml
+    with:
+      ops_task: live-acceptance-audit
+
+  sync:
+    needs: [verify, audit]
+    if: >-
+      !cancelled() && github.repository_id == '1424939667' && github.ref == 'refs/heads/main' &&
+      vars.ULTRON_GITLAB_MIRROR_ENABLED == 'true' &&
+      ((github.event_name == 'workflow_run' &&
+        github.event.workflow_run.workflow_id == 388875616 &&
+        github.event.workflow_run.head_repository.id == 1424939667 &&
+        github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_sha == github.sha &&
+        github.event.workflow_run.conclusion == 'success') ||
+       (github.event_name == 'workflow_dispatch' && inputs.mode == 'full' &&
+        needs.verify.result == 'success' && needs.audit.result == 'success'))
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/production-sync.yml
+    with:
+      ops_task: gitlab-mirror
+    secrets:
+      ULTRON_GITLAB_MIRROR_TOKEN: ${{ secrets.ULTRON_GITLAB_MIRROR_TOKEN }}
+
+  repair:
+    if: >-
+      github.repository_id == '1424939667' && github.ref == 'refs/heads/main' &&
+      vars.ULTRON_SELF_REPAIR_MODE != 'off' &&
+      ((github.event_name == 'workflow_run' &&
+        github.event.workflow_run.workflow_id == 388875616 &&
+        github.event.workflow_run.head_repository.id == 1424939667 &&
+        github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_sha == github.sha &&
+        contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion)) ||
+       (github.event_name == 'workflow_dispatch' && inputs.mode == 'self-heal' &&
+        github.actor_id == '308995719' && github.triggering_actor == 'michaeljwilliams0123'))
+    # Only the act job can use write permissions, after a read-only diagnosis.
+    permissions:
+      contents: write
+      actions: write
+      issues: write
+      pull-requests: write
+      checks: read
+    uses: ./.github/workflows/lane-ops-audit.yml
+    with:
+      ops_task: council-self-repair
+      run_id: ${{ github.event_name == 'workflow_run' && format('{0}', github.event.workflow_run.id) || '' }}
+    secrets:
+      ULTRON_COPILOT_ASSIGN_TOKEN: ${{ secrets.ULTRON_COPILOT_ASSIGN_TOKEN }}

@@ -74,11 +74,13 @@ test('C06-R07 replay must compare full generated file bytes, not reject all pree
  assert.doesNotMatch(s,/!!alreadyInMain/);
 });
 
-test('C06-R06 every pinned replay toolchain path exists, and the pinned workflow holds the C06 jobs',async()=>{
+test('C06-R06 every pinned replay toolchain path exists, and only the archived workflow holds the C06 jobs',async()=>{
  const {existsSync}=await import('node:fs');
  for(const path of C06_REPLAY_PINNED_PATHS)
   assert.ok(existsSync(new URL('../'+path,import.meta.url)),'pinned path missing: '+path);
- const lane=await readFile(new URL('../.github/workflows/lane-lab-evidence.yml',import.meta.url),'utf8');
+ const current=await readFile(new URL('../.github/workflows/lane-lab-evidence.yml',import.meta.url),'utf8');
+ assert.doesNotMatch(current,/^  (generate|publish):$/m);
+ const lane=await readFile(new URL('../.github/workflows-archive/lane-lab-evidence.yml',import.meta.url),'utf8');
  assert.match(lane,/^  generate:$/m);
  assert.match(lane,/^  publish:$/m);
  assert.match(lane,/inputs\.lab_task == 'c06-owner-model-release'/);

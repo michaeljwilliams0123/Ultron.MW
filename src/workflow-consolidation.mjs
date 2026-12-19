@@ -1,25 +1,14 @@
-/** Workflow consolidation manifest: 26 legacy workflows -> 8 Council lanes.
- * Phase 2 (live, owner decision Nov 10, 2026: "Get to the 8, redeploy
- * cleanly"). Exactly eight canonical lanes remain; two manually dispatched
- * diagnostics (Composio SDK and source secret audit) are optional and never
- * substitute for the required core verification job. Four load-bearing files ARE
- * their lane (verify.yml, owner-comment-router.yml, council-debate.yml,
- * cloud-pr.yml); four lanes are new files. Every legacy job moved byte-for-byte
- * into its lane file behind a job-level `if` that keeps its original trigger,
- * branch filter, cron and dispatch selection, with its legacy workflow-level
- * permissions and concurrency moved onto the job.
- *
- * Dispositions:
- *  - lane:     this legacy file is the lane file (path is load-bearing).
- *  - absorbed: jobs live in the lane file; the legacy file is deleted.
- *  - retired:  deleted after owner sign-off; its jobs exist nowhere.
+/** Eight Council roles retain the pinned verification, execution and review
+ * identities. ultron-core.yml owns production routing and the only schedule.
+ * The ops role uses a separate read-only callee for audit and mirror jobs.
+ * Retired entries document history and have no job in an active workflow.
  */
 export const LANE_ROLES=Object.freeze(['Builder','Skeptic','Steward','Predictor',
   'Generator','Sentinel','Companion','Ultron Core']);
 
 const pin=(file,needle,why)=>Object.freeze({file,needle,why});
 const wf=(file,lane,disposition,jobs,extra={})=>Object.freeze({file,lane,disposition,
-  jobs:Object.freeze(jobs),pinnedBy:Object.freeze(extra.pinnedBy||[]),
+  module:extra.module, jobs:Object.freeze(jobs),pinnedBy:Object.freeze(extra.pinnedBy||[]),
   note:extra.note||''});
 
 const HATCH='cloud/hatchable/lib/';
@@ -27,15 +16,15 @@ export const LANES=Object.freeze({
   ci:Object.freeze({owner:'Skeptic',file:'verify.yml',
     purpose:'Exact-head verification, attested receipts, fixed comparison. Required check `test`.'}),
   'comment-router':Object.freeze({owner:'Companion',file:'owner-comment-router.yml',
-    purpose:'One front door for owner comments and hosted objectives: cloud objective/feedback, PR conversation, implementation, /council, Codex audit, inline chat.'}),
+    purpose:'One front door for owner comments and hosted objectives: cloud objective/feedback, PR conversation, implementation, /council and Codex audit.'}),
   council:Object.freeze({owner:'Steward',file:'council-debate.yml',
     purpose:'Council debate and identity proofs.'}),
   'owner-canary':Object.freeze({owner:'Predictor',file:'lane-owner-canary.yml',
     purpose:'Owner-approved canaries and acceptance matrix.'}),
   'lab-evidence':Object.freeze({owner:'Generator',file:'lane-lab-evidence.yml',
-    purpose:'Hugging Face CPU labs, held-out evidence and C06 model release.'}),
+    purpose:'Owner-dispatched held-out evidence.'}),
   'ops-audit':Object.freeze({owner:'Sentinel',file:'lane-ops-audit.yml',
-    purpose:'Live acceptance audit, hourly self-scan, GitLab mirror, Reef probe, self-repair loop, Continuum supervisor.'}),
+    purpose:'Production audit and mirror, PR Reef evidence and owner maintenance.'}),
   'cloud-handoff':Object.freeze({owner:'Builder',file:'cloud-pr.yml',
     purpose:'Owner PR creation and room execution handoff (Hatchable job_workflow_ref pin).'}),
   'governed-task':Object.freeze({owner:'Ultron Core',file:'lane-governed-task.yml',
@@ -43,12 +32,12 @@ export const LANES=Object.freeze({
 });
 
 export const LEGACY_WORKFLOWS=Object.freeze([
-  wf('verify.yml','ci','lane',['source-preflight','regression-a','regression-b','integration','test','attested-receipt','fixed-comparison'],{pinnedBy:[
+  wf('verify.yml','ci','lane',['test','attested-receipt','fixed-comparison'],{pinnedBy:[
     pin('scripts/write-github-verification-receipt.mjs',".github/workflows/verify.yml@",'Sigstore receipt signer workflow ref'),
     pin(HATCH+'mahoraga-actions.js','/actions/workflows/verify.yml','Hatchable dispatches and reads verify.yml by path'),
     pin('src/ci-job-presence.mjs',".github/workflows/verify.yml",'#351 job-presence classifier'),
-    pin('.github/workflows/lane-ops-audit.yml','"Ultron core verification"','workflow_run by workflow name'),
-  ],note:'Required check `test` lives here; The required aggregate retains exact-head verification and attestation.'}),
+    pin('.github/workflows/ultron-core.yml','"Ultron core verification"','workflow_run by workflow name'),
+  ],note:'The protected test check and production attestation retain this workflow identity.'}),
   wf('reef-runtime-probe.yml','ops-audit','absorbed',['reef-runtime-probe'],
     {note:'Moved to ops-audit, not ci, so a probe failure never turns Verify red.'}),
   wf('owner-comment-router.yml','comment-router','lane',
@@ -56,7 +45,7 @@ export const LEGACY_WORKFLOWS=Object.freeze([
     pin(HATCH+'council-oidc.js','/.github/workflows/owner-comment-router.yml@refs/heads/main','Hatchable OIDC room-router trust pin'),
   ],note:'Its cloud-feedback reusable call was replaced by the inline `cloud` job (from cloud-objective.yml).'}),
   wf('codex-trigger-audit.yml','comment-router','absorbed',['codex-trigger-audit']),
-  wf('inline-pr-chat.yml','comment-router','absorbed',['public-chat']),
+  wf('inline-pr-chat.yml','comment-router','retired',['public-chat']),
   wf('pr-brain.yml','comment-router','absorbed',['pr-conversation'],{pinnedBy:[
     pin('src/self-observer.mjs','.github/workflows/owner-comment-router.yml','self-observer inventory (repo-internal)'),
   ],note:'The converse job is inlined as the router job pr-conversation (was a reusable call).'}),
@@ -76,10 +65,10 @@ export const LEGACY_WORKFLOWS=Object.freeze([
     {note:'Dispatch input `mode` is now `connection_mode`.'}),
   wf('verify-secondary-admin.yml','owner-canary','absorbed',['secondary-admin-verify','admin-operator-verify'],
     {note:'Owner-only manual App proof is folded into the owner canary lane; requires protected environment approval and scoped readback.'}),
-  wf('hf-free-cpu-tournament.yml','lab-evidence','absorbed',['cpu-evaluation'],{pinnedBy:[
+  wf('hf-free-cpu-tournament.yml','lab-evidence','retired',['cpu-evaluation'],{pinnedBy:[
     pin(HATCH+'workflow-lanes.js',"'hf-free-cpu-tournament':'tournament'",'Hatchable lab lane receipt key'),
   ]}),
-  wf('hf-heldout-cpu.yml','lab-evidence','absorbed',['heldout-evaluation'],{pinnedBy:[
+  wf('hf-heldout-cpu.yml','lab-evidence','retired',['heldout-evaluation'],{pinnedBy:[
     pin(HATCH+'workflow-lanes.js',"'hf-heldout-cpu':'heldout'",'Hatchable lab lane receipt key'),
   ]}),
   wf('hf-oidc-bridge.yml','lab-evidence','retired',['post-signed-receipt'],
@@ -87,18 +76,18 @@ export const LEGACY_WORKFLOWS=Object.freeze([
   wf('held-out-acceptance.yml','lab-evidence','absorbed',['held-out'],{pinnedBy:[
     pin(HATCH+'heldout-evidence.js',"path:'.github/workflows/lane-lab-evidence.yml'",'Hatchable held-out evaluator identity'),
   ]}),
-  wf('c06-owner-model-release.yml','lab-evidence','absorbed',['generate','publish'],{pinnedBy:[
+  wf('c06-owner-model-release.yml','lab-evidence','retired',['generate','publish'],{pinnedBy:[
     pin(HATCH+'workflow-lanes.js',"'c06-owner-model-release':'c06'",'Hatchable lab lane receipt key'),
   ],note:'c06-live-evidence.js pins one historical run whose recorded path never changes.'}),
   wf('c06-reconcile-publish.yml','lab-evidence','retired',['verify','publish'],
     {note:'0 recorded runs; owner approved retirement.'}),
-  wf('live-acceptance-audit.yml','ops-audit','absorbed',['audit']),
+  wf('live-acceptance-audit.yml','ops-audit','absorbed',['audit'],{module:'production-sync.yml'}),
   wf('self-scan-pr.yml','ops-audit','absorbed',['self-scan-pr'],{pinnedBy:[
     pin('src/pr-brain.mjs','/actions/workflows/lane-ops-audit.yml/dispatches','dispatched by filename with ops_task'),
     pin('docs/core/cloud-submit.mjs','actions/workflows/lane-ops-audit.yml','owner UI self-scan handoff link'),
   ]}),
-  wf('gitlab-mirror.yml','ops-audit','absorbed',['mirror'],{pinnedBy:[
-    pin('src/route-reference-audit.mjs','.github/workflows/lane-ops-audit.yml','route-reference audit (repo-internal)'),
+  wf('gitlab-mirror.yml','ops-audit','absorbed',['mirror'],{module:'production-sync.yml',pinnedBy:[
+    pin('src/route-reference-audit.mjs','.github/workflows/production-sync.yml','route-reference audit (repo-internal)'),
   ]}),
   wf('council-self-repair.yml','ops-audit','absorbed',['diagnose','act','council-hold-remediation','reap-stale-queued-runs','sequenced-pr-refresh'],
     {note:'Added by #411 after phase 1; folded into ops-audit as its header planned.'}),
@@ -120,6 +109,7 @@ export const LEGACY_WORKFLOWS=Object.freeze([
  * list. `uses` jobs grant the ceiling for a reusable call. */
 export const OIDC_JOBS=Object.freeze({
   'verify.yml':['attested-receipt'],
+  'ultron-core.yml':['verify'],
   'council-debate.yml':['council-debate'],
   'council-required-status.yml':['trusted-council-status'],
   'cloud-pr.yml':['create-pr'],
@@ -128,13 +118,10 @@ export const OIDC_JOBS=Object.freeze({
   'release-authorize.yml':['authorize-release-receipt'],
 });
 
-/** Council gate and optional manual-only diagnostics besides the eight canonical lanes.
- * Diagnostics may not trigger automatically on PRs/push/schedules: required
- * security and SDK checks stay inside verify.yml. */
+// Reusable modules, the production orchestrator and privileged standalone identities.
 export const NON_LEGACY_WORKFLOWS=Object.freeze([
-  'council-required-status.yml','composio-v3.yml','secret-isolation.yml',
-  'council-deep-reasoning.yml','release-authorize.yml',
-  'contract-validation.yml','universal-loop.yml'
+  'ultron-core.yml','production-sync.yml','council-required-status.yml',
+  'council-deep-reasoning.yml','release-authorize.yml'
 ]);
 
 export function laneFiles(){const files=[];for(const lane of Object.values(LANES))files.push(lane.file);return files;}
@@ -179,20 +166,22 @@ export function checkParity({readFile,listWorkflows,listStaged=()=>[]}){
   for(const file of listStaged())problems.push('staged lane left behind '+file);
   const mapped=[];
   const laneJobs=new Map();
-  for(const [lane,def] of Object.entries(LANES)){
-    if(!present.has(def.file)){problems.push(lane+': lane workflow missing '+def.file);continue;}
-    laneJobs.set(lane,scanWorkflow(readFile('.github/workflows/'+def.file)).jobs);
+  const modules=new Set([...lanes, ...LEGACY_WORKFLOWS.map(w=>w.module).filter(Boolean)]);
+  for(const file of modules){
+    if(!present.has(file)){problems.push('lane workflow missing '+file);continue;}
+    laneJobs.set(file,scanWorkflow(readFile('.github/workflows/'+file)).jobs);
   }
   const claimed=new Map();
   for(const w of LEGACY_WORKFLOWS){
     if(!LANES[w.lane]){problems.push(w.file+': unknown lane '+w.lane);continue;}
     if(w.disposition==='lane'&&LANES[w.lane].file!==w.file)problems.push(w.file+': lane file mismatch');
     if(w.disposition!=='lane'&&present.has(w.file))problems.push(w.file+': '+w.disposition+' legacy workflow still present');
-    const jobs=laneJobs.get(w.lane)||[];
+    const file=w.module||LANES[w.lane].file;
+    const jobs=laneJobs.get(file)||[];
     for(const job of w.jobs){
-      const key=w.lane+'#'+job;
+      const key=file+'#'+job;
       if(w.disposition==='retired')continue; // file deletion is the check above
-      if(!jobs.includes(job)){problems.push(w.file+': job '+job+' missing from '+LANES[w.lane].file);continue;}
+      if(!jobs.includes(job)){problems.push(w.file+': job '+job+' missing from '+file);continue;}
       if(claimed.has(key))problems.push(w.file+': job '+job+' also claimed by '+claimed.get(key));
       claimed.set(key,w.file);
       mapped.push({workflow:w.file,job,lane:w.lane});
@@ -204,8 +193,8 @@ export function checkParity({readFile,listWorkflows,listStaged=()=>[]}){
       if(!source.includes(p.needle))problems.push(w.file+': pin no longer present in '+p.file);
     }
   }
-  for(const [lane,jobs] of laneJobs)for(const job of jobs)
-    if(!claimed.has(lane+'#'+job))problems.push(LANES[lane].file+': unmapped job '+job);
+  for(const [file,jobs] of laneJobs)for(const job of jobs)
+    if(!claimed.has(file+'#'+job))problems.push(file+': unmapped job '+job);
   const owners=[];for(const lane of Object.values(LANES))owners.push(lane.owner);
   if(new Set(owners).size!==owners.length)problems.push('each lane needs a distinct owner');
   return Object.freeze({ok:problems.length===0,problems:Object.freeze(problems),

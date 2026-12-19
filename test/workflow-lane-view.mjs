@@ -23,16 +23,16 @@ export function laneView(file,jobIds){
 }
 /** Legacy file -> [lane file, job ids], for the moved legacy workflows. */
 export const LEGACY_JOBS=Object.freeze({
- 'hf-heldout-cpu.yml':['lane-lab-evidence.yml',['heldout-evaluation']],
- 'hf-free-cpu-tournament.yml':['lane-lab-evidence.yml',['cpu-evaluation']],
- 'c06-owner-model-release.yml':['lane-lab-evidence.yml',['generate','publish']],
+ 'hf-heldout-cpu.yml':['../workflows-archive/lane-lab-evidence.yml',['heldout-evaluation']],
+ 'hf-free-cpu-tournament.yml':['../workflows-archive/lane-lab-evidence.yml',['cpu-evaluation']],
+ 'c06-owner-model-release.yml':['../workflows-archive/lane-lab-evidence.yml',['generate','publish']],
  'held-out-acceptance.yml':['lane-lab-evidence.yml',['held-out']],
  'owner-actions-canary.yml':['lane-owner-canary.yml',['read-only','one-branch']],
  'owner-canary-matrix.yml':['lane-owner-canary.yml',['inspect-or-verify','marker-write']],
  'mahoraga-connection1026.yml':['lane-owner-canary.yml',['verify']],
- 'live-acceptance-audit.yml':['lane-ops-audit.yml',['audit']],
+ 'live-acceptance-audit.yml':['production-sync.yml',['audit']],
  'self-scan-pr.yml':['lane-ops-audit.yml',['self-scan-pr']],
- 'gitlab-mirror.yml':['lane-ops-audit.yml',['mirror']],
+ 'gitlab-mirror.yml':['production-sync.yml',['mirror']],
  'reef-runtime-probe.yml':['lane-ops-audit.yml',['reef-runtime-probe']],
  'council-self-repair.yml':['lane-ops-audit.yml',['diagnose','act']],
  'cloud-objective.yml':['owner-comment-router.yml',['cloud']],
@@ -41,7 +41,7 @@ export const LEGACY_JOBS=Object.freeze({
  'council-identity-proof.yml':['council-debate.yml',['prove']],
  'council-principal-proof.yml':['council-debate.yml',['verify-principal']],
  'codex-trigger-audit.yml':['owner-comment-router.yml',['codex-trigger-audit']],
- 'inline-pr-chat.yml':['owner-comment-router.yml',['public-chat']],
+ 'inline-pr-chat.yml':['../workflows-archive/owner-comment-router.yml',['public-chat']],
  'pr-brain.yml':['owner-comment-router.yml',['pr-conversation']]
 });
 export function legacyView(file){

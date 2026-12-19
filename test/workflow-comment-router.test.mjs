@@ -38,10 +38,11 @@ test('existing issue, PR, manual and review-comment entrypoints remain intact',(
  assert.match(router(),/^  issues:\n    types: \[opened\]/m);
  assert.match(router(),/^  workflow_dispatch:\n    inputs:\n      objective:/m);
  assert.match(routerJob('cloud','pr-conversation'),/github\.event\.issue\.title == '\[Ultron Cloud\] Objective'/);
+ assert.match(routerJob('cloud','pr-conversation'),/github\.ref == 'refs\/heads\/main'/);
  assert.match(routerJob('cloud','pr-conversation'),/run: node src\/cloud-entry\.mjs/);
  assert.match(router(),/^  pull_request_review_comment:/m);
  assert.match(read('council-debate.yml'),/^  issues:/m);
- assert.match(read('council-debate.yml'),/^  pull_request:/m);
+ assert.doesNotMatch(read('council-debate.yml'),/^  pull_request:/m);
  assert.match(read('council-debate.yml'),/^  workflow_dispatch:/m);
 });
 
@@ -55,14 +56,14 @@ test('router retains scope-limited permissions for each job, no new timers',()=>
  // Only the inlined PR conversation job (formerly pr-brain.yml, which received
  // `secrets: inherit`) may reference the optional provider key.
  for(const [job,next] of [['cloud','pr-conversation'],['issue-implementation','council-command'],
-  ['council-command','codex-trigger-audit'],['codex-trigger-audit','public-chat'],['public-chat',null]])
+  ['council-command','codex-trigger-audit'],['codex-trigger-audit','handoff-wake'],['handoff-wake',null]])
   assert.doesNotMatch(routerJob(job,next),/OPENAI_API_KEY|PRIVATE_KEY|MAHORAGA_PAT/,job);
  assert.doesNotMatch(yml,/PRIVATE_KEY|MAHORAGA_PAT/);
  assert.match(routerJob('pr-conversation','issue-implementation'),/OPENAI_API_KEY: \$\{\{ secrets\.ULTRON_OPENAI_API_KEY \}\}/);
  // Review comments reach only the PR conversation job.
  assert.match(routerJob('cloud','pr-conversation'),/^      \(github\.event_name == 'issues' \|\| github\.event_name == 'issue_comment' \|\| \(github\.event_name == 'workflow_dispatch' && inputs\.objective != ''\)\) &&$/m);
  for(const [job,next] of [['issue-implementation','council-command'],
-  ['council-command','codex-trigger-audit'],['codex-trigger-audit','public-chat'],['public-chat',null]])
+  ['council-command','codex-trigger-audit'],['codex-trigger-audit','handoff-wake']])
   assert.match(routerJob(job,next),/\(github\.event_name == 'issue_comment'\) &&/,job);
 });
 
@@ -87,4 +88,23 @@ test('council command grants the OIDC permission required by its reusable workfl
  const councilJob=caller.split('  council-command:')[1];
  assert.match(reusable,/id-token: write/);
  assert.match(councilJob,/id-token: write/);
+});
+
+test('private router does not run public CPU chat or fall through into PR implementation',()=>{
+ const yml=router();
+ assert.doesNotMatch(yml,/^  public-chat:|github-inline-chat|model-request|needsPrModelRuntime|npm ci/m);
+ assert.match(routerJob('pr-conversation','issue-implementation'),/!startsWith\(github\.event\.comment\.body, '@ultron chat '\)/);
+ assert.match(routerJob('pr-conversation','issue-implementation'),/ULTRON_PUBLIC_CPU_INFERENCE: disabled/);
+ assert.match(routerJob('handoff-wake'),/github\.event_name == 'issue_comment'/);
+});
+
+test('PR authorization directives go only to the trusted Council status workflow',()=>{
+ const advisory=routerJob('council-command','codex-trigger-audit');
+ const gate=read('council-required-status.yml');
+ assert.match(advisory,/github\.event\.issue\.pull_request == null \|\|/);
+ for(const directive of ['authorize ','override ','recheck']){
+  const matches="startsWith(github.event.comment.body, '/council "+directive+"')";
+  assert.ok(gate.includes(matches));
+  assert.ok(advisory.includes('!'+matches));
+ }
 });

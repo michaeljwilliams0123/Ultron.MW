@@ -71,7 +71,7 @@ export function buildGitHubVerificationReceipt({ env = process.env, observedSha 
     workflowRunAttempt: positiveInteger(env, 'GITHUB_RUN_ATTEMPT'),
     workflowRunUrl: `https://github.com/${REPOSITORY}/actions/runs/${workflowRunId}`,
     job: 'attested-receipt',
-    verification: 'node scripts/verify.mjs',
+    verification: 'npm run verify:fast',
     paidSpendAuthorizedUsd: 0,
   });
 }

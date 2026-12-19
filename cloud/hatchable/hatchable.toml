@@ -60,9 +60,10 @@ name        = "ULTRON_GEMINI_FREE_PROJECT_VERIFIED"
 required    = false
 description = "Set to true only after verifying that the gemini_message key belongs to a Google project with billing disabled. Clear before rotating the key or changing billing."
 
-[[cron]]
-path = "/api/brain/tick"
-schedule = "17 * * * *"
+# Disabled in live Hatchable v192 (2026-12-19T18:26:03Z); retained commented for rollback.
+# [[cron]]
+# path = "/api/brain/tick"
+# schedule = "17 * * * *"
 
 [[secret]]
 name = "ULTRON_MAHORAGA_GITHUB_APP_CLIENT_ID"
