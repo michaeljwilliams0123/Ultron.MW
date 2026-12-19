@@ -26,13 +26,23 @@ export default async function(req,res){
    return res.status(403).json({status:'denied'});
   const seen=await db.query('INSERT INTO brain_release_dispatch_nonces(nonce) VALUES($1) ON CONFLICT DO NOTHING RETURNING nonce',[nonce]);
   if(seen?.rows?.length!==1)return res.status(403).json({status:'denied'});
-  const proof=projectEdgeReleaseProof(await readCanonicalReleaseProof({db,config,api:{call:createGithubAppReadCall({config})}}));
+  const canonical=await readCanonicalReleaseProof({db,config,api:{call:createGithubAppReadCall({config})}});
+  // The edge projection omits lookup failures and the owner stop state.
+  const stopVersion=canonical.observation?.runtimeStopVersion;
+  if(canonical.observation?.runtimeState!=='active'||!Number.isSafeInteger(stopVersion)||stopVersion<1||
+   canonical.driftDetails?.receiptLookupState!=='missing'||canonical.driftDetails.deploymentReceiptRecorded!==false)
+   return res.json({status:'not-eligible'});
+  const proof=projectEdgeReleaseProof(canonical);
   if(proof.verified||proof.commitSha!==sourceSha||!proof.missingGates.includes('signed-deployment-receipt')||
    proof.missingGates.includes('ci')||proof.missingGates.includes('council-7of7'))return res.json({status:'not-eligible'});
   const claim=await db.query('INSERT INTO brain_release_dispatch_windows(source_sha,window_id) VALUES($1,floor(extract(epoch from clock_timestamp())/900)::bigint) ON CONFLICT DO NOTHING RETURNING window_id',[sourceSha]);
   if(claim?.rows?.length!==1)return res.json({status:'already-admitted'});
   const credentials=await readAppCredentials(config);
   const token=await mintActionsToken({credentials});
+  // A pause or a pause/resume during the awaited mint invalidates this admission.
+  const control=await db.query('SELECT paused,version FROM brain_runtime_control WHERE id=1');
+  if(control?.rows?.length!==1||control.rows[0].paused!==false||String(control.rows[0].version)!==String(stopVersion))
+   return res.json({status:'not-eligible'});
   const upstream=await fetch('https://api.github.com/repos/'+REPO+'/actions/workflows/release-authorize.yml/dispatches',{
    method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
    headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','Content-Type':'application/json','User-Agent':'Ultron-Release-Wakeup'},
