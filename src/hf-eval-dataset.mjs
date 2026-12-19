@@ -58,7 +58,9 @@ export function validateParityReceipt(receipt) {
       !entry ||
       !Number.isSafeInteger(entry.hatchable) ||
       !Number.isSafeInteger(entry.neon) ||
-      !Number.isSafeInteger(entry.delta)
+      !Number.isSafeInteger(entry.delta) ||
+      entry.hatchable < 0 ||
+      entry.neon < 0
     ) {
       throw new Error(`hf-eval-invalid-table-entry:${table}`);
     }
