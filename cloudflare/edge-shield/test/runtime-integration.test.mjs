@@ -331,3 +331,26 @@ test('native Worker corrects only allowlisted Markdown responses from its origin
 test('native Worker archive probe requires owner authentication, rejects writes and fails closed without binding',testArchiveProbe);
 test('native Worker write witness preserves owner authorization and fails closed without writer binding',testWriteWitness);
 test('witness-only credential is admitted solely for the exact POST witness route',testWitnessOnlyCredential);
+
+test('scheduler GitHub read requires an owner and refuses missing provider credentials',async()=>{
+  const admin=randomBytes(32).toString('hex'), witness=randomBytes(32).toString('hex');
+  const owner={Authorization:'Bearer '+admin,'X-Ultron-Owner':'fixture-owner'};
+  const server=createTestHarness({workers:[{
+    configPath:config('wrangler.runtime-test.json'),
+    vars:{OWNER_LOGIN:'fixture-owner',GITHUB_REPO:'michaeljwilliams0123/Ultron.MW'},
+    secrets:{ADMIN_TOKEN:admin,NEON_WITNESS_TOKEN:witness},
+  }]});
+  try{
+    await server.listen();
+    const path='/__ultron/admin/scheduler-github';
+    for(const [method,headers,status] of [
+      ['GET',{},401],['GET',{...owner,Authorization:'Bearer '+witness},401],
+      ['GET',{...owner,'X-Ultron-Owner':'other'},403],['POST',owner,405],['GET',owner,503]
+    ]){
+      const res=await server.fetch(path,{method,headers});
+      assert.equal(res.status,status,method+' expected '+status);
+      assert.equal(res.headers.get('cache-control'),'no-store');
+      if(status===503)assert.deepEqual(await res.json(),{ok:false,error:'authenticated-github-readback-unavailable'});
+    }
+  }finally{await server.close();}
+});
