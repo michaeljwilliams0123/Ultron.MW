@@ -38,7 +38,7 @@ test('verification receipt binds the passing workflow run to the exact checked-o
     workflowRunAttempt: 2,
     workflowRunUrl: RUN_URL,
     job: 'attested-receipt',
-    verification: 'node scripts/verify.mjs',
+    verification: 'npm run verify:fast',
     paidSpendAuthorizedUsd: 0,
   });
 });

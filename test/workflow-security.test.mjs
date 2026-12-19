@@ -34,7 +34,10 @@ test('all workflow actions are SHA-pinned and checkout never persists credential
     const source=await readFile(new URL(name,directory),'utf8');
     const allowedLocal=new Set([
       './.github/workflows/council-debate.yml',
-      './.github/workflows/cloud-pr.yml'
+      './.github/workflows/cloud-pr.yml',
+      './.github/workflows/verify.yml',
+      './.github/workflows/production-sync.yml',
+      './.github/workflows/lane-ops-audit.yml'
     ]);
     for(const [,action] of source.matchAll(/\buses:\s*([^\s#]+)/g)){
       if(action.startsWith('./')){

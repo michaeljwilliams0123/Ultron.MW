@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   council-deep-reasoning:
-    if: github.repository == 'michaeljwilliams0123/Ultron.MW'
+    if: github.repository == 'michaeljwilliams0123/Ultron.MW' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -46,7 +46,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '24'
 
       - name: Install pinned dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund

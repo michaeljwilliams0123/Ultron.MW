@@ -11,12 +11,6 @@ on:
           - decision-only
           - authorize
           - auto
-  workflow_run:
-    workflows: ["Ultron core verification"]
-    types: [completed]
-    branches: [main]
-  schedule:
-    - cron: '7 * * * *'
 
 permissions:
   contents: read
@@ -30,12 +24,7 @@ jobs:
     if: >-
       vars.ULTRON_HATCHABLE_RELEASE_ENABLED == 'true' &&
       github.ref == 'refs/heads/main' &&
-      (github.event_name != 'workflow_run' ||
-       (github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.event == 'push' &&
-        github.event.workflow_run.head_branch == 'main' &&
-        github.event.workflow_run.head_repository.id == 1424939667 &&
-        github.event.workflow_run.head_sha == github.sha))
+      github.repository_id == '1424939667' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     environment: production-autonomous-release
     timeout-minutes: 5
@@ -43,6 +32,10 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
       - name: Evaluate independently discovered production release
         env:
           POLICY_MODE: ${{ inputs.mode || 'auto' }}

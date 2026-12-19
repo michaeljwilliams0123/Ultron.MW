@@ -9,4 +9,16 @@ test('exact-head refresh only when behind; wait or hold otherwise',()=>{assert.d
 test('truncated inventory and invalid main SHA fail closed',()=>{assert.throws(()=>selectNextQueuedPr(Array.from({length:100},(_,i)=>fixture(i+1))),/queue-inventory-incomplete/);assert.throws(()=>planSequenceRefresh(fixture(614),'bad'),/invalid-main/);});
 
 import {readFileSync} from 'node:fs';
-test('sequence job lives in trusted Sentinel lane and requires successful main Verify or owner dispatch',()=>{const y=readFileSync(new URL('../.github/workflows/lane-ops-audit.yml',import.meta.url),'utf8');const j=y.split('\n  sequenced-pr-refresh:\n')[1];assert.ok(j);assert.match(j,/workflow_id == 388875616/);assert.match(j,/head_branch == 'main'/);assert.match(j,/conclusion == 'success'/);assert.match(j,/github\.actor_id == '308995719'/);assert.match(j,/expected_head_sha:plan.expectedHeadSha/);assert.match(j,/cancel-in-progress: false/);assert.doesNotMatch(j,/force: true|pulls\.merge\(/);});
+test('sequence refresh runs only on explicit owner dispatch from main',()=>{
+ const y=readFileSync(new URL('../.github/workflows/lane-ops-audit.yml',import.meta.url),'utf8');
+ const j=y.split('\n  sequenced-pr-refresh:\n')[1];
+ assert.ok(j);
+ assert.doesNotMatch(j,/workflow_run|schedule|force: true|pulls\.merge\(/);
+ assert.match(j,/github\.event_name == 'workflow_dispatch'/);
+ assert.match(j,/inputs\.ops_task == 'sequenced-pr-refresh'/);
+ assert.match(j,/github\.actor_id == '308995719'/);
+ assert.match(j,/github\.triggering_actor == 'michaeljwilliams0123'/);
+ assert.match(j,/github\.ref == 'refs\/heads\/main'/);
+ assert.match(j,/expected_head_sha:plan.expectedHeadSha/);
+ assert.match(j,/cancel-in-progress: false/);
+});

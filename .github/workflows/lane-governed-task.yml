@@ -49,7 +49,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Install Playwright for browser objectives
         if: contains(inputs.request, 'browser.check') || contains(inputs.request, 'browser.action') || contains(inputs.request, 'browser.external-write') || (github.event_name == 'issues' && (github.event.issue.title == '[Ultron Worker] Browser execution' || github.event.issue.title == '[Ultron Worker] Browser external acceptance'))
         run: |

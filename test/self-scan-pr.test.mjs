@@ -120,7 +120,11 @@ test('Self scan and slash command handoff open Actions workflow, not Issues',asy
   const workflow=legacyView('self-scan-pr.yml');
   assert.match(app,/Self-scan/);
   assert.doesNotMatch(legacy,/cron:/);
-  assert.match(workflow,/cron: '17 \* \* \* \*'/);
+  assert.doesNotMatch(workflow,/cron:|github\.event_name == 'schedule'/);
+  assert.match(workflow,/inputs\.ops_task == 'self-scan-pr'/);
+  assert.match(workflow,/github\.ref == 'refs\/heads\/main'/);
+  assert.match(workflow,/github\.actor_id == '308995719'/);
+  assert.match(workflow,/github\.triggering_actor == 'michaeljwilliams0123'/);
   assert.match(workflow,/pull-requests: write/);
   assert.doesNotMatch(workflow,/issues: write/);
 });

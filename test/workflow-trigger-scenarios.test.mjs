@@ -8,23 +8,21 @@ const dir=new URL('../.github/workflows/',import.meta.url);
 const actual=readdirSync(dir).filter(x=>x.endsWith('.yml')).sort();
 const source=name=>readFileSync(new URL(name,dir),'utf8');
 const spec={
-  'composio-v3.yml':{triggers:['workflow_dispatch'],jobs:['isolated-sdk']},
-  'contract-validation.yml':{triggers:['pull_request','push','workflow_dispatch'],jobs:['validate']},
-  'secret-isolation.yml':{triggers:['workflow_dispatch'],jobs:['source-secret-audit']},
+  'ultron-core.yml':{triggers:['workflow_run','schedule','workflow_dispatch'],jobs:['verify','audit','sync','repair']},
+  'production-sync.yml':{triggers:['workflow_call'],jobs:['audit','mirror']},
   'cloud-pr.yml':{triggers:['workflow_call','issues'],jobs:['create-pr']},
-  'council-debate.yml':{triggers:['issues','pull_request','workflow_call','workflow_dispatch'],jobs:['council-debate','prove','prove-members','verify-principal']},
+  'council-debate.yml':{triggers:['issues','workflow_call','workflow_dispatch'],jobs:['council-debate','prove','prove-members','verify-principal']},
   'council-deep-reasoning.yml':{triggers:['workflow_dispatch'],jobs:['council-deep-reasoning']},
   'council-required-status.yml':{triggers:['pull_request_target','issue_comment','workflow_run','workflow_dispatch'],jobs:['trusted-council-status']},
   'lane-governed-task.yml':{triggers:['issues','workflow_dispatch'],jobs:['work']},
-  'lane-lab-evidence.yml':{triggers:['workflow_dispatch'],jobs:['heldout-evaluation','cpu-evaluation','generate','publish','held-out']},
-  'lane-ops-audit.yml':{triggers:['workflow_run','pull_request','schedule','workflow_dispatch'],jobs:['audit','self-scan-pr','mirror','reef-runtime-probe','diagnose','act','reconcile','council-hold-remediation','reap-stale-queued-runs','sequenced-pr-refresh']},
+  'lane-lab-evidence.yml':{triggers:['workflow_dispatch'],jobs:['held-out']},
+  'lane-ops-audit.yml':{triggers:['workflow_call','pull_request','workflow_dispatch'],jobs:['self-scan-pr','reef-runtime-probe','diagnose','act','reconcile','council-hold-remediation','reap-stale-queued-runs','sequenced-pr-refresh']},
   'lane-owner-canary.yml':{triggers:['workflow_dispatch'],jobs:['read-only','one-branch','inspect-or-verify','marker-write','secondary-admin-verify','admin-operator-verify','verify']},
-  'owner-comment-router.yml':{triggers:['issue_comment','pull_request_review_comment','issues','workflow_dispatch'],jobs:['cloud','pr-conversation','issue-implementation','council-command','codex-trigger-audit','public-chat','handoff-wake']},
-  'release-authorize.yml':{triggers:['workflow_dispatch','workflow_run','schedule'],jobs:['authorize-release-receipt']},
-  'universal-loop.yml':{triggers:['workflow_call','workflow_dispatch'],jobs:['prepare-list','execute-loop','dispatch-contract']},
-  'verify.yml':{triggers:['push','pull_request','workflow_dispatch'],jobs:['source-preflight','regression-a','regression-b','integration','test','attested-receipt','fixed-comparison']},
+  'owner-comment-router.yml':{triggers:['issue_comment','pull_request_review_comment','issues','workflow_dispatch'],jobs:['cloud','pr-conversation','issue-implementation','council-command','codex-trigger-audit','handoff-wake']},
+  'release-authorize.yml':{triggers:['workflow_dispatch'],jobs:['authorize-release-receipt']},
+  'verify.yml':{triggers:['push','pull_request','workflow_dispatch','workflow_call'],jobs:['test','attested-receipt','fixed-comparison']},
 };
-test('eight canonical lanes, Council gate and two manual verification utilities',()=>{
+test('only the approved private repository workflows are active',()=>{
   assert.deepEqual(actual,Object.keys(spec).sort());
 });
 for(const [name,entry] of Object.entries(spec)){
@@ -41,7 +39,7 @@ test('all active hosted jobs pin Ubuntu 24.04 instead of moving ubuntu-latest',(
   for(const file of actual){
     const labels=[...source(file).matchAll(/^\s+runs-on:\s*(\S+)/gm)].map(x=>x[1]);
     for(const label of labels)assert.equal(label,'ubuntu-24.04',file+' uses '+label);
-    assert.ok(labels.length>0||file==='cloud-pr.yml',file+' missing hosted runner');
+    assert.ok(labels.length>0||file==='ultron-core.yml',file+' missing hosted runner');
   }
 });
 test('all workload identities retain narrow per-job OIDC allowlists',()=>{
@@ -80,8 +78,8 @@ test('owner canary is manually dispatched with read-only defaults and distinct w
 test('self-repair cannot act without explicit enabled setting and diagnostic consent',()=>{
   const s=source('lane-ops-audit.yml');
   assert.match(s,/needs\.diagnose\.outputs\.act == 'true' && vars\.ULTRON_SELF_REPAIR_MODE == 'act'/);
-  assert.match(s,/github\.event\.workflow_run\.conclusion == 'success'/);
-  assert.match(s,/workflow_run:\n    workflows: \["Ultron core verification"\]/);
+  assert.match(s,/workflow_run\.workflow_id == 388875616/);
+  assert.match(source('ultron-core.yml'),/workflow_run:\n    workflows: \["Ultron core verification"\]/);
 });
 test('governed worker requires owner and pinned main branch for write-capable execution',()=>{
   const s=source('lane-governed-task.yml');

@@ -25,7 +25,7 @@ For independent GitHub and Work execution evidence, see [Codex lane evidence](do
 |---|---|---|---|
 | Read-only objectives | GitHub Actions | Read-only commands, at most three steps; hosted issue receipts | `/repo inspect` observed on issue #10 at the reviewed baseline; other paths have automated coverage |
 | Durable hosted work | Existing Hatchable backend | PostgreSQL tasks/events, bounded recovery, owner stop and a scoped Mahoraga connector | #65–#67 are accepted only within their recorded scopes; broader operator authority remains separate |
-| Hourly self-scan PR | GitHub Actions | At minute 17 scans current `main` and creates or refreshes one report PR only when findings change | No Issues; skipped cron runs are not evidence of health |
+| On-demand self-scan PR | GitHub Actions | The owner scans current `main` and creates or refreshes one report PR only when findings change | No scheduled PR writes |
 | Local tools | Loopback Node | Same shared commands, persisted objectives and receipts | Automated HTTP coverage; owner-device acceptance outstanding |
 | Model responses | Optional Ollama or browser WebGPU | Bounded, unverified generated text | Provider availability is checked at activation; no hosted cloud LLM |
 | Browser memory | Opt-in encrypted vault | History, feedback, plans, encrypted import/export | Device-local; manual transfer rather than automatic synchronization |
@@ -54,11 +54,11 @@ A receipt records its schema, task digest, issue number, timestamp, run ID/link,
 
 Issue replay scans up to 1,000 comments and suppresses execution only for a bot-authored, parsed successful receipt for the same task digest. Incomplete audits fail closed. Failed and partial read-only attempts may be manually rerun up to a three-attempt budget; duplicate comments for one Actions attempt count once. A blocked objective is terminal and cannot be replayed into execution. This GitHub issue-task lane does not schedule automatic retries. The separate Hatchable worker has bounded eligible retries; sent or uncertain external writes remain readback-only. Each v2 receipt records the attempt ordinal, budget and retry disposition, while replay remains compatible with v1 receipts. Each posted receipt is reread directly by comment ID and checked for exact content and bot author. If a post may have succeeded but read-back fails, inspect the issue before retrying.
 
-Actions are asynchronous, quota-limited and ephemeral. An hourly heartbeat is not a durable queue or an always-running reasoning agent. Issue closure does not cancel a running workflow; use GitHub Actions cancellation and inspect whether a receipt was already posted. A missing scheduled run is unknown, not a success. Cloud source edits exist only on admitted owner-authored Ultron PR branches through exact-context manifests or bounded CPU proposals; no autonomous merge, deployment, or unattended agent pipeline is implemented.
+Actions are asynchronous, quota-limited and ephemeral. Issue closure does not cancel a running workflow; use GitHub Actions cancellation and inspect whether a receipt was already posted. A missing scheduled run is unknown, not a success. Cloud source edits exist only on admitted owner-authored Ultron PR branches through exact-context manifests or bounded CPU proposals; no autonomous merge, deployment, or unattended agent pipeline is implemented.
 
 ## Optional local runtime
 
-Requires Node.js 20+; no npm install is needed. CI uses Node.js 22.
+Requires Node.js 20+; no npm install is needed. CI uses Node.js 24.
 
 ```bash
 node src/server.mjs
@@ -106,7 +106,9 @@ node scripts/verify.mjs
 bash scripts/lint-workflows.sh
 ```
 
-Local `node scripts/verify.mjs` syntax-checks JavaScript modules in `src`, `docs`, `scripts` and `test`, verifies Git-backed hubs, and runs the regression suite. CI additionally performs a script-disabled clean install, checks the production dependency graph against the graph recorded in [Verify run 39706366720](https://github.com/michaeljwilliams0123/Ultron.MW/actions/runs/39706366720), runs a fresh npm audit, imports the pinned Transformers runtime, and executes the PostgreSQL acceptance cases. Dependency changes fail closed until a fresh audit deliberately updates the baseline; the graph fingerprint alone does not detect later advisories. Workflow lint uses an official actionlint release with a committed SHA-256 digest. Every PR and every push to `main` runs verification without path filters; checkout uses the exact PR head, pinned action SHAs and no persisted Git credentials. PR checks validate the head, not a simulated merge result, so reverify after base-branch changes.
+CI runs the protected `test` check for pushes to `main` and PR source changes targeting `main`. Verify uses a single locked install, source and workflow checks, a dependency audit, repair smoke tests and path-specific documentation and Worker checks. The larger regression, PostgreSQL and SDK suites require a manual `thorough` run on `main`. Run `node scripts/verify.mjs` locally for the full source regression suite.
+
+[Ultron Universal Pipeline](.github/workflows/ultron-core.yml) routes completed main verification, scheduled observations and owner dispatches. See the [workflow guide](docs/WORKFLOW-CHEAT-SHEET.md) for production permissions, evidence and recovery.
 
 **Repository settings remain separate:** an owner-authenticated GitHub API read-back on 2026-10-22 recorded required Actions `test` with strict up-to-date branches, administrator enforcement, linear history, and disabled force pushes/deletions. That read reported zero required approving reviews, no required conversation resolution or signed commits, no actor restrictions, and no additional rulesets. These are dated observations; reread protection immediately before a protected merge. See [`docs/verification/BASELINE-2026-10-19.md`](docs/verification/BASELINE-2026-10-19.md) and [issue #32](https://github.com/michaeljwilliams0123/Ultron.MW/issues/32) for historical release evidence, and [current acceptance status](docs/ACCEPTANCE-STATUS.md) for the live milestone dispositions.
 
@@ -181,11 +183,11 @@ Up to eight distinct source-file edits or creations (`{"path":"src/new.mjs","cre
 
 ## Operational self-awareness (self-observation, not consciousness)
 
-Use **Self scan → PR** or enter `/self scan` in the console to open the native GitHub Actions self-scan workflow (owner presses **Run workflow**). Source observations create or update a single actionable report PR targeting `main` rather than an Issue. The hourly schedule runs the same publisher. Each report binds current `main`, source tree, observed route-source blobs and a fingerprint, then explicitly identifies **unknown** live runtime, provider and independent-learning readiness. On local Node the report uses a local content digest rather than pretending to know the canonical Git commit. A self-scan is not autonomous code generation, live inference, subjective awareness, or proof that AI intelligence improved. See [Mahoraga's source-grounded failure lessons](docs/MAHORAGA-SELF-OBSERVATION-LESSONS.md).
+Use **Self scan → PR** or enter `/self scan` in the console to open the native GitHub Actions self-scan workflow (owner presses **Run workflow**). Source observations create or update a single actionable report PR targeting `main` rather than an Issue. Each report binds current `main`, source tree, observed route-source blobs and a fingerprint, then explicitly identifies **unknown** live runtime, provider and independent-learning readiness. On local Node the report uses a local content digest rather than pretending to know the canonical Git commit. A self-scan is not autonomous code generation, live inference, subjective awareness, or proof that AI intelligence improved. See [Mahoraga's source-grounded failure lessons](docs/MAHORAGA-SELF-OBSERVATION-LESSONS.md).
 
 ## Self-scan findings PR lifecycle
 
-- Workflow: [Ultron ops audit lane, job `self-scan-pr`](https://github.com/michaeljwilliams0123/Ultron.MW/actions/workflows/lane-ops-audit.yml) (formerly `self-scan-pr.yml`; see [the cheat-sheet](docs/WORKFLOW-CHEAT-SHEET.md)). This is the only scheduled self-scan publisher; the legacy issue-based hourly schedule is removed.
+- Workflow: [Ultron ops audit lane, job `self-scan-pr`](https://github.com/michaeljwilliams0123/Ultron.MW/actions/workflows/lane-ops-audit.yml) (formerly `self-scan-pr.yml`; see [the cheat-sheet](docs/WORKFLOW-CHEAT-SHEET.md)). The owner starts publication on demand.
 - Verified source snapshot: scan compares exact GitHub `main` SHA, source-tree SHA, route-file blob SHAs, and rechecks `main`. Report includes the observed SHA, timestamp, check results, material gaps and proposed follow-ups.
 - Publication: creates `reports/self-scan/current.md` in a separate `ultron/self-scan-*` branch, creates a non-draft PR with base `main`, and dispatches the existing Verify workflow.
 - Noise control: identical material findings generate no new branch or PR, an open scan PR is refreshed with changed findings, and identical findings already merged on `main` are not republished. The generated report file is excluded from the scan inventory fingerprint so its own merge cannot trigger a recurring loop.
@@ -207,7 +209,7 @@ See [PR Conversation Brain](docs/PR-CONVERSATION-BRAIN.md) for commands and boun
 
 Ultron does not rely solely on GitHub chaining a `workflow_run` event after its own GITHUB_TOKEN dispatch. During `@ultron verify`, a valid source patch, or an accepted CPU model edit, the PR brain correlates a newly started Verify run to its precise branch and commit. It polls for an independently read-back terminal result, then replies with the actual conclusion and Actions run URL, or explicitly reports pending. The redundant completion-webhook feedback workflow was retired after a permissions failure; the direct PR conversation polling route is now authoritative.
 
-The hourly self-scan now also reads exact-current-main Verify metadata and distinguishes observed passing/failing CI from missing evidence. This can actually eliminate the `ci-head-unobserved` finding after an independently checked run; it does **not** imply production/runtime/learning readiness. See [PR Conversation Brain](docs/PR-CONVERSATION-BRAIN.md).
+The on-demand self-scan reads exact-current-main Verify metadata and distinguishes observed passing/failing CI from missing evidence. This can actually eliminate the `ci-head-unobserved` finding after an independently checked run; it does **not** imply production/runtime/learning readiness. See [PR Conversation Brain](docs/PR-CONVERSATION-BRAIN.md).
 
 ## Bounded self-healing for model-generated changes
 

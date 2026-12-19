@@ -1,6 +1,6 @@
 name: Ultron owner comment router
 # Council lane 'comment-router' (Companion). One front door for owner
-# comments. Also absorbs codex-trigger-audit.yml, inline-pr-chat.yml and
+# comments. Also absorbs codex-trigger-audit.yml and
 # pr-brain.yml (inline here; pull_request_review_comment kept) and the hosted
 # objective job of cloud-objective.yml (inline as `cloud`).
 on:
@@ -27,6 +27,7 @@ jobs:
       (
       github.repository == 'michaeljwilliams0123/Ultron.MW' &&
       github.actor == 'michaeljwilliams0123' &&
+      github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event_name == 'issues' &&
         github.event.issue.user.login == 'michaeljwilliams0123' &&
@@ -53,7 +54,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Validate hosted executor
         run: |
           node --check src/cloud-cycle.mjs
@@ -66,21 +67,6 @@ jobs:
 
   pr-conversation:
     if: >-
-      (github.event_name == 'pull_request_review_comment' || (
-      github.repository == 'michaeljwilliams0123/Ultron.MW' &&
-      github.actor == 'michaeljwilliams0123' &&
-      github.event.comment.user.login == 'michaeljwilliams0123' &&
-      github.event.issue.pull_request != null &&
-      github.event.issue.state == 'open' &&
-      !startsWith(github.event.comment.body, '@coderabbitai') &&
-      !startsWith(github.event.comment.body, '/council') &&
-      !startsWith(github.event.comment.body, '/codex run ') &&
-      !startsWith(github.event.comment.body, '@ultron chat ') &&
-      github.event.comment.body != '@michaeljwilliams0123ultron' &&
-      github.event.comment.body != '@ultron-codex' &&
-      github.event.comment.body != '@destiny-codex'
-      )) &&
-      (
       github.repository == 'michaeljwilliams0123/Ultron.MW' &&
       github.actor == 'michaeljwilliams0123' &&
       github.event.comment.user.login == 'michaeljwilliams0123' &&
@@ -89,11 +75,16 @@ jobs:
       !startsWith(github.event.comment.body, '@ultron chat ') &&
       ((github.event_name == 'issue_comment' &&
         github.event.issue.pull_request != null &&
-        github.event.issue.state == 'open') ||
+        github.event.issue.state == 'open' &&
+        !startsWith(github.event.comment.body, '/council') &&
+        !startsWith(github.event.comment.body, '/codex run ') &&
+        github.event.comment.body != '@michaeljwilliams0123ultron' &&
+        github.event.comment.body != '@ultron-codex' &&
+        github.event.comment.body != '@destiny-codex') ||
        (github.event_name == 'pull_request_review_comment' &&
         github.event.pull_request.number > 0 &&
+        github.event.pull_request.base.ref == 'main' &&
         github.event.pull_request.state == 'open'))
-      )
     concurrency:
       group: ultron-pr-brain-${{ github.event.issue.number || github.event.pull_request.number || github.run_id }}-pr-conversation
       cancel-in-progress: false
@@ -113,7 +104,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Validate PR conversation source
         run: |
           node --check src/pr-brain.mjs
@@ -126,25 +117,10 @@ jobs:
           node --check src/framework-builder.mjs
           node --check src/framework-integration-runtime.mjs
           node --check src/capability-credentials.mjs
-      - name: Detect optional CPU model request
-        id: model-request
-        env:
-          ULTRON_COMMENT_BODY: ${{ github.event.comment.body }}
-        run: >-
-          node --input-type=module -e
-          "import {needsPrModelRuntime} from './src/pr-brain.mjs';
-          process.stdout.write('needed='+needsPrModelRuntime(process.env.ULTRON_COMMENT_BODY));"
-          >> "$GITHUB_OUTPUT"
-      - name: Install locked CPU inference runtime for explicit owner implementation requests
-        if: >-
-          github.event.repository.private == false &&
-          vars.ULTRON_MODEL_PROVIDER != 'openai' &&
-          steps.model-request.outputs.needed == 'true'
-        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Route PR comment through Ultron brain
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ULTRON_PUBLIC_CPU_INFERENCE: ${{ github.event.repository.private == false && 'enabled' || 'disabled' }}
+          ULTRON_PUBLIC_CPU_INFERENCE: disabled
           ULTRON_MODEL_PROVIDER: ${{ vars.ULTRON_MODEL_PROVIDER || 'local-cpu' }}
           ULTRON_MODEL: ${{ vars.ULTRON_MODEL || 'gpt-6.1-sol' }}
           OPENAI_API_KEY: ${{ secrets.ULTRON_OPENAI_API_KEY }}
@@ -175,13 +151,18 @@ jobs:
     uses: ./.github/workflows/cloud-pr.yml
 
   council-command:
+    # The trusted status workflow owns authorization directives on PRs.
     if: >-
       (github.event_name == 'issue_comment') &&
       (
       github.repository == 'michaeljwilliams0123/Ultron.MW' &&
       github.actor == 'michaeljwilliams0123' &&
       github.event.comment.user.login == 'michaeljwilliams0123' &&
-      startsWith(github.event.comment.body, '/council')
+      startsWith(github.event.comment.body, '/council') &&
+      (github.event.issue.pull_request == null ||
+       (!startsWith(github.event.comment.body, '/council authorize ') &&
+        !startsWith(github.event.comment.body, '/council override ') &&
+        !startsWith(github.event.comment.body, '/council recheck')))
       )
     permissions:
       contents: read
@@ -219,56 +200,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Audit exact owner request and branch evidence without external dispatch
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/codex-trigger-audit.mjs
-
-  public-chat:
-    if: >-
-      (github.event_name == 'issue_comment') &&
-      (
-      github.repository == 'michaeljwilliams0123/Ultron.MW' &&
-      github.event.repository.private == false &&
-      (github.actor == 'michaeljwilliams0123' ||
-       github.actor == 'michaeljwilliams0123ultron') &&
-      github.event.comment.user.login == github.actor &&
-      github.event.issue.pull_request != null &&
-      github.event.issue.state == 'open' &&
-      startsWith(github.event.comment.body, '@ultron chat ')
-      )
-    concurrency:
-      group: ultron-public-chat-${{ github.event.issue.number || github.run_id }}-public-chat
-      cancel-in-progress: false
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    permissions:
-      contents: read
-      issues: write
-      pull-requests: write
-    steps:
-      - name: Configure Git bare-repository policy
-        run: git config --global safe.bareRepository explicit
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: main
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '22'
-      - name: Install pinned public CPU inference dependencies
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Check handler and regression tests
-        run: |
-          node --check src/github-inline-chat.mjs
-          node --test test/github-inline-chat.test.mjs
-      - name: Reply via free CPU only (never invoke Codex or OpenAI API)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ULTRON_PUBLIC_CPU_INFERENCE: enabled
-        run: node src/github-inline-chat.mjs
 
   handoff-wake:
     if: >-
@@ -293,7 +229,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Admit signed read-only wake-up
         env:
           GITHUB_TOKEN: ${{ github.token }}

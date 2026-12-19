@@ -1,0 +1,130 @@
+name: Ultron production audit and sync
+# Called from ultron-core only. The caller's event, workflow ref and SHA stay visible.
+on:
+  workflow_call:
+    inputs:
+      ops_task:
+        required: true
+        type: string
+    secrets:
+      ULTRON_GITLAB_MIRROR_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ultron-production-${{ inputs.ops_task }}
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: >-
+      github.repository == 'michaeljwilliams0123/Ultron.MW' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == 'michaeljwilliams0123/Ultron.MW/.github/workflows/ultron-core.yml@refs/heads/main' &&
+      inputs.ops_task == 'live-acceptance-audit' &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' &&
+       github.actor_id == '308995719' &&
+       github.triggering_actor == 'michaeljwilliams0123'))
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Configure Git bare-repository policy
+        run: git config --global safe.bareRepository explicit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - name: Validate audit syntax and invariants
+        run: |
+          node --check src/live-acceptance-audit.mjs
+          node --check scripts/live-acceptance-audit.mjs
+          node --test test/live-acceptance-audit.test.mjs
+      - name: Observe exact GitHub main, Pages, and Hatchable boundaries
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/live-acceptance-audit.mjs
+      - name: Publish non-sensitive evidence artifact
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: live-public-acceptance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/live-acceptance/
+          if-no-files-found: warn
+          retention-days: 7
+
+  mirror:
+    # Disabled until owner adds a scoped secret and explicitly enables the variable.
+    if: >-
+      github.repository == 'michaeljwilliams0123/Ultron.MW' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == 'michaeljwilliams0123/Ultron.MW/.github/workflows/ultron-core.yml@refs/heads/main' &&
+      inputs.ops_task == 'gitlab-mirror' &&
+      vars.ULTRON_GITLAB_MIRROR_ENABLED == 'true' &&
+      ((github.event_name == 'workflow_dispatch' &&
+       github.actor_id == '308995719' &&
+       github.triggering_actor == 'michaeljwilliams0123') ||
+       (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.workflow_id == 388875616 &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.id == 1424939667 &&
+       github.event.workflow_run.head_sha == github.sha &&
+       github.event.workflow_run.conclusion == 'success'))
+    environment: production
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Configure Git bare-repository policy
+        run: git config --global safe.bareRepository explicit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm independent successful Verify for exact main commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          candidate="$(git rev-parse HEAD)"
+          test "$candidate" = "$GITHUB_SHA"
+          if ! gh api "repos/$GITHUB_REPOSITORY/actions/workflows/verify.yml/runs?branch=main&event=push&head_sha=$candidate&per_page=1" |
+            jq -e --arg sha "$candidate" '
+              .workflow_runs[0] |
+              .workflow_id == 388875616 and .head_repository.id == 1424939667 and
+              .head_sha == $sha and .head_branch == "main" and .event == "push" and
+              .status == "completed" and .conclusion == "success"' >/dev/null; then
+            echo "BLOCKED: no successful independent main Verify for exact SHA $candidate" >&2
+            exit 1
+          fi
+      - name: Verify canonical head then fast-forward GitLab with exact SHA readback
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITLAB_TOKEN: ${{ secrets.ULTRON_GITLAB_MIRROR_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${GITHUB_TOKEN:?GitHub read token missing}" "${GITLAB_TOKEN:?GitLab mirror token missing}"
+          github_auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          mirror_auth="$(printf 'oauth2:%s' "$GITLAB_TOKEN" | base64 -w0)"
+          printf '::add-mask::%s\n' "$github_auth" "$mirror_auth"
+          unset GITHUB_TOKEN GITLAB_TOKEN
+          export GIT_CONFIG_COUNT=2
+          export GIT_CONFIG_KEY_0=http.https://github.com/michaeljwilliams0123/Ultron.MW.git.extraheader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $github_auth"
+          export GIT_CONFIG_KEY_1=http.https://gitlab.com/michaelj.williams0123/Ultron.MW.git.extraheader
+          export GIT_CONFIG_VALUE_1="AUTHORIZATION: basic $mirror_auth"
+          bash scripts/mirror-gitlab.sh https://gitlab.com/michaelj.williams0123/Ultron.MW.git https://github.com/michaeljwilliams0123/Ultron.MW.git
