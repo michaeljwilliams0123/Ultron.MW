@@ -6,6 +6,7 @@ export const RETAINED_ROUTES = Object.freeze([
   '.github/workflows/verify.yml', '.github/workflows/owner-comment-router.yml',
   '.github/workflows/cloud-pr.yml', '.github/workflows/lane-governed-task.yml',
   '.github/workflows/lane-ops-audit.yml',
+  '.github/workflows/ultron-core.yml', '.github/workflows/production-sync.yml',
   'docs/app.js', 'docs/index.html', 'scripts/mirror-gitlab.sh',
   'gitbook-docs.yaml', 'gitbook/.gitbook.yaml',
 ]);

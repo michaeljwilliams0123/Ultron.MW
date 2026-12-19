@@ -20,11 +20,13 @@ test('dispatch sends only a signed canonical SHA; no receipt claims or arbitrary
  assert.equal(result.status,'dispatched');assert.equal(calls,1);
  await assert.rejects(dispatchReleaseAuthorization({origin:'https://other.example',secret:'x'.repeat(40),sourceSha:sha,fetchImpl:()=>{throw Error('must not fetch')}}));
 });
-test('backup triggers are native, bounded and do not consume untrusted run artifacts',()=>{
+test('release authorization accepts only gated main dispatch without periodic or post-CI duplicates',()=>{
  const workflow=readFileSync(new URL('../.github/workflows/release-authorize.yml',import.meta.url),'utf8');
- assert.match(workflow,/workflow_run:/);assert.match(workflow,/schedule:/);
- assert.match(workflow,/Ultron core verification/);assert.match(workflow,/head_repository\.id/);
- assert.match(workflow,/concurrency:/);assert.doesNotMatch(workflow,/download-artifact/);
+ assert.match(workflow,/^  workflow_dispatch:/m);
+ assert.match(workflow,/github\.repository_id == '1424939667'/);
+ assert.match(workflow,/github\.ref == 'refs\/heads\/main'/);
+ assert.match(workflow,/concurrency:/);
+ assert.doesNotMatch(workflow,/workflow_run:|schedule:|download-artifact/);
 });
 
 import {discoverAutonomousReleaseManifest} from '../cloud/hatchable/lib/autonomous-release-manifest.js';

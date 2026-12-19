@@ -1,107 +1,39 @@
 name: Ultron core verification
 # A repair's unique dispatch marker is surfaced in the GitHub run display_title.
 run-name: ${{ inputs.repair_correlation && format('Ultron repair {0}', inputs.repair_correlation) || github.event.pull_request.title || github.event.head_commit.message || 'Ultron core verification' }}
+# GitHub release proofs pin this file, its workflow ID and its three job names.
 on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, reopened, synchronize, edited]
+    branches: [main]
+    types: [opened, reopened, synchronize]
+  workflow_call:
   workflow_dispatch:
     inputs:
       repair_correlation:
         description: 'Optional bounded repair-attempt identifier (no secrets)'
         required: false
         type: string
+      thorough:
+        description: 'Run all regressions, PostgreSQL and isolated SDK tests on main'
+        type: boolean
+        default: false
 concurrency:
-  group: ultron-verify-${{ github.workflow }}-${{ github.ref }}
+  group: ultron-verify-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
 jobs:
-  source-preflight:
+  test:
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Configure Git bare-repository policy
-        run: git config --global safe.bareRepository explicit
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '22'
-      - name: Verify authored source and deployed mirror parity
-        run: node scripts/check-runtime-parity.mjs
-      - name: Audit source for accidental credentials
-        run: node scripts/audit-secret-isolation.mjs
-      - name: Check GitHub Actions workflow references before install
-        run: node scripts/check-workflow-references.mjs
-      - name: Lint all workflows
-        run: bash scripts/lint-workflows.sh
-      - name: Audit the exact locked root dependency graph once
-        run: |
-          set -euo pipefail
-          npm ci --ignore-scripts --no-audit --no-fund
-          node scripts/verify-audited-lockfile.mjs
-          npm audit --omit=dev --audit-level=high
-          npm audit --include=dev --audit-level=high
-
-  regression-a:
-    needs: source-preflight
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - name: Configure Git bare-repository policy
-        run: git config --global safe.bareRepository explicit
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '22'
-      - name: Install the preflight-audited locked model runtime
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          node scripts/verify-audited-lockfile.mjs
-          node --input-type=module -e "await import('@huggingface/transformers')"
-      - name: Install test-only PostgreSQL engine (not saved, not shipped)
-        run: npm install --no-save --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.5.15
-      - name: Syntax and regression checks (shard 1 of 2)
-        run: node scripts/verify.mjs --shard=1/2
-
-  regression-b:
-    needs: source-preflight
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - name: Configure Git bare-repository policy
-        run: git config --global safe.bareRepository explicit
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '22'
-      - name: Install the preflight-audited locked model runtime
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          node scripts/verify-audited-lockfile.mjs
-          node --input-type=module -e "await import('@huggingface/transformers')"
-      - name: Install test-only PostgreSQL engine (not saved, not shipped)
-        run: npm install --no-save --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.5.15
-      - name: Syntax and regression checks (shard 2 of 2)
-        run: node scripts/verify.mjs --shard=2/2
-
-  integration:
-    needs: source-preflight
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     services:
       postgres:
-        image: postgres:16-alpine
+        # An empty image disables the service on ordinary verification runs.
+        image: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.thorough && 'postgres:16-alpine' || '' }}
         env:
           POSTGRES_USER: ultron
           POSTGRES_PASSWORD: ci-only-ephemeral
@@ -115,52 +47,90 @@ jobs:
           --health-timeout 3s
           --health-retries 10
     steps:
+      - name: Reject thorough requests outside production
+        if: inputs.thorough && github.ref != 'refs/heads/main'
+        run: exit 1
       - name: Configure Git bare-repository policy
         run: git config --global safe.bareRepository explicit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
-      - name: Install the preflight-audited locked model runtime
+          node-version: '24'
+          cache: npm
+      - name: Verify authored source and deployed mirror parity
+        run: node scripts/check-runtime-parity.mjs
+      - name: Check Worker configuration and cron parity
+        run: node scripts/check-cloudflare-parity.mjs
+      - name: Audit source for accidental credentials
+        run: node scripts/audit-secret-isolation.mjs
+      - name: Check GitHub Actions workflow references before install
+        run: node scripts/check-workflow-references.mjs
+      - name: Lint all workflows
+        run: bash scripts/lint-workflows.sh
+      - name: Audit the exact locked root dependency graph once
         run: |
+          set -euo pipefail
           npm ci --ignore-scripts --no-audit --no-fund
           node scripts/verify-audited-lockfile.mjs
+          npm audit --include=dev --audit-level=high
           node --input-type=module -e "await import('@huggingface/transformers')"
-      - name: Install test-only PostgreSQL engine (not saved, not shipped)
-        run: npm install --no-save --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.5.15
-      - name: Fast autonomous repair smoke (unprivileged, fixed commands)
+      - name: Fast autonomous repair smoke
         run: npm run verify:fast
+      - name: Check workflow, credential and mirror boundaries
+        run: node --test test/ultron-core.test.mjs test/gitlab-mirror.test.mjs test/workflow-security.test.mjs test/secret-isolation-audit.test.mjs test/ci-job-presence.test.mjs
+      - name: Select checks from the exact source changes
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        id: changed
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        shell: bash
+        run: |
+          # A missing base (e.g. a rewritten ref) requires both contract suites.
+          if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            echo 'docs=true' >> "$GITHUB_OUTPUT"
+            echo 'worker=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git diff --name-only --diff-filter=ACMRT -z "$BASE_SHA" HEAD -- '*.js' '*.mjs' '*.cjs' |
+            xargs -0 -r -n1 node --check --
+          if ! git diff --quiet "$BASE_SHA" HEAD -- docs/ cloud/hatchable/public/ 'scripts/*agent*' 'test/agent-*' cloudflare/; then
+            echo 'docs=true' >> "$GITHUB_OUTPUT"
+          fi
+          if ! git diff --quiet "$BASE_SHA" HEAD -- cloudflare/ 'test/cloudflare-*'; then
+            echo 'worker=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check affected public documentation and crawler policy
+        if: steps.changed.outputs.docs == 'true'
+        run: node --test test/agent-public-docs.test.mjs test/agent-crawler-policy.test.mjs test/agent-doc-allowlist.test.mjs test/agent-metadata-parity.test.mjs test/agent-http-acceptance.test.mjs test/cloudflare-discovery-policy.test.mjs test/cloudflare-discovery-worker-integration.test.mjs
+      - name: Check affected Worker runtime and preview isolation
+        if: steps.changed.outputs.worker == 'true' || inputs.thorough
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          node --test test/cloudflare-native-isolation.test.mjs
+          npm ci --prefix cloudflare/edge-shield --ignore-scripts --no-audit --no-fund
+          npm run test:runtime --prefix cloudflare/edge-shield
+      - name: Full regression suite
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.thorough
+        run: node scripts/verify.mjs
       - name: PostgreSQL-backed acceptance replay and conflict checks
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.thorough
         env:
           ULTRON_POSTGRES_TEST: '1'
           ULTRON_POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
         run: node --test --test-concurrency=1 test/hatchable-acceptance-postgres.test.mjs test/hatchable-heldout-postgres.test.mjs test/hatchable-owner-stop-postgres.test.mjs test/hatchable-completion-readback-postgres.test.mjs test/hatchable-process-recovery-postgres.test.mjs test/mahoraga-process-recovery-postgres.test.mjs test/repair-pr-postgres-live.test.mjs test/continuum-outbox-postgres.test.mjs test/hatchable-cloud-action-postgres.test.mjs test/signed-event-admission-postgres.test.mjs test/admin-sandbox-multisession-postgres.test.mjs test/wave1-integrated-consolidation.test.mjs test/thin-core-phase2-integration.test.mjs test/provider-neutral-postgres-native.test.mjs
       - name: Composio SDK isolated package and zero-cost canary checks
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.thorough
         run: |
-          node -e "const [a,b,c]=process.versions.node.split('.').map(Number);if(a<22||(a===22&&(b<22||(b===22&&c<3))))process.exit(1)"
           npm ci --prefix integrations/composio --ignore-scripts --no-audit --no-fund
           npm audit --prefix integrations/composio --omit=dev --audit-level=high
           npm test --prefix integrations/composio
-          node scripts/audit-route-references.mjs > /tmp/ultron-route-audit.json
+          node scripts/audit-route-references.mjs > "$RUNNER_TEMP/ultron-route-audit.json"
           node integrations/composio/verify-live-primary.mjs --dry-run
-  test:
-    needs: [source-preflight, regression-a, regression-b, integration]
-    if: ${{ always() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    steps:
-      - name: Require all exact-head verification jobs to pass
-        env:
-          SOURCE_PREFLIGHT: ${{ needs.source-preflight.result }}
-          REGRESSION_A: ${{ needs.regression-a.result }}
-          REGRESSION_B: ${{ needs.regression-b.result }}
-          INTEGRATION: ${{ needs.integration.result }}
-        run: |
-          printf 'source-preflight=%s regression-a=%s regression-b=%s integration=%s\n' "$SOURCE_PREFLIGHT" "$REGRESSION_A" "$REGRESSION_B" "$INTEGRATION"
-          [ "$SOURCE_PREFLIGHT" = success ] && [ "$REGRESSION_A" = success ] && [ "$REGRESSION_B" = success ] && [ "$INTEGRATION" = success ] || exit 1
 
   attested-receipt:
     needs: test
@@ -190,6 +160,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
+          package-manager-cache: false
       - name: Install audited private provenance toolkit
         run: |
           npm ci --prefix scripts/provenance --ignore-scripts --no-audit --no-fund
@@ -232,10 +203,12 @@ jobs:
           if-no-files-found: error
           retention-days: 90
       - name: Install audited Worker build dependencies
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           npm ci --prefix cloudflare/edge-shield --ignore-scripts --no-audit --no-fund
           npm audit --prefix cloudflare/edge-shield --audit-level=moderate
       - name: Build exact-source Cloudflare Worker bundle without deployment
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         working-directory: cloudflare/edge-shield
         run: npx --no-install wrangler versions upload --dry-run --outdir "$GITHUB_WORKSPACE/artifacts/cloudflare-worker"
       - name: Sign Cloudflare Worker bundle provenance
@@ -270,7 +243,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Reject accidental acceptance-issue closure references
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}

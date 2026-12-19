@@ -25,8 +25,8 @@ test('generated sitemaps list only the approved documentation, not operator rout
     assert.equal(u.search,'');
   }
 });
-test('existing zero-secret contract job explicitly checks docs and crawl policy',()=>{
-  const yml=readFileSync(new URL('../.github/workflows/contract-validation.yml',import.meta.url),'utf8');
+test('path-selected Verify job explicitly checks docs and crawl policy',()=>{
+  const yml=readFileSync(new URL('../.github/workflows/verify.yml',import.meta.url),'utf8');
   assert.match(yml,/run: node --test test\/agent-public-docs\.test\.mjs test\/agent-crawler-policy\.test\.mjs/);
 });
 test('all 42 scanner findings have unique, truthful dispositions',()=>{

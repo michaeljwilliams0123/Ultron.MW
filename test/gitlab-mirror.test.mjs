@@ -115,3 +115,52 @@ test('mirror action stays disabled until owner config and retains no checkout cr
     'exact-main verified status must precede any token-authenticated push');
 
 });
+test('private canonical read and mirror push use distinct masked credentials scoped to each repository',()=>{
+  const yml=legacyView('gitlab-mirror.yml');
+  const block=yml.split('- name: Verify canonical head then fast-forward GitLab')[1];
+  const step=block.split('run: |\n')[1].split('\n').map(line=>line.slice(10)).join('\n');
+  // Replace the final transport with local Git config lookups. Never contact a remote.
+  const inspect=`
+    bash() {
+      [[ "$1" == scripts/mirror-gitlab.sh ]]
+      git config --get-urlmatch http.extraheader "$2"
+      git config --get-urlmatch http.extraheader "$3"
+      if git config --get-urlmatch http.extraheader https://github.com/michaeljwilliams0123/other.git ||
+         git config --get-urlmatch http.extraheader https://gitlab.com/michaelj.williams0123/other.git
+      then exit 9; fi
+    }
+  `;
+  const execute=(github,gitlab)=>spawnSync(bash,['-c',inspect+step],{encoding:'utf8',
+    env:{PATH:process.env.PATH,GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1',
+      GITHUB_TOKEN:github,GITLAB_TOKEN:gitlab}});
+  const run=execute('read-fixture','push-fixture');
+  assert.equal(run.status,0,run.stderr);
+  const gitlab=Buffer.from('oauth2:push-fixture').toString('base64');
+  const github=Buffer.from('x-access-token:read-fixture').toString('base64');
+  const lines=run.stdout.trim().split('\n');
+  assert.deepEqual(lines.slice(0,2).sort(),['::add-mask::'+gitlab,'::add-mask::'+github].sort());
+  assert.deepEqual(lines.slice(2),['AUTHORIZATION: basic '+gitlab,'AUTHORIZATION: basic '+github]);
+  assert.notEqual(execute('','push-fixture').status,0);
+  assert.notEqual(execute('read-fixture','').status,0);
+  assert.match(block,/GITHUB_TOKEN: \$\{\{ github\.token \}\}/);
+});
+
+test('only the latest completed successful Verify for the exact private main SHA admits sync',()=>{
+  const block=legacyView('gitlab-mirror.yml').split('- name: Confirm independent successful Verify')[1];
+  const step=block.split('run: |\n')[1].split('\n      - name:')[0];
+  const verified={workflow_id:388875616,head_repository:{id:1424939667},head_sha:'a'.repeat(40),
+    head_branch:'main',event:'push',status:'completed',conclusion:'success'};
+  const check=runs=>spawnSync(bash,['-c',`
+    git() { printf '%s' "$GITHUB_SHA"; }
+    gh() { printf '%s' "$FIXTURE"; }
+    ${step}
+  `],{encoding:'utf8', env:{PATH:process.env.PATH,GITHUB_SHA:verified.head_sha,
+    GITHUB_REPOSITORY:'fixture',FIXTURE:JSON.stringify({workflow_runs:runs})}});
+  const allowed=check([verified]);
+  assert.equal(allowed.status,0,allowed.stderr);
+  assert.notEqual(check([]).status,0);
+  for(const override of [{workflow_id:1},{head_repository:{id:2}},{head_sha:'b'.repeat(40)},
+    {event:'pull_request'},{head_branch:'feature'},{status:'queued'},{conclusion:'failure'}]){
+    assert.notEqual(check([{...verified,...override},verified]).status,0,JSON.stringify(override));
+  }
+});

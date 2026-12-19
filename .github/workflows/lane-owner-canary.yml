@@ -86,7 +86,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Inspect exact owner and repository without mutation
         env:
           OWNER_CANARY_MODE: read
@@ -128,7 +128,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Attempt exactly one explicitly approved isolated ref creation
         env:
           OWNER_CANARY_MODE: create
@@ -171,7 +171,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Inspect canary branch or independently verify marker provenance
         env:
           OWNER_MATRIX_MODE: ${{ inputs.matrix_mode }}
@@ -216,7 +216,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Perform one separately approved non-forced ref update
         env:
           OWNER_MATRIX_MODE: marker
@@ -238,6 +238,7 @@ jobs:
 
   verify:
     if: >-
+      github.ref == 'refs/heads/main' && github.triggering_actor == 'michaeljwilliams0123' &&
       (github.event_name == 'workflow_dispatch' && inputs.canary_task == 'mahoraga-connection1026') &&
       (
       github.repository == 'michaeljwilliams0123/Ultron.MW' && github.actor == 'michaeljwilliams0123'
@@ -257,7 +258,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Validate Mahoraga fine-grained PAT without printing secret
         env:
           MAHORAGA_PAT: ${{ secrets.ULTRON_MAHORAGA_CONNECTION1026 }}
@@ -288,7 +289,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '20'
+          node-version: '24'
       - name: Verify scoped App token minting and canonical repository readback
         env:
           SECONDARY_ADMIN_APP_ID: ${{ vars.ULTRON_SECONDARY_ADMIN_APP_ID }}
@@ -319,7 +320,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Verify Admin Operator token minting and Admin Sandbox readback
         env:
           ADMIN_OPERATOR_APP_ID: ${{ vars.ULTRON_ADMIN_OPERATOR_APP_ID }}

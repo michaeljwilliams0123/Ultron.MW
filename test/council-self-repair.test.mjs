@@ -138,8 +138,15 @@ test('workflow is report-only by default, splits read and write jobs, never runs
   const [diagnose,act]=y.split('\n  act:\n');
   assert.doesNotMatch(diagnose,/: write/);
   assert.match(act,/issues: write/);
-  assert.equal((y.match(/ref: main/g)||[]).length,2);
-  assert.doesNotMatch(y,/pull_request_target|head_sha|head\.ref|\$\{\{ inputs\.run_id \}\}\s*$/m);
+  assert.equal((y.match(/ref: \$\{\{ github\.sha \}\}/g)||[]).length,2);
+  assert.match(diagnose,/github\.event\.workflow_run\.head_sha == github\.sha/);
+  assert.match(diagnose,/github\.event\.workflow_run\.workflow_id == 388875616/);
+  assert.match(diagnose,/github\.event\.workflow_run\.event == 'push'/);
+  assert.match(diagnose,/github\.event\.workflow_run\.head_repository\.id == 1424939667/);
+  assert.match(diagnose,/\.head_branch == "main"/);
+  assert.match(act,/RUN_ID: \$\{\{ needs\.diagnose\.outputs\.run_id \}\}/);
+  assert.match(act,/environment: production/);
+  assert.doesNotMatch(y,/pull_request_target|ref: .*head_sha|head\.ref|--sweep|\$\{\{ inputs\.run_id \}\}\s*$/m);
   assert.doesNotMatch(y,/GEMINI|GROQ|OPENAI/);
 });
 

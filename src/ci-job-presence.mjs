@@ -14,7 +14,7 @@ export const ATTESTED_PR_AUTHORS=Object.freeze([
 ]);
 export const VERIFY_WORKFLOW=Object.freeze({
   name:'Ultron core verification',path:'.github/workflows/verify.yml',
-  jobs:Object.freeze(['source-preflight','regression-a','regression-b','integration','test','attested-receipt','fixed-comparison']),
+  jobs:Object.freeze(['test','attested-receipt','fixed-comparison']),
 });
 /** Jobs verify.yml must create (and not skip) for one event. */
 export function expectedVerifyJobs({event,pullRequest}={}){
@@ -67,8 +67,8 @@ export function classifyVerifyRun({run,jobs,pullRequest,annotations=[]}={}){
     if(byName.has(job.name))return invalid('duplicate job name '+job.name); // fail closed
     byName.set(job.name,job);
   }
-  // Historical runs have only the stable aggregate. Once a parallel stage
-  // is observed, the complete new graph is required in the current attempt.
+  // Older sharded runs still require every prerequisite in that attempt.
+  // The current test job executes its steps directly.
   const parallel=['regression-a','regression-b','integration'];
   // Historical attempts predate the source-only job. When it is present,
   // inspect its conclusion directly in addition to the aggregate.

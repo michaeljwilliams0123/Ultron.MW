@@ -1,35 +1,35 @@
 name: Ultron ops audit lane
-# Council lane 'ops-audit' (Sentinel). Consolidates live-acceptance-audit.yml,
-# self-scan-pr.yml, gitlab-mirror.yml, reef-runtime-probe.yml,
-# council-self-repair.yml and continuum-council-supervisor.yml (kept out of
-# council-debate.yml so the router's /council call needs no Actions write
-# grant). Every legacy job keeps its own trigger, branch filter, cron,
-# permissions and concurrency through its job-level `if`.
+# Reef has a pinned workflow ID for PR evidence. The production pipeline
+# calls only the bounded repair path. Other tasks need an owner dispatch.
 on:
-  workflow_run:
-    workflows: ["Ultron core verification"]
-    types: [completed]
   pull_request:
+    branches: [main]
     types: [opened, reopened, synchronize]
-  schedule:
-    - cron: '27 9 * * *'
-    - cron: '17 * * * *'
-    - cron: '23 */6 * * *'
-    # Continuum supervisor: scans open roadmap issues hourly; dispatches at most two advisory reviews per pass.
-    - cron: '19 * * * *'
-    # Stale jobless queued-run reaper (ported from Mahoraga $0 cleanup pattern).
-    - cron: '37 * * * *'
+  workflow_call:
+    inputs:
+      ops_task:
+        required: true
+        type: string
+      run_id:
+        required: false
+        type: string
+    secrets:
+      ULTRON_COPILOT_ASSIGN_TOKEN:
+        required: false
+      # Direct owner dispatch only. The production caller passes neither secret.
+      ULTRON_DATADOG_API_KEY:
+        required: false
+      ULTRON_COORDINATOR_PRIVATE_KEY:
+        required: false
   workflow_dispatch:
     inputs:
       ops_task:
-        description: Which ops job to run (default keeps the old self-scan-pr.yml dispatch behavior)
+        description: Owner maintenance task on main
         required: true
         type: choice
         default: self-scan-pr
         options:
           - self-scan-pr
-          - live-acceptance-audit
-          - gitlab-mirror
           - reef-runtime-probe
           - council-self-repair
           - continuum-supervisor
@@ -37,69 +37,26 @@ on:
           - reap-stale-queued-runs
           - sequenced-pr-refresh
       run_id:
-        description: 'council-self-repair: completed workflow run ID to diagnose (blank = sweep)'
+        description: 'council-self-repair: failed main Verify ID (defaults to latest for current main)'
         required: false
         type: string
+concurrency:
+  # PR refs are unique. All owner maintenance and automatic repair share main.
+  group: ultron-ops-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
-  audit:
-    if: >-
-      ((github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main') || (github.event_name == 'schedule' && github.event.schedule == '27 9 * * *') || (github.event_name == 'workflow_dispatch' && inputs.ops_task == 'live-acceptance-audit')) &&
-      (
-      github.repository == 'michaeljwilliams0123/Ultron.MW' &&
-      (github.event_name != 'workflow_run' ||
-       (github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.event == 'push'))
-      )
-    permissions:
-      contents: read
-      actions: read
-    concurrency:
-      group: ultron-live-readonly-audit-audit
-      cancel-in-progress: false
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Configure Git bare-repository policy
-        run: git config --global safe.bareRepository explicit
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: main
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '22'
-      - name: Validate audit syntax and invariants
-        run: |
-          node --check src/live-acceptance-audit.mjs
-          node --check scripts/live-acceptance-audit.mjs
-          node --test test/live-acceptance-audit.test.mjs
-      - name: Observe exact GitHub main, Pages, and Hatchable boundaries
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node scripts/live-acceptance-audit.mjs
-      - name: Publish non-sensitive evidence artifact
-        if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        with:
-          name: live-public-acceptance-${{ github.run_id }}-${{ github.run_attempt }}
-          path: artifacts/live-acceptance/
-          if-no-files-found: warn
-          retention-days: 14
-
   self-scan-pr:
     if: >-
-      ((github.event_name == 'schedule' && github.event.schedule == '17 * * * *') || (github.event_name == 'workflow_dispatch' && inputs.ops_task == 'self-scan-pr')) &&
-      (
       github.repository == 'michaeljwilliams0123/Ultron.MW' &&
-      (github.event_name == 'schedule' ||
-       (github.event_name == 'workflow_dispatch' &&
-        github.actor == 'michaeljwilliams0123'))
-      )
-    concurrency:
-      group: ultron-self-scan-publication-self-scan-pr
-      cancel-in-progress: false
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.actor == 'michaeljwilliams0123' &&
+      github.actor_id == '308995719' &&
+      github.triggering_actor == 'michaeljwilliams0123' &&
+      inputs.ops_task == 'self-scan-pr'
+    environment: production
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -114,7 +71,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Validate source-bound PR launcher
         run: |
           node --check src/self-observer.mjs
@@ -123,7 +80,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node src/self-scan-pr.mjs
-      - name: Report hourly CI status (GitHub-native; optional Datadog)
+      - name: Report CI status (GitHub-native; optional Datadog)
         if: ${{ always() && github.repository == 'michaeljwilliams0123/Ultron.MW' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -132,65 +89,18 @@ jobs:
           ULTRON_DATADOG_API_KEY: ${{ secrets.ULTRON_DATADOG_API_KEY }}
         run: node scripts/ci-observability-snapshot.mjs
 
-  mirror:
-    # Disabled until owner adds a scoped secret and explicitly enables the variable.
-    if: >-
-      ((github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main') || (github.event_name == 'workflow_dispatch' && inputs.ops_task == 'gitlab-mirror')) &&
-      (
-      vars.ULTRON_GITLAB_MIRROR_ENABLED == 'true' &&
-      (github.event_name == 'workflow_dispatch' ||
-       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
-      )
-    permissions:
-      contents: read
-      actions: read
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Configure Git bare-repository policy
-        run: git config --global safe.bareRepository explicit
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Confirm independent successful Verify for exact main commit
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          candidate="$(git rev-parse HEAD)"
-          verified="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/verify.yml/runs?branch=main&event=push&per_page=100" \
-            --jq ".workflow_runs[] | select(.head_sha == \"$candidate\" and .head_branch == \"main\" and .status == \"completed\" and .conclusion == \"success\") | .id")"
-          if test -z "$verified"; then
-            echo "BLOCKED: no successful independent main Verify for exact SHA $candidate" >&2
-            exit 1
-          fi
-      - name: Verify canonical head then fast-forward GitLab with exact SHA readback
-        shell: bash
-        env:
-          GITLAB_TOKEN: ${{ secrets.ULTRON_GITLAB_MIRROR_TOKEN }}
-        run: |
-          set -euo pipefail
-          if test -z "$GITLAB_TOKEN"; then
-            echo 'BLOCKED: ULTRON_GITLAB_MIRROR_TOKEN not configured' >&2
-            exit 1
-          fi
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0=http.https://gitlab.com/.extraheader
-          mirror_auth="$(printf 'oauth2:%s' "$GITLAB_TOKEN" | base64 -w0)"
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $mirror_auth"
-          bash scripts/mirror-gitlab.sh https://gitlab.com/michaelj.williams0123/Ultron.MW.git https://github.com/michaeljwilliams0123/Ultron.MW.git
-
   reef-runtime-probe:
     if: >-
-      github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.ops_task == 'reef-runtime-probe')
+      github.event_name == 'pull_request' ||
+      (github.repository == 'michaeljwilliams0123/Ultron.MW' &&
+       github.ref == 'refs/heads/main' &&
+       github.event_name == 'workflow_dispatch' &&
+       github.actor == 'michaeljwilliams0123' &&
+       github.actor_id == '308995719' &&
+       github.triggering_actor == 'michaeljwilliams0123' &&
+       inputs.ops_task == 'reef-runtime-probe')
     permissions:
       contents: read
-    concurrency:
-      group: reef-probe-${{ github.event.pull_request.number || github.ref }}-reef-runtime-probe
-      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -201,6 +111,9 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
       - name: Verify the zero-paid, ephemeral runner environment
         shell: bash
         run: |
@@ -277,21 +190,22 @@ jobs:
 
   diagnose:
     if: >-
-      (github.event_name == 'workflow_run' || (github.event_name == 'schedule' && github.event.schedule == '23 */6 * * *') || (github.event_name == 'workflow_dispatch' && inputs.ops_task == 'council-self-repair')) &&
-      (
       github.repository == 'michaeljwilliams0123/Ultron.MW' &&
+      github.ref == 'refs/heads/main' &&
+      inputs.ops_task == 'council-self-repair' &&
       vars.ULTRON_SELF_REPAIR_MODE != 'off' &&
-      (github.event_name == 'schedule' ||
-       (github.event_name == 'workflow_dispatch' && github.actor == 'michaeljwilliams0123') ||
+      ((github.event_name == 'workflow_dispatch' &&
+        github.actor == 'michaeljwilliams0123' &&
+        github.actor_id == '308995719' &&
+        github.triggering_actor == 'michaeljwilliams0123') ||
        (github.event_name == 'workflow_run' &&
-        contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion) &&
-        (github.event.workflow_run.head_branch == 'main' ||
-         github.event.workflow_run.actor.login == 'michaeljwilliams0123' ||
-         github.event.workflow_run.actor.login == 'michaeljwilliams0123ultron')))
-      )
-    concurrency:
-      group: council-self-repair-${{ github.event.workflow_run.id || github.run_id }}-diagnose
-      cancel-in-progress: false
+        github.workflow_ref == 'michaeljwilliams0123/Ultron.MW/.github/workflows/ultron-core.yml@refs/heads/main' &&
+        github.event.workflow_run.workflow_id == 388875616 &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.id == 1424939667 &&
+        github.event.workflow_run.head_sha == github.sha &&
+        contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion)))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -301,37 +215,51 @@ jobs:
       pull-requests: read
     outputs:
       act: ${{ steps.plan.outputs.act }}
+      run_id: ${{ steps.plan.outputs.run_id }}
     steps:
       - name: Configure Git bare-repository policy
         run: git config --global safe.bareRepository explicit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Diagnose and plan (no writes)
         id: plan
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SELF_REPAIR_MODE: ${{ vars.ULTRON_SELF_REPAIR_MODE || 'report-only' }}
           SELF_REPAIR_AGENT: ${{ vars.ULTRON_SELF_REPAIR_AGENT || 'none' }}
-          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          REQUESTED_RUN: ${{ github.event.workflow_run.id || inputs.run_id }}
+        shell: bash
         run: |
-          if [ -n "$RUN_ID" ]; then node scripts/council-self-repair.mjs --run "$RUN_ID"
-          else node scripts/council-self-repair.mjs --sweep; fi
+          set -euo pipefail
+          # Never sweep owner drafts or PR runs when diagnosing production.
+          if ! run_id="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/verify.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA&per_page=1" |
+            jq -er --arg sha "$GITHUB_SHA" --arg requested "$REQUESTED_RUN" '
+              .workflow_runs[0] |
+              select(.workflow_id == 388875616 and .head_repository.id == 1424939667 and
+                .head_sha == $sha and .head_branch == "main" and .event == "push" and
+                ($requested == "" or (.id | tostring) == $requested) and .status == "completed" and
+                (.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure")) | .id')"; then
+            echo 'No matching completed, failed Verify found on the current main SHA' >&2
+            exit 1
+          fi
+          [[ "$run_id" =~ ^[1-9][0-9]*$ ]]
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          node scripts/council-self-repair.mjs --run "$run_id"
 
   act:
     needs: diagnose
     if: >-
-      (github.event_name == 'workflow_run' || (github.event_name == 'schedule' && github.event.schedule == '23 */6 * * *') || (github.event_name == 'workflow_dispatch' && inputs.ops_task == 'council-self-repair')) &&
-      (
+      (github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch') &&
+      github.ref == 'refs/heads/main' &&
       needs.diagnose.outputs.act == 'true' && vars.ULTRON_SELF_REPAIR_MODE == 'act'
-      )
+    environment: production
     concurrency:
-      # Single writer for incident upserts across event, dispatch and sweep run IDs.
-      # GitHub may replace pending jobs; scheduled sweep remains the recovery path.
+      # Single writer for incident upserts across event and dispatch run IDs.
       group: council-self-repair-main-act
       cancel-in-progress: false
     runs-on: ubuntu-24.04
@@ -346,31 +274,35 @@ jobs:
         run: git config --global safe.bareRepository explicit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
-      - name: Execute allow-listed repairs (rerun once, diagnosis issue, draft handoff, update-branch)
+          node-version: '24'
+      - name: Execute allow-listed main repair (rerun once, diagnosis issue, draft handoff)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SELF_REPAIR_MODE: act
           SELF_REPAIR_AGENT: ${{ vars.ULTRON_SELF_REPAIR_AGENT || 'none' }}
           SELF_REPAIR_ASSIGN_TOKEN: ${{ secrets.ULTRON_COPILOT_ASSIGN_TOKEN }}
-          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          RUN_ID: ${{ needs.diagnose.outputs.run_id }}
+        shell: bash
         run: |
-          if [ -n "$RUN_ID" ]; then node scripts/council-self-repair.mjs --run "$RUN_ID" --execute
-          else node scripts/council-self-repair.mjs --sweep --execute; fi
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          node scripts/council-self-repair.mjs --run "$RUN_ID" --execute
 
   reconcile:
     if: >-
-      ((github.event_name == 'schedule' && github.event.schedule == '19 * * * *') || (github.event_name == 'workflow_dispatch' && inputs.ops_task == 'continuum-supervisor')) &&
-      (
-      github.repository == 'michaeljwilliams0123/Ultron.MW'
-      )
-    concurrency:
-      group: continuum-council-supervisor-reconcile
-      cancel-in-progress: false
+      github.repository == 'michaeljwilliams0123/Ultron.MW' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.actor == 'michaeljwilliams0123' &&
+      github.actor_id == '308995719' &&
+      github.triggering_actor == 'michaeljwilliams0123' &&
+      inputs.ops_task == 'continuum-supervisor'
+    environment: production
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
@@ -388,7 +320,7 @@ jobs:
       - name: Configure Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Select outstanding issues and dispatch bounded council reviews
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         with:
@@ -471,14 +403,15 @@ jobs:
   council-hold-remediation:
     if: >-
       github.repository == 'michaeljwilliams0123/Ultron.MW' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.actor == 'michaeljwilliams0123' &&
+      github.actor_id == '308995719' &&
+      github.triggering_actor == 'michaeljwilliams0123' &&
+      inputs.ops_task == 'council-hold-remediation' &&
       vars.ULTRON_SELF_REPAIR_MODE != 'off' &&
-      vars.ULTRON_COUNCIL_REMEDIATION_MODE != 'off' &&
-      ((github.event_name == 'schedule' && github.event.schedule == '19 * * * *') ||
-       (github.event_name == 'workflow_dispatch' && inputs.ops_task == 'council-hold-remediation' &&
-        github.actor_id == '308995719' && github.ref == 'refs/heads/main'))
-    concurrency:
-      group: council-hold-remediation-main
-      cancel-in-progress: false
+      vars.ULTRON_COUNCIL_REMEDIATION_MODE != 'off'
+    environment: production
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -496,7 +429,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Reconcile exact-head Council holds
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
@@ -517,12 +450,12 @@ jobs:
   reap-stale-queued-runs:
     if: >-
       github.repository == 'michaeljwilliams0123/Ultron.MW' &&
-      ((github.event_name == 'schedule' && github.event.schedule == '37 * * * *') ||
-       (github.event_name == 'workflow_dispatch' && inputs.ops_task == 'reap-stale-queued-runs' &&
-        github.actor == 'michaeljwilliams0123'))
-    concurrency:
-      group: ultron-stale-queued-reaper
-      cancel-in-progress: false
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.actor == 'michaeljwilliams0123' &&
+      github.actor_id == '308995719' &&
+      github.triggering_actor == 'michaeljwilliams0123' &&
+      inputs.ops_task == 'reap-stale-queued-runs'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -556,7 +489,7 @@ jobs:
                 candidates.push({ id: run.id, name: run.name, created_at: run.created_at });
               }
             }
-            core.info(`Reaped ${candidates.length} stale jobless queued run(s).`);
+            core.info(`Found ${candidates.length} stale jobless queued run(s).`);
             await core.summary
               .addHeading('Stale Jobless Queued Run Audit')
               .addCodeBlock(JSON.stringify({ candidateCount: candidates.length, candidates }, null, 2), 'json')
@@ -565,17 +498,13 @@ jobs:
   sequenced-pr-refresh:
     if: >-
       github.repository == 'michaeljwilliams0123/Ultron.MW' &&
-      ((github.event_name == 'workflow_run' &&
-        github.event.workflow_run.workflow_id == 388875616 &&
-        github.event.workflow_run.event == 'push' &&
-        github.event.workflow_run.head_branch == 'main' &&
-        github.event.workflow_run.head_repository.id == 1424939667 &&
-        github.event.workflow_run.conclusion == 'success') ||
-       (github.event_name == 'workflow_dispatch' &&
-        github.ref == 'refs/heads/main' &&
-        github.actor_id == '308995719' &&
-        github.triggering_actor == 'michaeljwilliams0123' &&
-        inputs.ops_task == 'sequenced-pr-refresh'))
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.actor == 'michaeljwilliams0123' &&
+      github.actor_id == '308995719' &&
+      github.triggering_actor == 'michaeljwilliams0123' &&
+      inputs.ops_task == 'sequenced-pr-refresh'
+    environment: production
     permissions:
       contents: read
       pull-requests: read

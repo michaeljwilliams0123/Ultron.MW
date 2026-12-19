@@ -47,7 +47,9 @@ test('refuse out-of-scope and invalid time/limits before dispatch',()=>{
 
 test('supervisor grants only actions dispatch, never administration or secret access',()=>{
   const yml=legacyView('continuum-council-supervisor.yml');
-  assert.match(yml,/schedule:/);
+  assert.doesNotMatch(yml,/schedule:/);
+  assert.match(yml,/inputs\.ops_task == 'continuum-supervisor'/);
+  assert.match(yml,/github\.actor_id == '308995719'/);
   assert.match(yml,/workflow_dispatch:/);
   assert.match(yml,/\bactions: write\b/);
   assert.match(yml,/\bissues: read\b/);
@@ -188,7 +190,7 @@ test('council title transport does not apply a second UTF-8 byte truncation',()=
 });
 
 
-test('hourly council supervisor isolates unreadable issue and dispatches a later eligible issue',async()=>{
+test('manual council supervisor isolates unreadable issue and dispatches a later eligible issue',async()=>{
  const yml=legacyView('continuum-council-supervisor.yml');
  const fragment=yml.match(/          script: \|\n([\s\S]*?)\n(?=\S|$)/);
  assert.ok(fragment,'supervisor inline script must exist');
@@ -266,8 +268,11 @@ test('owner issue_comment council reports retain pull request identity',()=>{
  assert.match(section,/isPr\s*=\s*issue\.pull_request\s*\?\s*'true'\s*:\s*'false'/);
 });
 
-test('RED: non-dispatch issue, PR and owner-comment events export full security classification',async()=>{
-  for(const eventName of ['issues','pull_request','issue_comment']){
+test('Council rejects direct PR events and classifies permitted issue, owner-comment and dispatched PR inputs',async()=>{
+  await assert.rejects(runDispatchExtraction({eventName:'pull_request'}),/Council dispatch event unsupported/);
+  const manualPr=await runDispatchExtraction({isPr:'true'});
+  assert.equal(manualPr.exports.get('ORIGINAL_SECURITY_SIGNAL'),'1');
+  for(const eventName of ['issues','issue_comment']){
     const result=await runDispatchExtraction({
       eventName,title:'Routine review',body:'A'.repeat(8100)+' credential exposure'
     });

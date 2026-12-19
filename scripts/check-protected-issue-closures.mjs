@@ -27,12 +27,18 @@ function main(){
  if(!eventPath)throw Error('GITHUB_EVENT_PATH required in pull-request CI');
  const event=JSON.parse(readFileSync(eventPath,'utf8'));
  if(!event.pull_request)throw Error('pull_request event required');
- const base=process.env.BASE_SHA,head=process.env.CANDIDATE_SHA;
- if(!/^[a-f0-9]{40}$/.test(base||'')||!/^[a-f0-9]{40}$/.test(head||''))
-  throw Error('Exact base and head SHA required');
- const commits=execFileSync('git',['log','--format=%B%x00',base+'..'+head],{
-  encoding:'utf8',maxBuffer:1024*1024
- }).split('\0').filter(Boolean);
+ // Metadata edits run from trusted main. A source change is checked by Verify
+ // on the unprivileged pull_request event with the exact commit range.
+ const metadataOnly=process.env.GITHUB_EVENT_NAME==='pull_request_target'&&event.action==='edited';
+ let commits=[];
+ if(!metadataOnly){
+  const base=process.env.BASE_SHA,head=process.env.CANDIDATE_SHA;
+  if(!/^[a-f0-9]{40}$/.test(base||'')||!/^[a-f0-9]{40}$/.test(head||''))
+   throw Error('Exact base and head SHA required');
+  commits=execFileSync('git',['log','--format=%B%x00',base+'..'+head],{
+   encoding:'utf8',maxBuffer:1024*1024
+  }).split('\0').filter(Boolean);
+ }
  const violations=inspectPullRequestClosureClaims({
   title:event.pull_request.title,
   body:event.pull_request.body,

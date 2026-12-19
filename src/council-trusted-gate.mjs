@@ -348,7 +348,7 @@ export function councilExactHeadCiReady(inventory,sourceSha){
  */
 function completedPrerequisitePrNumber(payload){
  const run=payload?.workflow_run,prs=run?.pull_requests;
- if(payload?.action!=='completed'||![CORE_CI_WORKFLOW_ID,414195978,401204437].includes(run?.workflow_id)||
+ if(payload?.action!=='completed'||![CORE_CI_WORKFLOW_ID,414195978].includes(run?.workflow_id)||
   run?.event!=='pull_request'||run?.status!=='completed'||
   run?.conclusion!=='success'||run?.head_repository?.id!==REPO_ID||
   !SHA.test(run?.head_sha||'')||!Array.isArray(prs)||prs.length!==1)

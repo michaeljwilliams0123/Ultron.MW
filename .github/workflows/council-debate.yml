@@ -3,8 +3,6 @@ name: Ultron Council Multi-Agent Debate Loop
 on:
   issues:
     types: [opened, labeled, edited]
-  pull_request:
-    types: [opened, synchronize, reopened]
   workflow_call:
   workflow_dispatch:
     inputs:
@@ -46,12 +44,12 @@ concurrency:
 jobs:
   council-debate:
     if: >-
-      (github.event_name != 'schedule' && (github.event_name != 'workflow_dispatch' || inputs.council_task == 'debate' || inputs.council_task == '')) &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_dispatch' || inputs.council_task == 'debate' || inputs.council_task == '') &&
       (
       github.repository == 'michaeljwilliams0123/Ultron.MW' &&
       (
         github.event_name == 'workflow_dispatch' ||
-        github.event_name == 'pull_request' ||
         (github.event_name == 'issues' && (
           github.event.sender.login == 'michaeljwilliams0123' ||
           contains(join(github.event.issue.labels.*.name, ','), 'feature') ||
@@ -82,7 +80,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Install pinned AST parser for trusted static source inspection
         run: npm ci --ignore-scripts --no-audit --no-fund
 
@@ -108,14 +106,7 @@ jobs:
             let securitySignal = false;
             let targetSourceSha = '';
             const riskWords = ['secret','credential','token','password','bypass security','fail-open','delete main','force push'];
-            if (context.eventName === 'pull_request') {
-              const pr = context.payload.pull_request || {};
-              targetSourceSha = String(pr.head?.sha || '');
-              title = String(pr.title || '');
-              body = String(pr.body || '');
-              itemNumber = Number(pr.number) || 0;
-              isPr = 'true';
-            } else if (context.eventName === 'issues') {
+            if (context.eventName === 'issues') {
               const issue = context.payload.issue || {};
               title = String(issue.title || '');
               body = String(issue.body || '');
@@ -507,7 +498,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Mint short-lived installation token for this role only
         id: app
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
@@ -561,7 +552,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Diagnose Coordinator App and repository installation
         env:
           ULTRON_GITHUB_APP_ID: ${{ vars.ULTRON_GITHUB_APP_ID }}
@@ -634,7 +625,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Post and verify independent App proof comment for ${{ matrix.role }}
         env:
           COUNCIL_ROLE: ${{ matrix.role }}
