@@ -1,4 +1,5 @@
-import {db,config,api} from 'hatchable';
+import {db,config} from 'hatchable';
+import {createGithubAppReadCall} from 'lib/github-app-read-broker.js';
 import {readCanonicalReleaseProof} from 'lib/release-proof-readback.js';
 import {authorizeEdgeReleaseReadback,projectEdgeReleaseProof} from 'lib/release-proof-edge-auth.js';
 export const access='public';
@@ -18,6 +19,6 @@ export default async function(req,res){
  let secret;try{secret=await config.get('ORIGIN_LOCK_SECRET');}catch{}
  if(!await authorizeEdgeReleaseReadback({headers:req.headers,secret,method:req.method,consumeNonce:consumeDurableNonce}))
   return res.status(403).json({error:'edge-readback-denied'});
- try{return res.json(projectEdgeReleaseProof(await readCanonicalReleaseProof({db,config,api})));}
+ try{return res.json(projectEdgeReleaseProof(await readCanonicalReleaseProof({db,config,api:{call:createGithubAppReadCall({config})}})));}
  catch{return res.status(503).json({error:'edge-readback-unavailable'});}
 }

@@ -46,7 +46,7 @@ export function classifyManifestDiagnostic({deploymentRow, liveManifest, receipt
 }
 
 export async function readCanonicalReleaseProof({db,config,api}){
- // Reuse connected dedicated GitHub OAuth. Anonymous fetch is rate-limited
+ // Use the caller's scoped GitHub App broker. Anonymous fetch is rate-limited
  // to 60/hour and must never silently replace authenticated readback.
  const fetchGithub=createAuthenticatedGithubReleaseFetch({
   call:(name,args)=>api.call(name,args)
