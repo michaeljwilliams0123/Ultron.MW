@@ -2,6 +2,10 @@ export interface Env {
   EDGE_VERSION?: { id: string };
   NEON_ARCHIVE?: { connectionString: string };
   NEON_CANARY_WRITER?: { connectionString: string };
+  NEON_SCHEDULER_WRITER?: { connectionString: string };
+  NEON_SCHEDULER_EPOCH?: string;
+  NEON_SCHEDULER_PROFILE?: string;
+  ULTRON_SCHEDULER_TARGET?: "neon" | "hatchable-rollback";
   HATCHABLE_CORE_ORIGIN: string;
   ULTRON_HATCHABLE_RELEASE_ENABLED?: string;
   HATCHABLE_RECEIPT_PATH: string;
