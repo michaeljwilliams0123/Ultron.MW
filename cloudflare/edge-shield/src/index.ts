@@ -5,6 +5,8 @@ import { edgeStatus, versionId } from "./edge-status";
 import { handleGithubWebhook } from "./webhooks";
 import { handleQueue } from "./queue";
 import { dispatchSchedulerWake } from "./scheduler-wakeup";
+import { readSchedulerMain } from "./scheduler-github";
+import { runNeonHour } from "./neon-hourly.mjs";
 import { proxyToOrigin } from "./proxy";
 import { unsupportedDiscoveryResponse } from "./discovery-policy";
 import { isStaticAssetCandidate, unknownRouteResponse } from "./routing-policy";
@@ -123,7 +125,18 @@ export default {
   },
   async scheduled(c: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     if (c.cron === "17 * * * *") {
-      ctx.waitUntil(dispatchSchedulerWake(c.scheduledTime, env));
+      // Rollback is an explicit, mutually exclusive choice. Never fall back on an error.
+      if (env.ULTRON_SCHEDULER_TARGET === "hatchable-rollback" &&
+          !env.NEON_SCHEDULER_WRITER && !env.NEON_SCHEDULER_EPOCH) {
+        ctx.waitUntil(dispatchSchedulerWake(c.scheduledTime, env));
+        return;
+      }
+      ctx.waitUntil(runNeonHour(c.scheduledTime, env, () => readSchedulerMain(env), async connectionString => {
+        const { Client } = await import("pg");
+        const client = new Client({connectionString,connectionTimeoutMillis:5000,query_timeout:6000});
+        try { await client.connect(); return client; }
+        catch { await client.end().catch(() => {}); throw Error("scheduler-connect-failed"); }
+      }));
       return;
     }
     if (c.cron !== "0 */6 * * *" || !env.RELEASE_PROOF) return;
