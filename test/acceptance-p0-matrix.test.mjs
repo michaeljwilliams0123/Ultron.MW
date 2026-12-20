@@ -64,7 +64,7 @@ test('4096 scheduler boundary combinations: lag, recovery classification and mis
   const pickup=lag===null?null:iso(t+minute*60000+lag);
   const slot=classifySlot({scheduledHour,actualPickupAt:pickup,declaredMinute:minute,recovery,completionStatus:status,sloSeconds:slo});
   const expectedLag=lag===null?null:Math.max(0,Math.ceil(lag/1000));
-  const natural=lag!==null&&!recovery,breach=!natural||status==='failed'||expectedLag>slo;
+  const natural=lag!==null&&!recovery,breach=!natural||lag<0||status==='failed'||expectedLag>slo;
   assert.equal(slot.pickupLagSeconds,expectedLag,'lag '+i);
   assert.equal(slot.classification,lag===null?'missing':recovery?'recovery':'scheduled');
   assert.equal(slot.sloBreach,breach);
