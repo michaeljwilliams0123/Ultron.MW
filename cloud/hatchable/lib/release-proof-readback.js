@@ -120,5 +120,6 @@ export async function readCanonicalReleaseProof({db,config,api}){
   councilSourceState:councilSource.councilCheck?'observed':'unavailable',
   receiptLookupState,
   deploymentState:manifestDiag.deploymentState,
+  runtimeStopVersion:observation.runtime?.stopVersion??null,
   runtimeState:observation.runtime?.state??'unavailable'}};
 }
