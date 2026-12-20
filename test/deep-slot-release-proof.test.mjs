@@ -151,7 +151,7 @@ test('SLOT-10 early pickup before declaredMinute and non-cron trigger breach SLO
  const db=new PGlite();t.after(()=>db.close());
  await db.exec('CREATE TABLE brain_authority_grants(grant_id TEXT PRIMARY KEY)');
  await db.exec(readFileSync(new URL('../cloud/hatchable/migrations/0045_deep_mutation_and_slots.sql',import.meta.url),'utf8'));
- const earlyPending=classifySlot({scheduledHour:S,actualPickupAt:'2026-11-11T21:05:00Z',declaredMinute:17});
+ const earlyPending=classifySlot({scheduledHour:S,actualPickupAt:'2026-11-11T21:16:59.999Z',declaredMinute:17});
  await recordSlot({db,slot:earlyPending});
  assert.equal((await completeSlot({db,key:S,status:'done'})).updated,true);
  const row=(await db.query('SELECT evidence FROM brain_scheduler_slots WHERE slot_key=$1',[S])).rows[0];
@@ -159,4 +159,17 @@ test('SLOT-10 early pickup before declaredMinute and non-cron trigger breach SLO
 
  const dispatchSource=readFileSync(new URL('../cloud/hatchable/lib/scheduler-dispatch.js',import.meta.url),'utf8');
  assert.match(dispatchSource,/scheduledTrigger:\s*invocationTrigger==='cron'\|\|invocationTrigger==='cloudflare-cron'/);
+});
+
+test('SLOT-11 pickup eligibility uses milliseconds before reporting whole seconds',()=>{
+ const intended=Date.parse('2026-11-11T21:17:00.000Z');
+ for(const [ms,lag,eligible] of [
+  [-999,0,false],[-1,0,false],[0,0,true],[1,1,true],[900000,900,true],[900001,901,false],
+ ]){
+  const actualPickupAt=new Date(intended+ms).toISOString();
+  const slot=classifySlot({scheduledHour:S,actualPickupAt,completionStatus:'done'});
+  assert.equal(slot.pickupLagSeconds,lag,actualPickupAt);
+  assert.equal(slot.sloBreach,!eligible,actualPickupAt);
+  assert.equal(slot.primaryOnTime,eligible,actualPickupAt);
+ }
 });

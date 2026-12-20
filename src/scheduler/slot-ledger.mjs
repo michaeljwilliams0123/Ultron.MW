@@ -18,7 +18,7 @@ export function classifySlot({scheduledHour,actualPickupAt=null,declaredMinute=1
  const intended=instant(scheduledHour)+declaredMinute*60000;
  const pickup=actualPickupAt==null?null:instant(actualPickupAt);
  const rawLag=pickup===null?null:Math.ceil((pickup-intended)/1000);
- const early=rawLag!==null&&rawLag<0;
+ const early=pickup!==null&&pickup<intended;
  const lag=rawLag===null?null:Math.max(0,rawLag);
  const classification=pickup===null?'missing':recovery?'recovery':'scheduled';
  const sloBreach=(lag!==null&&lag>sloSeconds)||early||!scheduledTrigger||
