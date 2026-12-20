@@ -1,3 +1,4 @@
+import { readSchedulerMain } from "./scheduler-github";
 import { probeNeonWrite } from './neon-write-probe';
 import { probeNeonArchive } from './neon-archive-probe';
 import type { Env } from "./lib";
@@ -18,6 +19,11 @@ export async function handleAdmin(
   const auth = authorizeNeonWitness(request, env);
   if (!auth.ok) return applyOwnHeaders(json({ error: auth.reason }, auth.status));
   const route = new URL(request.url).pathname.replace("/__ultron/admin", "") || "/";
+  if (route === "/scheduler-github") {
+    if (request.method !== "GET") return applyOwnHeaders(json({error:"method_not_allowed"},405,{Allow:"GET"}));
+    const result = await readSchedulerMain(env);
+    return applyOwnHeaders(json(result,result.ok?200:503));
+  }
   if (route === "/neon-write-witness") {
     if (request.method !== "POST") return applyOwnHeaders(json({error:"method_not_allowed"},405));
     const result = await probeNeonWrite(env.NEON_CANARY_WRITER, async (connectionString) => {
