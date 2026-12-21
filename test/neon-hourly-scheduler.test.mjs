@@ -87,3 +87,22 @@ test('release proof retains the six-hour schedule and the native branch has no a
   const config=readFileSync(new URL('../cloudflare/edge-shield/wrangler.toml',import.meta.url),'utf8');
   assert.match(config,/crons = \["0 \*\/6 \* \* \*"\]/);
 });
+
+test('Cloudflare scheduled seconds map only the configured UTC minute to its exact Neon fire',async()=>{
+  const {schedulerFire}=await import('../cloudflare/edge-shield/src/neon-hourly.mjs');
+  for(const offset of [0,1,6000,59999]){
+    const stamp=time+offset;
+    const fire=schedulerFire(stamp,stamp+1);
+    assert.equal(fire,time);
+    const s=scenario({time:fire,now:stamp+1});await s.run();
+    assert.equal(s.calls.filter(x=>x.includes('claim_hour')).length,1);
+    assert.equal(s.calls.filter(x=>x.includes('verify_hour')).length,1);
+  }
+  for(const stamp of [time-1,time+60000,time+3600000,time+0.5,NaN,Infinity,'0',null])
+    assert.throws(()=>schedulerFire(stamp,time+120000));
+  assert.throws(()=>schedulerFire(time+6000,time+5999));
+  assert.throws(()=>schedulerFire(time+6000,time+900001));
+  assert.equal(schedulerFire(time+6000,time+900000),time);
+  const src=readFileSync(new URL('../cloudflare/edge-shield/src/index.ts',import.meta.url),'utf8');
+  assert.match(src,/runNeonHour\(schedulerFire\(c\.scheduledTime\), env/);
+});

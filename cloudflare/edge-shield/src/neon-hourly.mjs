@@ -35,6 +35,16 @@ function assessment(row, iso, sha) {
     disposition:'proposals-only-no-write-or-model-inference'};
 }
 
+// Only the scheduled handler may convert provider jitter to a UTC minute.
+// Preserve the actual pickup clock and measure expiry from :17:00, never from delivery.
+export function schedulerFire(stamp, now=Date.now()) {
+  if (!Number.isSafeInteger(stamp) || !Number.isSafeInteger(now) || stamp < 0 ||
+      stamp > now || !Number.isFinite(new Date(stamp).getTime())) throw Error('scheduler-ineligible');
+  const fire=stamp-stamp%60000;
+  if (fire%3600000 !== 17*60000 || now-fire > 900000) throw Error('scheduler-ineligible');
+  return fire;
+}
+
 // Scheduled handler only. The writer callback always opens a new, uncached connection.
 // Neither the canary binding nor an HTTP caller can supply a slot or a provider result.
 export async function runNeonHour(fire, env, read, open, now=Date.now) {
