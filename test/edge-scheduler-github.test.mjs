@@ -19,7 +19,7 @@ test('readback binds the private repository, full main ref and SHA with fixed au
  assert.deepEqual(calls.map(c=>c.url),[api,api+'/git/ref/heads/main']);
  for(const {options} of calls){
   assert.equal(options.method,'GET');
-  assert.equal(options.redirect,'error');
+  assert.equal(options.redirect,'manual');
   assert.equal(options.cache,'no-store');
   assert.equal(options.body,undefined);
   assert.equal(new Headers(options.headers).get('authorization'),'Bearer '+env.GITHUB_TOKEN);
@@ -59,5 +59,18 @@ test('provider errors are redacted and never retried anonymously',async()=>{
    assert.deepEqual(result,denied);
    assert.equal(calls,failingRequest);
   }
+ }
+});
+
+test('pre-2026-12-22 Workers accept manual redirects but never follow them',async()=>{
+ for(const status of [301,302,303,307,308]){
+  let calls=0;
+  const result=await readSchedulerMain(env,async(url,options)=>{
+   calls++;
+   if(options.redirect!=='manual')throw new TypeError('Workers redirect mode unsupported');
+   return calls===1?Response.json(metadata):new Response(null,{status,headers:{Location:'https://example.invalid/redirect'}});
+  });
+  assert.deepEqual(result,denied);
+  assert.equal(calls,2);
  }
 });

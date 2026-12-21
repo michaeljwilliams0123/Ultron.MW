@@ -14,7 +14,8 @@ export async function readSchedulerMain(
   if (env.GITHUB_REPO !== repo || typeof token !== "string" || !token || /\s/.test(token)) return unavailable;
   const read = async (path: string) => {
     const response = await fetchImpl(endpoint + path, {
-      method: "GET", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(5000),
+      // Manual is supported by the pinned Workers compatibility date; all non-200 responses are rejected below.
+      method: "GET", redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(5000),
       headers: {
         Accept: "application/vnd.github+json", Authorization: "Bearer " + token,
         "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "UltronMW-Scheduler",
