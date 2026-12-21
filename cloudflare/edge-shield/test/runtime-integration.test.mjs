@@ -354,3 +354,43 @@ test('scheduler GitHub read requires an owner and refuses missing provider crede
     }
   }finally{await server.close();}
 });
+
+test('scheduler proof credential is restricted to exact readback and preserves existing credentials',async()=>{
+  const admin=randomBytes(32).toString('hex'), witness=randomBytes(32).toString('hex'), proof=randomBytes(32).toString('hex');
+  const headers=token=>({Authorization:'Bearer '+token,'X-Ultron-Owner':'fixture-owner'});
+  const server=createTestHarness({workers:[{
+    configPath:config('wrangler.runtime-test.json'),
+    vars:{OWNER_LOGIN:'fixture-owner',GITHUB_REPO:'michaeljwilliams0123/Ultron.MW'},
+    secrets:{ADMIN_TOKEN:admin,NEON_WITNESS_TOKEN:witness,SCHEDULER_PROOF_TOKEN:proof},
+  }]});
+  try{
+    await server.listen();
+    const path='/__ultron/admin/scheduler-github';
+    for(const [route,method,auth,status] of [
+      [path,'GET',headers(proof),503],
+      [path,'GET',headers(admin),503],
+      [path,'GET',headers(witness),401],
+      [path,'GET',{},401],
+      [path,'GET',{Authorization:'Bearer '+proof},403],
+      [path,'GET',{...headers(proof),'X-Ultron-Owner':'other'},403],
+      [path,'GET',headers(proof+'x'),401],
+      [path,'POST',headers(proof),401],
+      [path,'HEAD',headers(proof),401],
+      [path+'?scope=other','GET',headers(proof),401],
+      ['/__ultron/admin/status','GET',headers(proof),401],
+      ['/__ultron/admin/config','GET',headers(proof),401],
+      ['/__ultron/admin/neon-archive','GET',headers(proof),401],
+      ['/__ultron/admin/neon-write-witness','POST',headers(proof),401],
+      ['/__ultron/admin/purge','POST',headers(proof),401],
+      ['/__ultron/admin/release-proof/run','POST',headers(proof),401],
+      ['/__ultron/admin/stream/token','POST',headers(proof),401],
+      ['/__ultron/admin/status','GET',headers(admin),200],
+      ['/__ultron/admin/neon-write-witness','POST',headers(witness),503],
+    ]){
+      const res=await server.fetch(route,{method,headers:auth});
+      assert.equal(res.status,status,method+' '+route+' expected '+status);
+      assert.equal(res.headers.get('cache-control'),'no-store');
+      if(route===path && status===503)assert.deepEqual(await res.json(),{ok:false,error:'authenticated-github-readback-unavailable'});
+    }
+  }finally{await server.close();}
+});
