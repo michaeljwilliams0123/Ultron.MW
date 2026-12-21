@@ -6,7 +6,7 @@ import { handleGithubWebhook } from "./webhooks";
 import { handleQueue } from "./queue";
 import { dispatchSchedulerWake } from "./scheduler-wakeup";
 import { readSchedulerMain } from "./scheduler-github";
-import { runNeonHour } from "./neon-hourly.mjs";
+import { runNeonHour, schedulerFire } from "./neon-hourly.mjs";
 import { proxyToOrigin } from "./proxy";
 import { unsupportedDiscoveryResponse } from "./discovery-policy";
 import { isStaticAssetCandidate, unknownRouteResponse } from "./routing-policy";
@@ -131,7 +131,7 @@ export default {
         ctx.waitUntil(dispatchSchedulerWake(c.scheduledTime, env));
         return;
       }
-      ctx.waitUntil(runNeonHour(c.scheduledTime, env, () => readSchedulerMain(env), async connectionString => {
+      ctx.waitUntil(runNeonHour(schedulerFire(c.scheduledTime), env, () => readSchedulerMain(env), async connectionString => {
         const { Client } = await import("pg");
         const client = new Client({connectionString,connectionTimeoutMillis:5000,query_timeout:6000});
         try { await client.connect(); return client; }
