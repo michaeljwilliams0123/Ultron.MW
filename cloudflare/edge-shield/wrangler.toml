@@ -36,6 +36,10 @@ GITHUB_REPO             = "michaeljwilliams0123/Ultron.MW"
 OWNER_LOGIN             = "michaeljwilliams0123"
 ENVIRONMENT             = "production"
 ENFORCE_CSP             = "false"
+# Plain-text Neon hourly scheduler configuration (matches live DB state)
+NEON_SCHEDULER_EPOCH    = "11"
+NEON_SCHEDULER_PROFILE  = "16"
+ULTRON_SCHEDULER_TARGET = "neon"
 
 # Rehearsal archive read-only binding; never grants production authority.
 [[hyperdrive]]
@@ -47,8 +51,7 @@ id = "43582d1a435b4b91bfe1c4512f658d25"
 binding = "NEON_CANARY_WRITER"
 id = "588fc3f8495b4bb88483450692819b21"
 
-# Existing dedicated, uncached production scheduler writer. Binding only;
-# the scheduler remains fenced and its hourly trigger is not enabled here.
+# Existing dedicated, uncached production scheduler writer.
 [[hyperdrive]]
 binding = "NEON_SCHEDULER_WRITER"
 id = "55d96ad369d7460c866f018a1c1d152c"
@@ -82,7 +85,7 @@ binding    = "RELEASE_PROOF"
 class_name = "ReleaseProofWorkflow"
 
 [triggers]
-crons = ["0 */6 * * *"]
+crons = ["0 */6 * * *", "17 * * * *"]
 
 [previews.vars]
 ULTRON_HATCHABLE_RELEASE_ENABLED = "false"
