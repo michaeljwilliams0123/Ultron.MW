@@ -67,7 +67,7 @@ export async function verifyGithubSignature(
 }
 
 export type AuthResult =
-  | { ok: true; via: "owner" | "witness" }
+  | { ok: true; via: "owner" | "witness" | "scheduler-proof" }
   | { ok: false; status: number; reason: string };
 
 export function authorizeAdmin(request: Request, env: Env): AuthResult {
@@ -100,6 +100,23 @@ export function authorizeNeonWitness(request: Request, env: Env): AuthResult {
     return { ok: false, status: 403, reason: "owner_required" };
   }
   return { ok: true, via: "witness" };
+}
+
+/** A separate credential for the exact read-only scheduler GitHub observation. */
+export function authorizeSchedulerProof(request: Request, env: Env): AuthResult {
+  const scoped = env.SCHEDULER_PROOF_TOKEN;
+  const url = new URL(request.url);
+  if (request.method !== "GET" ||
+      url.pathname !== "/__ultron/admin/scheduler-github" || url.search !== "" ||
+      typeof scoped !== "string" || scoped.length < 32 || /\s/.test(scoped) ||
+      !env.OWNER_LOGIN ||
+      !timingSafeEqual(request.headers.get("Authorization") ?? "", "Bearer " + scoped)) {
+    return authorizeNeonWitness(request, env);
+  }
+  if (!timingSafeEqual(request.headers.get("X-Ultron-Owner") ?? "", env.OWNER_LOGIN)) {
+    return { ok: false, status: 403, reason: "owner_required" };
+  }
+  return { ok: true, via: "scheduler-proof" };
 }
 
 function b64url(bytes: Uint8Array): string {

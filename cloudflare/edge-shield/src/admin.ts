@@ -3,7 +3,7 @@ import { probeNeonWrite } from './neon-write-probe';
 import { probeNeonArchive } from './neon-archive-probe';
 import type { Env } from "./lib";
 import { json } from "./lib";
-import { applyOwnHeaders, authorizeNeonWitness, signStreamToken } from "./security";
+import { applyOwnHeaders, authorizeSchedulerProof, signStreamToken } from "./security";
 import { purgeCache } from "./proxy";
 import { bandwidthCommand } from './bandwidth-client';
 import { handleMeterRead } from './meter-read';
@@ -16,7 +16,7 @@ export async function handleAdmin(
   if (new URL(request.url).pathname === "/__ultron/admin/bandwidth/read") {
     return handleMeterRead(request, env);
   }
-  const auth = authorizeNeonWitness(request, env);
+  const auth = authorizeSchedulerProof(request, env);
   if (!auth.ok) return applyOwnHeaders(json({ error: auth.reason }, auth.status));
   const route = new URL(request.url).pathname.replace("/__ultron/admin", "") || "/";
   if (route === "/scheduler-github") {

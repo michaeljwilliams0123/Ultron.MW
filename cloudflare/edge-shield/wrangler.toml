@@ -6,11 +6,12 @@ workers_dev = true
 # No zones exist on this account yet. Uncomment when one does:
 # routes = [{ pattern = "ultron.example.com/*", zone_name = "example.com" }]
 
-# Secret names only. Provision NEON_WITNESS_TOKEN as a distinct random secret
-# in the production Worker settings before deploying this change.
-# Never place a Neon API key, OAuth credential, or witness token under [vars].
+# Secret names only. Provision SCHEDULER_PROOF_TOKEN as a distinct random
+# credential, scoped to the scheduler GitHub readback. Keep ADMIN_TOKEN,
+# NEON_WITNESS_TOKEN, and SCHEDULER_EDGE_SECRET independent.
+# Never place a credential under [vars].
 [secrets]
-required = ["ADMIN_TOKEN", "GITHUB_WEBHOOK_SECRET", "ORIGIN_LOCK_SECRET", "METER_READ_TOKEN_SHA256", "STREAM_TOKEN_SECRET", "NEON_WITNESS_TOKEN"]
+required = ["ADMIN_TOKEN", "GITHUB_WEBHOOK_SECRET", "ORIGIN_LOCK_SECRET", "METER_READ_TOKEN_SHA256", "STREAM_TOKEN_SECRET", "NEON_WITNESS_TOKEN", "GITHUB_TOKEN", "SCHEDULER_EDGE_SECRET", "SCHEDULER_PROOF_TOKEN"]
 
 [version_metadata]
 binding = "EDGE_VERSION"
@@ -45,6 +46,12 @@ id = "43582d1a435b4b91bfe1c4512f658d25"
 [[hyperdrive]]
 binding = "NEON_CANARY_WRITER"
 id = "588fc3f8495b4bb88483450692819b21"
+
+# Existing dedicated, uncached production scheduler writer. Binding only;
+# the scheduler remains fenced and its hourly trigger is not enabled here.
+[[hyperdrive]]
+binding = "NEON_SCHEDULER_WRITER"
+id = "55d96ad369d7460c866f018a1c1d152c"
 
 [[queues.producers]]
 binding = "EVENTS"
