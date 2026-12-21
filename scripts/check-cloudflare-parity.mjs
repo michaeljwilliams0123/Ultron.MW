@@ -21,8 +21,8 @@ if (!existsSync(wranglerPath)) {
   if (!/^name\s*=\s*"ultron-edge-shield"/m.test(toml)) {
     errors.push('wrangler.toml: expected name = "ultron-edge-shield"');
   }
-  if (!/crons\s*=\s*\[\s*"0 \*\/6 \* \* \*"\s*\]/m.test(toml)) {
-    errors.push('wrangler.toml: expected [triggers] crons = ["0 */6 * * *"]');
+  if (!/crons\s*=\s*\[\s*"0 \*\/6 \* \* \*"(?:\s*,\s*"17 \* \* \* \*")?\s*\]/m.test(toml)) {
+    errors.push('wrangler.toml: expected [triggers] crons = ["0 */6 * * *"] or ["0 */6 * * *", "17 * * * *"]');
   }
   if (!/GITHUB_REPO\s*=\s*"michaeljwilliams0123\/Ultron\.MW"/m.test(toml)) {
     errors.push('wrangler.toml: expected GITHUB_REPO = "michaeljwilliams0123/Ultron.MW"');
@@ -44,4 +44,4 @@ if (errors.length > 0) {
   process.exit(1);
 }
 
-console.log('Cloudflare parity OK: edge-shield wrangler.toml (crons=["0 */6 * * *"]) and agent-relay/worker.mjs verified.');
+console.log('Cloudflare parity OK: edge-shield wrangler.toml (crons=["0 */6 * * *", "17 * * * *"]) and agent-relay/worker.mjs verified.');

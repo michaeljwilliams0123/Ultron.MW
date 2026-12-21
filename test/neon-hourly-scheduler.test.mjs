@@ -85,7 +85,7 @@ test('release proof retains the six-hour schedule and the native branch has no a
   const src=readFileSync(new URL('../cloudflare/edge-shield/src/index.ts',import.meta.url),'utf8');
   assert.match(src,/runNeonHour\(/);assert.match(src,/hatchable-rollback/);assert.match(src,/0 \*\/6 \* \* \*/);
   const config=readFileSync(new URL('../cloudflare/edge-shield/wrangler.toml',import.meta.url),'utf8');
-  assert.match(config,/crons = \["0 \*\/6 \* \* \*"\]/);
+  assert.match(config,/crons = \["0 \*\/6 \* \* \*",\s*"17 \* \* \* \*"\]/);
 });
 
 test('Cloudflare scheduled seconds map only the configured UTC minute to its exact Neon fire',async()=>{
