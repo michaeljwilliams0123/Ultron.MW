@@ -90,6 +90,8 @@ jobs:
           node --input-type=module -e "await import('@huggingface/transformers')"
       - name: Fast autonomous repair smoke
         run: npm run verify:fast
+      - name: Verify Neon hourly transactions and UTC upgrade in isolated PostgreSQL
+        run: node --test test/neon-hourly-postgres.test.mjs
       - name: Check workflow, credential and mirror boundaries
         run: node --test test/ultron-core.test.mjs test/gitlab-mirror.test.mjs test/workflow-security.test.mjs test/secret-isolation-audit.test.mjs test/ci-job-presence.test.mjs
       - name: Select checks from the exact source changes
