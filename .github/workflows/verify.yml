@@ -72,7 +72,9 @@ jobs:
       - name: Verify authored source and deployed mirror parity
         run: node scripts/check-runtime-parity.mjs
       - name: Check Worker configuration and cron parity
-        run: node scripts/check-cloudflare-parity.mjs
+        run: |
+          node scripts/check-cloudflare-parity.mjs
+          node --test test/neon-hourly-scheduler.test.mjs test/workflow-gems-and-cloudflare-parity.test.mjs
       - name: Audit source for accidental credentials
         run: node scripts/audit-secret-isolation.mjs
       - name: Check GitHub Actions workflow references before install
