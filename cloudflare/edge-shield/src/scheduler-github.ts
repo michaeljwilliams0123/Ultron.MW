@@ -3,26 +3,57 @@ import type { Env } from "./lib";
 const repo = "michaeljwilliams0123/Ultron.MW";
 const endpoint = "https://api.github.com/repos/" + repo;
 const unavailable = Object.freeze({ ok: false, error: "authenticated-github-readback-unavailable" } as const);
+const MAX_TRANSIENT_RETRIES = 2;
+const RETRY_DELAYS_MS = [200, 600] as const;
+
+type ReadSchedulerOptions = {
+  sleep?: (ms: number) => Promise<void>;
+};
+
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+function isRetryableStatus(status: number): boolean {
+  return status >= 500 && status <= 599;
+}
 
 // No caller-selected origin, ref, headers or anonymous fallback. The owner supplies a
 // dedicated read credential for this private repository in Worker secret settings.
 export async function readSchedulerMain(
   env: Pick<Env, "GITHUB_REPO" | "GITHUB_TOKEN">,
   fetchImpl: typeof fetch = fetch,
+  options: ReadSchedulerOptions = {},
 ) {
   const token = env.GITHUB_TOKEN;
   if (env.GITHUB_REPO !== repo || typeof token !== "string" || !token || /\s/.test(token)) return unavailable;
+  const sleep = options.sleep ?? defaultSleep;
   const read = async (path: string) => {
-    const response = await fetchImpl(endpoint + path, {
-      // Manual is supported by the pinned Workers compatibility date; all non-200 responses are rejected below.
-      method: "GET", redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(5000),
-      headers: {
-        Accept: "application/vnd.github+json", Authorization: "Bearer " + token,
-        "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "UltronMW-Scheduler",
-      },
-    });
-    if (response.status !== 200 || response.redirected) throw Error("provider-unavailable");
-    return response.json();
+    for (let attempt = 0; attempt <= MAX_TRANSIENT_RETRIES; attempt++) {
+      let response: Response;
+      try {
+        response = await fetchImpl(endpoint + path, {
+          // Manual is supported by the pinned Workers compatibility date; all non-200 responses are rejected below.
+          method: "GET", redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(5000),
+          headers: {
+            Accept: "application/vnd.github+json", Authorization: "Bearer " + token,
+            "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "UltronMW-Scheduler",
+          },
+        });
+      } catch {
+        if (attempt < MAX_TRANSIENT_RETRIES) {
+          await sleep(RETRY_DELAYS_MS[attempt] ?? RETRY_DELAYS_MS[RETRY_DELAYS_MS.length - 1]);
+          continue;
+        }
+        throw Error("provider-unavailable");
+      }
+      if (response.redirected) throw Error("provider-unavailable");
+      if (response.status === 200) return response.json();
+      if (isRetryableStatus(response.status) && attempt < MAX_TRANSIENT_RETRIES) {
+        await sleep(RETRY_DELAYS_MS[attempt] ?? RETRY_DELAYS_MS[RETRY_DELAYS_MS.length - 1]);
+        continue;
+      }
+      throw Error("provider-unavailable");
+    }
+    throw Error("provider-unavailable");
   };
   try {
     const metadata = await read("") as { id?: number; full_name?: string; private?: boolean; default_branch?: string };
