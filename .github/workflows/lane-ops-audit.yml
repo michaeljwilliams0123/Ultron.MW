@@ -90,7 +90,7 @@ jobs:
         run: node scripts/ci-observability-snapshot.mjs
 
   reef-runtime-probe:
-    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'metadata-reef-runtime-probe' || 'reef-runtime-probe' }}
+    name: reef-runtime-probe
     if: >-
       (github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base != null)) ||
       (github.repository == 'michaeljwilliams0123/Ultron.MW' &&
