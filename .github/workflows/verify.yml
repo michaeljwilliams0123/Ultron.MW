@@ -33,7 +33,7 @@ permissions:
 jobs:
   test:
     if: github.event.action != 'edited' || github.event.changes.base != null
-    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'metadata-test' || 'test' }}
+    name: test
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -141,7 +141,7 @@ jobs:
           node integrations/composio/verify-live-primary.mjs --dry-run
 
   attested-receipt:
-    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'metadata-attested-receipt' || 'attested-receipt' }}
+    name: attested-receipt
     needs: test
     if: >-
       needs.test.result == 'success' &&
@@ -237,7 +237,7 @@ jobs:
           if-no-files-found: error
           retention-days: 90
   fixed-comparison:
-    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'metadata-fixed-comparison' || 'fixed-comparison' }}
+    name: fixed-comparison
     if: github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base != null)
     runs-on: ubuntu-24.04
     timeout-minutes: 5

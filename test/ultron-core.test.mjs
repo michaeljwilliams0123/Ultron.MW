@@ -66,7 +66,9 @@ test('retargeting to main runs both proofs, plain metadata edits preserve their 
     assert.match(body,/group: .*github\.event\.action == 'edited' && !github\.event\.changes\.base && github\.run_id/);
     assert.match(body,/github\.event\.action != 'edited' \|\| github\.event\.changes\.base != null/);
     for (const name of file==='verify.yml' ? ['test','fixed-comparison','attested-receipt'] : ['reef-runtime-probe']) {
-      assert.ok(body.includes("!github.event.changes.base && 'metadata-"+name+"' || '"+name+"'"));
+      // GitHub Actions leaves dynamic job.name expressions un-interpolated when skipped.
+      assert.match(body, new RegExp('^    name: ' + name + '$', 'm'));
+      assert.ok(!body.includes('metadata-' + name), 'must not use dynamic metadata-' + name + ' job name');
     }
   }
 });
