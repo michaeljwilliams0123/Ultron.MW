@@ -1,4 +1,4 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readSchedulerMain} from '../cloudflare/edge-shield/src/scheduler-github.ts';
 

@@ -1,4 +1,4 @@
-﻿import type { Env } from "./lib";
+import type { Env } from "./lib";
 
 const repo = "michaeljwilliams0123/Ultron.MW";
 const endpoint = "https://api.github.com/repos/" + repo;
