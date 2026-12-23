@@ -26,7 +26,10 @@ test('check-cloudflare-parity.mjs passes on repo root and fails closed on drift'
   try {
     mkdirSync(join(tempRoot, 'scripts'), { recursive: true });
     cpSync(join(rootDir, 'scripts', 'check-cloudflare-parity.mjs'), join(tempRoot, 'scripts', 'check-cloudflare-parity.mjs'));
-    cpSync(join(rootDir, 'cloudflare'), join(tempRoot, 'cloudflare'), { recursive: true });
+    for (const [dir, file] of [['edge-shield', 'wrangler.toml'], ['agent-relay', 'worker.mjs']]) {
+      mkdirSync(join(tempRoot, 'cloudflare', dir), { recursive: true });
+      cpSync(join(rootDir, 'cloudflare', dir, file), join(tempRoot, 'cloudflare', dir, file));
+    }
 
     // 1. Tamper cron in wrangler.toml -> must fail closed
     const wranglerPath = join(tempRoot, 'cloudflare', 'edge-shield', 'wrangler.toml');
@@ -38,6 +41,29 @@ test('check-cloudflare-parity.mjs passes on repo root and fails closed on drift'
     });
     assert.notEqual(badCron.status, 0);
     assert.match(badCron.stderr, /crons/);
+
+    // Reproduce the missing production bindings and schedule from #757 / #867.
+    for (const [field, changed] of [
+      ['crons', originalToml.replace(', "17 * * * *"', '')],
+      ['crons', originalToml.replace('crons =', '# crons =')],
+      ['crons', originalToml.replace('[triggers]', '[previews.triggers]')],
+      ['NEON_SCHEDULER_EPOCH', originalToml.replace(/^NEON_SCHEDULER_EPOCH.*$/m, '')],
+      ['NEON_SCHEDULER_EPOCH', originalToml.replace(/^NEON_SCHEDULER_EPOCH.*$/m, 'NEON_SCHEDULER_EPOCH = "10"')],
+      ['NEON_SCHEDULER_PROFILE', originalToml.replace(/^NEON_SCHEDULER_PROFILE.*$/m, 'NEON_SCHEDULER_PROFILE = 16')],
+      ['ULTRON_SCHEDULER_TARGET', originalToml.replace(/^ULTRON_SCHEDULER_TARGET.*$/m, 'ULTRON_SCHEDULER_TARGET = "standby"')],
+      ['GITHUB_REPO', originalToml.replace('GITHUB_REPO', '# GITHUB_REPO')],
+      ['NEON_SCHEDULER_WRITER', originalToml.replace('NEON_SCHEDULER_WRITER', 'DISABLED_WRITER')],
+      ['NEON_SCHEDULER_WRITER', originalToml.replace(/(binding = "NEON_SCHEDULER_WRITER"\s*id = )"[^"]+"/, '$1""')],
+    ]) {
+      assert.notEqual(changed, originalToml, `missing test fixture for ${field}`);
+      writeFileSync(wranglerPath, changed);
+      const result = spawnSync(process.execPath, [join(tempRoot, 'scripts', 'check-cloudflare-parity.mjs')], {
+        cwd: tempRoot, encoding: 'utf8',
+      });
+      assert.equal(result.status, 1, `accepted drift in ${field}: ${result.stdout}`);
+      assert.match(result.stderr, new RegExp(field));
+      assert.doesNotMatch(result.stdout, /parity OK/);
+    }
 
     // 2. Restore wrangler.toml and break worker.mjs syntax -> must fail closed
     writeFileSync(wranglerPath, originalToml);
@@ -92,6 +118,7 @@ test('every workflow has top-level permissions, concurrency, per-job timeout-min
 
 test('contract checks moved into Verify and the stale queue report is owner-only', () => {
   const contract = readWorkflow('verify.yml');
+  assert.ok(contract.includes('node --test test/neon-hourly-scheduler.test.mjs test/workflow-gems-and-cloudflare-parity.test.mjs'));
   for (const script of ['check-workflow-references','check-cloudflare-parity','audit-secret-isolation'])
     assert.ok(contract.includes('node scripts/'+script+'.mjs'));
   assert.match(contract, /git config --global safe\.bareRepository explicit/);

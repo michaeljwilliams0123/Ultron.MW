@@ -72,7 +72,9 @@ jobs:
       - name: Verify authored source and deployed mirror parity
         run: node scripts/check-runtime-parity.mjs
       - name: Check Worker configuration and cron parity
-        run: node scripts/check-cloudflare-parity.mjs
+        run: |
+          node scripts/check-cloudflare-parity.mjs
+          node --test test/neon-hourly-scheduler.test.mjs test/workflow-gems-and-cloudflare-parity.test.mjs
       - name: Audit source for accidental credentials
         run: node scripts/audit-secret-isolation.mjs
       - name: Check GitHub Actions workflow references before install
@@ -88,6 +90,8 @@ jobs:
           node --input-type=module -e "await import('@huggingface/transformers')"
       - name: Fast autonomous repair smoke
         run: npm run verify:fast
+      - name: Verify Neon hourly transactions and UTC upgrade in isolated PostgreSQL
+        run: node --test test/neon-hourly-postgres.test.mjs
       - name: Check workflow, credential and mirror boundaries
         run: node --test test/ultron-core.test.mjs test/gitlab-mirror.test.mjs test/workflow-security.test.mjs test/secret-isolation-audit.test.mjs test/ci-job-presence.test.mjs
       - name: Select checks from the exact source changes

@@ -18,7 +18,7 @@ This document records the workflow patterns, reliability safeguards, and archite
    - *Fix:* Moved `release-authorize.yml` to `7 * * * *` and scheduled the new reaper at `37 * * * *`.
 5. **Cloudflare Worker Config & Cron Parity (`scripts/check-cloudflare-parity.mjs`)**
    - *Origin:* `mahoraga/scripts/cloudflare-cron-source-readback.mjs` & `cloudflare-execution-runtime.yml`.
-   - *Purpose:* Statically verifies `cloudflare/edge-shield/wrangler.toml` (`name = "ultron-edge-shield"`, `crons = ["0 */6 * * *"]`) and `cloudflare/agent-relay/worker.mjs` syntax in CI.
+   - The pre-install check uses Python 3.11+ `tomllib` (`python3` on Linux and macOS, `py -3` on Windows) to read active production settings. It checks the Worker name, repository, both schedules (six-hour release proof and hourly `:17`), Neon target and scheduler version formats, plus relay syntax. Verify live version equality separately against Neon.
 6. **Universal Multi-Pattern Loop Engine (`.github/workflows/universal-loop.yml`)**
    - *Patterns:* Supports (1) JSON-array Matrix fan-out, (2) step-level Bash retry loops (`retry_attempts` / `retry_delay_seconds`), (3) bounded per-item iteration in a single run, and (4) reusable calls within the canonical public repository on pinned `ubuntu-24.04`. Only allowlisted read-only scripts and a single contract-validation dispatch are permitted on owner manual main; the total attempt budget is 125.
 

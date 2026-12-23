@@ -67,7 +67,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,publi
 DECLARE
   picked timestamptz := ultron_scheduler.guard(fire,epoch,profile,sha);
   slot text := to_char(fire,'YYYY-MM-DD"T"HH24:00"Z"');
-  h text := to_char(fire,'YYYYMMDDHH');
+  h text := to_char(fire,'YYYYMMDDHH24');
   lease text := gen_random_uuid()::text;
   task bigint; observed bigint; review bigint;
 BEGIN
@@ -112,7 +112,7 @@ RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pub
 DECLARE
   completed timestamptz := ultron_scheduler.guard(fire,epoch,profile,sha);
   slot text := to_char(fire,'YYYY-MM-DD"T"HH24:00"Z"');
-  h text := to_char(fire,'YYYYMMDDHH');
+  h text := to_char(fire,'YYYYMMDDHH24');
   receipt jsonb := review->'assessment_receipts'->0;
   repo_id bigint; event_id bigint; council_id bigint; picked timestamptz;
 BEGIN
@@ -164,8 +164,8 @@ CREATE FUNCTION ultron_scheduler.verify_hour(fire timestamptz, epoch bigint, pro
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp SET timezone='UTC' AS $$
  SELECT EXISTS (
    SELECT 1 FROM public.brain_scheduler_slots s
-   JOIN public.brain_tasks h ON h.task_key='hourly-'||to_char(fire,'YYYYMMDDHH')
-   JOIN public.brain_tasks c ON c.task_key='council-hourly-'||to_char(fire,'YYYYMMDDHH')
+   JOIN public.brain_tasks h ON h.task_key='hourly-'||to_char(fire,'YYYYMMDDHH24')
+   JOIN public.brain_tasks c ON c.task_key='council-hourly-'||to_char(fire,'YYYYMMDDHH24')
    WHERE session_user='ultron_scheduler_writer' AND current_database()='ultron'
      AND fire=date_trunc('hour',fire,'UTC')+interval '17 minutes'
      AND s.slot_key=to_char(fire,'YYYY-MM-DD"T"HH24:00"Z"') AND s.completion_status='done'

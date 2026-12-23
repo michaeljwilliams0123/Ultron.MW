@@ -112,4 +112,54 @@ test('single-writer transaction on isolated PostgreSQL with the real owner capac
     await db.exec("INSERT INTO brain_events(task_id,event_type,details) SELECT task_id,event_type,details FROM brain_events WHERE event_type='council-assessment'");
     await start();assert.equal((await one(verify,args)).verified,false);await stop();
   });
+  await t.test('the Worker and PostgreSQL agree on all 24 UTC task keys, including the 19:17 rollback',async()=>{
+    await db.exec('UPDATE brain_runtime_control SET paused=false,version=13');
+    const nextEnv={...env,NEON_SCHEDULER_EPOCH:'13'};
+    for (let hour=0;hour<24;hour++) {
+      const due=Date.UTC(2026,11,21,hour,17);
+      const now=due+50836;
+      const suffix='20261221'+String(hour).padStart(2,'0');
+      await db.exec(`SET test.clock='${new Date(now).toISOString()}'`);
+      await runNeonHour(due,nextEnv,read,open,()=>now);
+      const {rows}=await db.query("SELECT task_key FROM brain_tasks WHERE task_key IN ($1,$2) AND status='done' AND attempts=1 AND lease_until IS NULL ORDER BY task_key",
+        ['hourly-'+suffix,'council-hourly-'+suffix]);
+      assert.deepEqual(rows.map(r=>r.task_key),['council-hourly-'+suffix,'hourly-'+suffix]);
+    }
+    assert.equal((await one('SELECT active_leases FROM brain_owner_autonomy_profile')).active_leases,0);
+    assert.equal((await one('SELECT count(*)::int AS claims FROM ultron_scheduler.open_claims')).claims,0);
+  });
+});
+
+test('upgrade replaces only the three pinned scheduler bodies and preserves grants',async t=>{
+  const db=new PGlite();
+  t.after(()=>db.close());
+  for (const file of ['0001_tasks','0002_events','0010_runtime_stop','0016_owner_autonomy_profile','0017_owner_autonomy_capacity']) {
+    await db.exec(sql('cloud/hatchable/migrations/'+file+'.sql'));
+  }
+  await db.exec("ALTER TABLE brain_tasks ADD COLUMN fencing_generation bigint NOT NULL DEFAULT 0 CHECK(fencing_generation>=0); CREATE TABLE brain_authority_grants(grant_id text primary key)");
+  await db.exec(sql('cloud/hatchable/migrations/0045_deep_mutation_and_slots.sql'));
+  const current=sql('cloudflare/edge-shield/sql/native-scheduler.sql');
+  await db.exec(current.replaceAll("'YYYYMMDDHH24'","'YYYYMMDDHH'"));
+  const upgrade=sql('cloudflare/edge-shield/sql/upgrade-scheduler-utc.sql')
+    .replace("current_database() <> 'ultron'","current_database() <> 'postgres'");
+  const snapshot=async()=> (await db.query(`SELECT oid,proname,proowner,proacl::text,proconfig,prosecdef,prosrc
+    FROM pg_proc WHERE pronamespace='ultron_scheduler'::regnamespace ORDER BY proname`)).rows;
+  const before=await snapshot();
+  assert.equal(before.length,5);
+  await db.exec(writer);
+  await assert.rejects(db.exec(upgrade),/scheduler-upgrade-maintainer-required/);
+  await db.exec('ROLLBACK');
+  await db.exec(reset);
+  assert.deepEqual(await snapshot(),before);
+  // A stale final fingerprint must roll back the first two replacements as well.
+  await assert.rejects(db.exec(upgrade.replace('9f516064','00000000')),/no rows/);
+  await db.exec('ROLLBACK');
+  assert.deepEqual(await snapshot(),before);
+  await db.exec(upgrade);
+  const after=await snapshot();
+  assert.deepEqual(after,before.map(fn=>({...fn,prosrc:fn.prosrc.replaceAll("'YYYYMMDDHH'","'YYYYMMDDHH24'")})));
+  for (const fn of after) assert.ok(current.includes(fn.prosrc),fn.proname);
+  await assert.rejects(db.exec(upgrade),/no rows/);
+  await db.exec('ROLLBACK');
+  assert.deepEqual(await snapshot(),after);
 });
