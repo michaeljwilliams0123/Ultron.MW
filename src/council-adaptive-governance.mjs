@@ -5,6 +5,7 @@
  */
 import {classifyTrustedRisk,councilExactHeadCiReady} from './council-trusted-gate.mjs';
 import {buildCouncilExactHeadEvidence} from './council-exact-head-evidence.mjs';
+import {COUNCIL_REQUIRED_CHECKS} from './council-check-attempts.mjs';
 
 const SHA=/^[a-f0-9]{40}$/;
 const ROLES=Object.freeze(['Builder','Skeptic','Steward','Predictor','Generator','Sentinel','Companion']);
@@ -43,7 +44,7 @@ export function routineStandingEligible({policy,reviewEvidence,fileEvidence,file
   reviewEvidence.sourceSha!==sourceSha||reviewEvidence.prNumber!==prNumber||
   reviewEvidence.repositoryId!==REPO_ID||reviewEvidence.providerAppId!==15368||
   reviewEvidence.baseUpToDate!==true||!SHA.test(reviewEvidence.baseSha||'')||
-  !Array.isArray(reviewEvidence.checks)||!['test','fixed-comparison','attested-receipt'].every(n=>reviewEvidence.checks.includes(n))||
+  !Array.isArray(reviewEvidence.checks)||!COUNCIL_REQUIRED_CHECKS.every(n=>reviewEvidence.checks.includes(n))||
   fileEvidence?.complete!==true||fileEvidence.sourceSha!==sourceSha||fileEvidence.baseSha!==reviewEvidence.baseSha||
   fileEvidence.prNumber!==prNumber||!Array.isArray(fileEvidence.files)||
   filesData?.complete!==true||!Array.isArray(filesData.files)||

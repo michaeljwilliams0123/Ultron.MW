@@ -6,7 +6,7 @@ import {buildCouncilAssessmentView,formatCouncilAssessmentView} from '../src/cou
 import {runReasoningRound} from '../src/council-reasoning.mjs';
 const head='a'.repeat(40),base='b'.repeat(40),prNumber=623,input='public synthetic review input';
 const digest=createHash('sha256').update(input).digest('hex');
-const reviewEvidence={schema:'ultron.council-exact-head-evidence.v1',verified:true,releaseAuthorized:false,baseUpToDate:true,repositoryId:1424939667,providerAppId:15368,sourceSha:head,baseSha:base,prNumber,checks:['test','fixed-comparison','attested-receipt']};
+const reviewEvidence={schema:'ultron.council-exact-head-evidence.v1',verified:true,releaseAuthorized:false,baseUpToDate:true,repositoryId:1424939667,providerAppId:15368,sourceSha:head,baseSha:base,prNumber,checks:['test','fixed-comparison','reef-runtime-probe','attested-receipt']};
 const fileEvidence={sourceSha:head,baseSha:base,prNumber,complete:true,files:[{filename:'src/x.js'}]};
 const taintEvidence={schema:'ultron.council-taint-evidence.v1',sourceSha:head,prNumber,complete:true,candidateFiles:1,scannedFiles:1,reports:[{file:'src/x.js',status:'unknown',unknownCount:2,findings:[]}]};
 const result={source:'model',modelInvoked:true,inputDigest:digest,verdict:'revise',confidence:0.81,provider:'google',modelId:'gemini-test',findings:['src/x.js: edge case'],tests:['reject malformed input']};
