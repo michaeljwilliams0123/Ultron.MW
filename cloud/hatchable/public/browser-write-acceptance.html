@@ -40,5 +40,24 @@ document.getElementById('run-task').addEventListener('click',async()=>{
     'Persisted: '+marker:'Write denied or reconciliation needed';
  }catch{result.textContent='Write uncertain; independent readback required';}
 });
+
+const {origin,pathname}=location;
+const canaryOrigins=['https://ultron-mw-cloud.hatchable.site','https://ultron-edge-shield.mahoraga-mjw0123.workers.dev'];
+const canaryPaths=['/browser-write-acceptance','/browser-write-acceptance.html'];
+if(window.top===window&&canaryOrigins.includes(origin)&&canaryPaths.includes(pathname)&&
+   typeof document.modelContext?.registerTool==='function'){
+ // The WebMCP tool advertises a public read only. The authenticated write remains a separate control.
+ Promise.resolve().then(()=>document.modelContext.registerTool({
+  name:'read_ultron_browser_canary',
+  description:'Read the public origin and path of the Ultron browser acceptance page.',
+  inputSchema:{type:'object',additionalProperties:false},
+  annotations:{readOnlyHint:true},
+  async execute(input={}){
+   if(!input||typeof input!=='object'||Array.isArray(input)||Reflect.ownKeys(input).length)
+    throw TypeError('The canary takes no arguments');
+   return {schema:'ultron.browser-webmcp-canary.v1',origin,path:pathname};
+  },
+ })).catch(()=>{});
+}
 </script><script src="/workspace-shell.js"></script>
 </body></html>

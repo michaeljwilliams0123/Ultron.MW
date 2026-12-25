@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import {parseBrowserWriteBody,applyBrowserWrite,browserWriteDigest}
  from '../cloud/hatchable/lib/browser-write-acceptance.js';
 
@@ -93,4 +95,40 @@ test('strict input shape and credential-like markers fail closed',()=>{
   ()=>parseBrowserWriteBody(JSON.stringify(value)),/browser-write-/);
  assert.equal(browserWriteDigest(request()),
   browserWriteDigest({...request(),phase:'readback'}));
+});
+
+test('WebMCP exposes only fixed read metadata on the owner-controlled canary page',async()=>{
+ const html=readFileSync(new URL('../cloud/hatchable/public/browser-write-acceptance.html',import.meta.url),'utf8');
+ const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+ async function mount(url,{enabled=true,isTopLevel=true}={}){
+  const tools=[],listeners=[];
+  const window={};
+  window.top=isTopLevel?window:{};
+  const document={getElementById:()=>({addEventListener:(event,handler)=>listeners.push({event,handler})})};
+  if(enabled)document.modelContext={registerTool:async tool=>{tools.push(tool);}};
+  runInNewContext(script,{window,document,location:new URL(url),
+   fetch:()=>{assert.fail('Reading canary metadata must not send a request');}});
+  await Promise.resolve();
+  assert.deepEqual(listeners.map(({event})=>event),['click']);
+  return tools;
+ }
+ const edge='https://ultron-edge-shield.mahoraga-mjw0123.workers.dev';
+ const hatchable='https://ultron-mw-cloud.hatchable.site';
+ const path='/browser-write-acceptance';
+ for(const [origin,pathname] of [[edge,path],[hatchable,`${path}.html`]]){
+  const tools=await mount(`${origin}${pathname}?objectiveId=fixture-private`);
+  assert.equal(tools.length,1);
+  const [tool]=tools;
+  assert.equal(tool.name,'read_ultron_browser_canary');
+  assert.equal(tool.annotations.readOnlyHint,true);
+  assert.equal(tool.inputSchema.additionalProperties,false);
+  assert.deepEqual(JSON.parse(JSON.stringify(await tool.execute({}))),{
+   schema:'ultron.browser-webmcp-canary.v1',origin,path:pathname,
+  });
+  await assert.rejects(tool.execute({action:'submit'}),{name:'TypeError'});
+ }
+ assert.deepEqual(await mount(`${edge}${path}`,{enabled:false}),[]);
+ assert.deepEqual(await mount(`${edge}${path}`,{isTopLevel:false}),[]);
+ assert.deepEqual(await mount(`${edge}/unapproved`),[]);
+ assert.deepEqual(await mount(`https://example.test${path}`),[]);
 });
