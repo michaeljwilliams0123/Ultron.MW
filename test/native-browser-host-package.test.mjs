@@ -348,6 +348,48 @@ test('Playwright adapter rejects unsuitable responses before issuing a receipt',
     const adapter = makeRouteAdapter(200, { 'content-type': 'text/html', 'content-encoding': 'zstd' });
     await assert.rejects(adapter.execute(task), /content-encoding-denied/);
   });
+  await t.test('strips mixed-case Accept-Encoding before forwarding routed request headers', async () => {
+    let forwardedHeaders = null;
+    const adapter = createPlaywrightReadAdapter({
+      origin,
+      allowedPaths: [path],
+      loadPlaywright: async () => ({
+        chromium: {
+          launch: async () => ({
+            newContext: async () => {
+              let handler;
+              return {
+                route: async (_pat, fn) => { handler = fn; },
+                newPage: async () => ({
+                  setDefaultTimeout: () => {},
+                  async goto(url) {
+                    const originalHeaders = { Accept: 'text/html', 'Accept-Encoding': 'gzip, deflate, br, zstd' };
+                    await handler({
+                      request: () => ({ method: () => 'GET', isNavigationRequest: () => true, url: () => url, headers: () => originalHeaders }),
+                      fetch: async ({ headers: outgoing }) => {
+                        forwardedHeaders = outgoing;
+                        return { status: () => 200, headers: () => ({ 'content-type': 'text/html' }) };
+                      },
+                      abort: async () => {},
+                      fulfill: async () => {},
+                    });
+                    return { ok: true };
+                  },
+                  url: () => origin + path,
+                  evaluate: async () => ({ title: 'Ultron Acceptance', headingCount: 1, textSample: 'ULTRON-ACCEPTANCE-OK' }),
+                }),
+              };
+            },
+            close: async () => {},
+          }),
+        },
+      }),
+    });
+    const result = await adapter.execute(task);
+    assert.equal(result.headingCount, 1);
+    assert.equal(forwardedHeaders['Accept-Encoding'], undefined);
+    assert.equal(forwardedHeaders['accept-encoding'], 'gzip, deflate, br');
+  });
 });
 
 test('in-flight revocation, atomic enrollment locking, and host package integrity fail closed', async () => {

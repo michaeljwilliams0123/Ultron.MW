@@ -146,6 +146,34 @@ test('only the selected provider is contacted when the API supports or lacks the
  }finally{await db.close();}
 });
 
+test('cached revoked binding and malformed health responses fail closed without re-probing',async()=>{
+ const {routes:[browser]}=fixture();
+ const db={query:async()=>{throw Error('Unexpected database access');}};
+ const nullContacts=[];
+ const nullWorker=createDurableWebReadWorker({
+  db,
+  routes:[{...browser,adapter:{...browser.adapter,health:async()=>{nullContacts.push('health');return null;}}}],
+  clock,authorizeRead:async()=>true,
+ });
+ assert.equal((await nullWorker.execute(request)).status,'held');
+ assert.deepEqual(nullContacts,['health']);
+ const revokedContacts=[];
+ const revokedWorker=createDurableWebReadWorker({
+  db,
+  routes:[{...browser,adapter:{...browser.adapter,health:async()=>{
+   revokedContacts.push('health');
+   return {status:'revoked',actorRef,grantedScopes:[]};
+  }}}],
+  clock,authorizeRead:async()=>true,
+ });
+ const first=await revokedWorker.execute(request);
+ const second=await revokedWorker.execute(request);
+ assert.equal(first.status,'held');
+ assert.equal(second.status,'held');
+ assert.equal(second.reason,'binding-scope-or-readiness-denied');
+ assert.deepEqual(revokedContacts,['health']);
+});
+
 test('browser-native WebMCP is subject to the same Ultron local-owner boundary',()=>{
  const f=fixture();
  const db={query:async()=>{throw Error('No database call expected')}};

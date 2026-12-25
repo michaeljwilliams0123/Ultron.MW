@@ -83,8 +83,13 @@ export function createPlaywrightReadAdapter({
           }
           try {
             // The routed HTTP client decodes the response before the browser renders it.
+            const requestHeaders = {};
+            for (const [key, value] of Object.entries(request.headers() || {})) {
+              if (key.toLowerCase() !== 'accept-encoding') requestHeaders[key] = value;
+            }
+            requestHeaders['accept-encoding'] = ROUTED_COMPRESSIONS.join(', ');
             const response = await route.fetch({
-              headers: { ...request.headers(), 'accept-encoding': ROUTED_COMPRESSIONS.join(', ') },
+              headers: requestHeaders,
               maxRedirects: 0, maxRetries: 0, timeout: timeoutMs,
             });
             const status = response.status();

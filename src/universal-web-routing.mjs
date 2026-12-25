@@ -45,7 +45,7 @@ function routeWebRead(raw,forHealthProbe){
    // Only a known absence of the requested operation is unsupported.
    if(!operation)continue;
    if(b.actorRef!==r.actorRef||!b.origins.includes(r.origin)||b.maxCostCents!==0||
-      operation.effect!=='read'||operation.scope!==r.scope||b.readiness==='expired'||
+      operation.effect!=='read'||operation.scope!==r.scope||b.readiness==='expired'||b.readiness==='revoked'||
       (!forHealthProbe&&b.readiness!=='ready'))
     return held('binding-scope-or-readiness-denied');
    return Object.freeze({status:forHealthProbe?'probe-required':'selected',protocol:c.protocol,

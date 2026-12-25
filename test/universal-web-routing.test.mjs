@@ -1,6 +1,6 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
-import {selectWebReadBinding} from '../src/universal-web-routing.mjs';
+import {selectWebReadBinding,selectWebReadBindingForProbe} from '../src/universal-web-routing.mjs';
 import {createCapabilityBroker} from '../src/capability-bindings.mjs';
 
 const origin='https://ultron-mw-cloud.hatchable.site';
@@ -76,4 +76,20 @@ test('top-level malformed routing inputs fail closed without invoking accessors'
  const proxy=new Proxy(f,{get(){throw Error('get trap');},ownKeys(){throw Error('reflection trap');}});
  for(const raw of [null,hostile,proxy])assert.equal(selectWebReadBinding(raw).status,'held');
  assert.equal(accesses,0);
+});
+
+
+test('selectWebReadBindingForProbe rejects revoked and expired cached bindings without fallback',async()=>{
+ const revoked=await fixture([['openapi','api-owner',{},'revoked'],['bidi','bidi-owner']]);
+ assert.equal(selectWebReadBindingForProbe(revoked).status,'held');
+ assert.equal(selectWebReadBindingForProbe(revoked).reason,'binding-scope-or-readiness-denied');
+ const broker=createCapabilityBroker({clock:()=>now});
+ broker.bind(binding('api-owner',{expiresAt:'2026-11-25T00:00:00Z'}),{
+  health:async()=>{throw Error('Expired binding must not be probed');},
+  execute:async()=>{throw Error('Router must never execute');},
+  observe:async()=>{throw Error('Router must never observe');},unbind:async()=>({revoked:true})
+ });
+ const expired={broker,candidates:[{protocol:'openapi',bindingId:'api-owner'},{protocol:'bidi',bindingId:'bidi-owner'}],request};
+ assert.equal(selectWebReadBindingForProbe(expired).status,'held');
+ assert.equal(selectWebReadBindingForProbe(expired).reason,'binding-scope-or-readiness-denied');
 });

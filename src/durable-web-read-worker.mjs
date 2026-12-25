@@ -46,7 +46,7 @@ export function createDurableWebReadWorker({db,routes,clock,authorizeRead,author
    const chosen=inventory.find(x=>x.bindingId===selected.bindingId);
    if(!chosen.allowedPaths.includes(path))return held('path-not-admitted');
    const health=await broker.health(chosen.bindingId);
-   if(health.readiness!=='ready')return held('binding-scope-or-readiness-denied');
+   if(health?.readiness!=='ready')return held('binding-scope-or-readiness-denied');
    if(await authorizeRead(r)!==true)return held('read-authorization-required');
    const execute=authorizeResult?broker.executeReadWithResult:broker.execute;
    const {data,...receipt}=await execute(selected.bindingId,{operation:r.operation,idempotencyKey,
