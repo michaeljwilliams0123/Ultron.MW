@@ -4,6 +4,7 @@
 import {createHash} from 'node:crypto';
 import {formatCouncilPrContext} from './council-pr-context.mjs';
 import {formatCouncilTaintEvidence} from './council-taint-evidence.mjs';
+import {COUNCIL_REQUIRED_CHECKS} from './council-check-attempts.mjs';
 import {invokeChatgptPlan} from './providers/openai-chatgpt-plan.mjs';
 
 const SHA_RE=/^[a-f0-9]{40}$/i;
@@ -119,7 +120,7 @@ export function buildCouncilReasoningInput({
  title='',body='',sourceSha='',prNumber=0,reviewEvidence=null,prContext=null,taintEvidence=null
 }={}){
  const evidence=reviewEvidence;
- const required=['test','fixed-comparison','attested-receipt'];
+ const required=COUNCIL_REQUIRED_CHECKS;
  const verified=evidence?.schema==='ultron.council-exact-head-evidence.v1' &&
    evidence.verified===true&&evidence.releaseAuthorized===false&&
    evidence.baseUpToDate===true&&evidence.repositoryId===1424939667&&

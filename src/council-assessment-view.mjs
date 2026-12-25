@@ -1,8 +1,9 @@
 ﻿/** Read-only advisory presentation; never a release grant. */
 import {createHash} from 'node:crypto';
+import {COUNCIL_REQUIRED_CHECKS} from './council-check-attempts.mjs';
 const SHA=/^[a-f0-9]{40}$/;
 const ROLES=['Builder','Skeptic','Steward','Predictor','Generator','Sentinel','Companion'];
-const CHECKS=['test','fixed-comparison','attested-receipt'];
+const CHECKS=COUNCIL_REQUIRED_CHECKS;
 const VERDICTS=['proceed','hold','revise'];
 const line=value=>String(value??'').replace(/[\r\n\t]+/g,' ').replace(/[<>&|\x60\[\]()*_!#]/g,' ').slice(0,180);
 export function buildCouncilAssessmentView({sourceSha='',prNumber=0,isPr=false,reviewEvidence,fileEvidence,prContext,taintEvidence,input='',reasoning,securitySensitive=false}={}){

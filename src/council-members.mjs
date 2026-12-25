@@ -6,6 +6,7 @@
  */
 import {createSign} from 'node:crypto';
 import {executionKey} from './council-execution-ledger.mjs';
+import {COUNCIL_REQUIRED_CHECKS} from './council-check-attempts.mjs';
 import {runLedgeredAction} from './council-ledger-client.mjs';
 import {COUNCIL_APP_ROLES,OWNER_EQUIVALENT_OPS,authenticateCouncilAppActor,
   decideCouncilAction,issueCouncilExecutionReceipt} from './council-app-identities.mjs';
@@ -99,7 +100,7 @@ function hasVerifiedReviewEvidence(c){
   e.prNumber===c.itemNumber&&e.repositoryId===1424939667&&
   e.providerAppId===15368&&e.baseUpToDate===true&&
   Array.isArray(e.checks)&&
-  ['test','fixed-comparison','attested-receipt'].every(k=>e.checks.includes(k));
+  COUNCIL_REQUIRED_CHECKS.every(k=>e.checks.includes(k));
 }
 const act=(op,why,extra={})=>({op,why,...extra});
 
