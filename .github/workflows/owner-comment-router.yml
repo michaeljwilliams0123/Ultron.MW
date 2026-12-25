@@ -78,6 +78,7 @@ jobs:
         github.event.issue.state == 'open' &&
         !startsWith(github.event.comment.body, '/council') &&
         !startsWith(github.event.comment.body, '/codex run ') &&
+        !startsWith(github.event.comment.body, 'HANDOFF -> ') &&
         github.event.comment.body != '@michaeljwilliams0123ultron' &&
         github.event.comment.body != '@ultron-codex' &&
         github.event.comment.body != '@destiny-codex') ||
