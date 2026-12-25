@@ -1,4 +1,4 @@
-/** Select an already registered, independently checked read capability.
+/** Select an already registered read capability for a health check or dispatch.
  * This is not a browser executor, network probe or grant issuer. Only the
  * trusted host supplies broker/candidates; page content cannot register them.
  * A denial or ambiguous state never falls through to another interface.
@@ -21,7 +21,7 @@ function originAllowed(raw){
  const u=new URL(raw);
  return typeof raw==='string'&&u.origin===raw&&u.protocol==='https:'&&!u.username&&!u.password;
 }
-export function selectWebReadBinding(raw){
+function routeWebRead(raw,forHealthProbe){
  try{
   const {broker,candidates,request}=exact(raw,['broker','candidates','request']);
   const r=exact(request,['origin','actorRef','operation','scope','maxPaidCents']);
@@ -45,11 +45,21 @@ export function selectWebReadBinding(raw){
    // Only a known absence of the requested operation is unsupported.
    if(!operation)continue;
    if(b.actorRef!==r.actorRef||!b.origins.includes(r.origin)||b.maxCostCents!==0||
-      operation.effect!=='read'||operation.scope!==r.scope||b.readiness!=='ready')
+      operation.effect!=='read'||operation.scope!==r.scope||b.readiness==='expired'||
+      (!forHealthProbe&&b.readiness!=='ready'))
     return held('binding-scope-or-readiness-denied');
-   return Object.freeze({status:'selected',protocol:c.protocol,
+   return Object.freeze({status:forHealthProbe?'probe-required':'selected',protocol:c.protocol,
     bindingId:c.bindingId,productionAccepted:false});
   }
   return held('capability-unsupported');
  }catch{return held('routing-state-unavailable');}
+}
+
+export function selectWebReadBinding(raw){
+ return routeWebRead(raw,false);
+}
+
+// Metadata admission identifies the sole provider for a live health check.
+export function selectWebReadBindingForProbe(raw){
+ return routeWebRead(raw,true);
 }

@@ -2,7 +2,7 @@
  * arbitrary browser script or credentials. Existing broker owns receipts. */
 import {createCapabilityBroker} from './capability-bindings.mjs';
 import {createPostgresCapabilityAttemptStore} from './capability-attempt-store.mjs';
-import {selectWebReadBinding} from './universal-web-routing.mjs';
+import {selectWebReadBindingForProbe} from './universal-web-routing.mjs';
 const browserProtocols=new Set(['webmcp','bidi','cdp','playwright','semantic-ui']);
 const held=reason=>Object.freeze({status:'held',reason,productionAccepted:false});
 const pathPattern=/^\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]*$/;
@@ -40,18 +40,13 @@ export function createDurableWebReadWorker({db,routes,clock,authorizeRead,author
    const {path,idempotencyKey,...request}=r;
    // Denied paths must not contact a provider, even for health checks.
    if(!inventory.some(entry=>entry.allowedPaths.includes(path)))return held('path-not-admitted');
-   // Probe only configured routes for this exact operation and identity.
-   // Do not skip a denied higher-priority binding.
-   for(const entry of inventory){
-    const b=broker.status(entry.bindingId);
-    if(entry.allowedPaths.includes(path)&&b.operations.some(op=>op.name===r.operation)&&b.origins.includes(r.origin)&&b.actorRef===r.actorRef)
-     await broker.health(entry.bindingId);
-   }
-   const selected=selectWebReadBinding({broker,request,
+   const selected=selectWebReadBindingForProbe({broker,request,
     candidates:inventory.map(({protocol,bindingId})=>({protocol,bindingId}))});
-   if(selected.status!=='selected')return selected;
+   if(selected.status!=='probe-required')return selected;
    const chosen=inventory.find(x=>x.bindingId===selected.bindingId);
    if(!chosen.allowedPaths.includes(path))return held('path-not-admitted');
+   const health=await broker.health(chosen.bindingId);
+   if(health.readiness!=='ready')return held('binding-scope-or-readiness-denied');
    if(await authorizeRead(r)!==true)return held('read-authorization-required');
    const execute=authorizeResult?broker.executeReadWithResult:broker.execute;
    const {data,...receipt}=await execute(selected.bindingId,{operation:r.operation,idempotencyKey,

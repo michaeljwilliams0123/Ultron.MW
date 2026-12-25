@@ -80,6 +80,72 @@ test('an unadmitted web path cannot invoke provider health or reserve an attempt
  assert.equal(f.calls(),0);
 });
 
+test('a preferred provider denial or failed health check prevents browser provider contact',async()=>{
+ const {routes:[browser]}=fixture();
+ for(const healthStatus of ['revoked','partial','unavailable']){
+  const contacts=[];
+  const api={...browser,protocol:'openapi',binding:{...browser.binding,id:'api-owner'},adapter:{
+   ...browser.adapter,health:async()=>{
+    contacts.push('api');
+    if(healthStatus==='unavailable')throw Error('Provider unreachable');
+    return {status:healthStatus,actorRef,grantedScopes:[]};
+   },
+  }};
+  const fallback={...browser,adapter:{...browser.adapter,health:async()=>{
+   contacts.push('browser');
+   return browser.adapter.health();
+  }}};
+  const db={query:async()=>{contacts.push('db');throw Error('Unexpected database access');}};
+  const worker=createDurableWebReadWorker({db,routes:[fallback,api],clock,authorizeRead:async()=>true});
+  assert.equal((await worker.execute(request)).status,'held');
+  assert.deepEqual(contacts,['api'],healthStatus);
+ }
+});
+
+test('paid, scope-mismatched, and path-mismatched preferred bindings never contact providers',async()=>{
+ const {routes:[browser]}=fixture();
+ for(const restriction of [
+  {binding:{maxCostCents:1}},
+  {binding:{operations:[{name:'page.inspect',effect:'read',scope:'other.read'}]}},
+  {allowedPaths:['/different.html']},
+ ]){
+  const contacts=[];
+  const makeAdapter=label=>({...browser.adapter,health:async()=>{
+   contacts.push(label);
+   return browser.adapter.health();
+  }});
+  const api={...browser,...restriction,protocol:'openapi',adapter:makeAdapter('api'),
+   binding:{...browser.binding,id:'api-owner',...restriction.binding}};
+  const fallback={...browser,adapter:makeAdapter('browser')};
+  const db={query:async()=>{contacts.push('db');throw Error('Unexpected database access');}};
+  const worker=createDurableWebReadWorker({db,routes:[fallback,api],clock,authorizeRead:async()=>true});
+  assert.equal((await worker.execute(request)).status,'held');
+  assert.deepEqual(contacts,[]);
+ }
+});
+
+test('only the selected provider is contacted when the API supports or lacks the operation',async()=>{
+ const {PGlite}=await import('@electric-sql/pglite');
+ const db=new PGlite();
+ try{
+  await db.exec(readFileSync(new URL('../cloud/hatchable/migrations/0011_capability_attempts.sql',import.meta.url),'utf8'));
+  const {routes:[browser]}=fixture();
+  for(const [operation,expectedProvider] of [['page.inspect','api'],['other.read','browser']]){
+   const contacts=[];
+   const adapter=label=>({...browser.adapter,
+    health:async()=>{contacts.push(`${label}:health`);return browser.adapter.health();},
+    execute:async args=>{contacts.push(`${label}:execute`);return browser.adapter.execute(args);},
+   });
+   const api={...browser,protocol:'openapi',adapter:adapter('api'),binding:{...browser.binding,id:'api-owner',
+    operations:[{name:operation,effect:'read',scope:'page.read'}]}};
+   const fallback={...browser,adapter:adapter('browser')};
+   const worker=createDurableWebReadWorker({db,routes:[fallback,api],clock,authorizeRead:async()=>true});
+   assert.equal((await worker.execute({...request,idempotencyKey:`read:${operation}`})).status,'completed');
+   assert.deepEqual(contacts,[`${expectedProvider}:health`,`${expectedProvider}:execute`]);
+  }
+ }finally{await db.close();}
+});
+
 test('browser-native WebMCP is subject to the same Ultron local-owner boundary',()=>{
  const f=fixture();
  const db={query:async()=>{throw Error('No database call expected')}};
