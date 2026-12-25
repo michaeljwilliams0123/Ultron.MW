@@ -279,10 +279,10 @@ test('Playwright read adapter rejects unapproved URL components and final paths 
  assert.equal(extracted,0);
 });
 
-test('Playwright adapter rejects HTTP 401/403/404/429/500/503, redirects, non-HTML, error titles, and missing marker', async () => {
+test('Playwright adapter rejects unsuitable responses before issuing a receipt', async t => {
   const origin = 'https://ultron-mw-cloud.hatchable.site';
   const path = '/browser-write-acceptance.html';
-  const makeRouteAdapter = (status, headers = { 'content-type': 'text/html; charset=utf-8' }, title = 'Ultron Acceptance', textSample = 'ULTRON-ACCEPTANCE-OK', requiredMarker = null) =>
+  const makeRouteAdapter = (status, headers = { 'content-type': 'text/html; charset=utf-8' }, title = 'Ultron Acceptance', textSample = 'ULTRON-ACCEPTANCE-OK', requiredMarker = null, negotiateEncoding = false) =>
     createPlaywrightReadAdapter({
       origin,
       allowedPaths: [path],
@@ -292,6 +292,7 @@ test('Playwright adapter rejects HTTP 401/403/404/429/500/503, redirects, non-HT
           launch: async () => ({
             newContext: async () => {
               let handler;
+              let decodedText = textSample;
               return {
                 route: async (_pat, fn) => { handler = fn; },
                 newPage: async () => ({
@@ -299,9 +300,15 @@ test('Playwright adapter rejects HTTP 401/403/404/429/500/503, redirects, non-HT
                   async goto(url) {
                     let aborted = false;
                     let fulfilled = null;
+                    const originalHeaders = { accept: 'text/html', 'accept-encoding': 'gzip, deflate, br, zstd' };
                     await handler({
-                      request: () => ({ method: () => 'GET', isNavigationRequest: () => true, url: () => url }),
-                      fetch: async () => ({ status: () => status, headers: () => headers }),
+                      request: () => ({ method: () => 'GET', isNavigationRequest: () => true, url: () => url, headers: () => originalHeaders }),
+                      fetch: async ({ headers: outgoing = originalHeaders }) => {
+                        const respondsWithZstd = negotiateEncoding && outgoing['accept-encoding'].includes('zstd');
+                        const responseHeaders = respondsWithZstd ? { ...headers, 'content-encoding': 'zstd' } : headers;
+                        if (respondsWithZstd) decodedText = '';
+                        return { status: () => status, headers: () => responseHeaders };
+                      },
                       abort: async () => { aborted = true; },
                       fulfill: async ({ response }) => { fulfilled = response; },
                     });
@@ -309,7 +316,7 @@ test('Playwright adapter rejects HTTP 401/403/404/429/500/503, redirects, non-HT
                     return fulfilled;
                   },
                   url: () => origin + path,
-                  evaluate: async () => ({ title, headingCount: 1, textSample }),
+                  evaluate: async () => ({ title, headingCount: 1, textSample: decodedText }),
                 }),
               };
             },
@@ -331,6 +338,16 @@ test('Playwright adapter rejects HTTP 401/403/404/429/500/503, redirects, non-HT
   const ok = await makeRouteAdapter(200, { 'content-type': 'text/html; charset=utf-8' }, 'Ultron Acceptance', 'ULTRON-ACCEPTANCE-OK', 'ULTRON-ACCEPTANCE-OK').execute(task);
   assert.equal(ok.status, 200);
   assert.equal(ok.contentType, 'text/html');
+  await t.test('excludes the unsupported Zstandard encoding offered by the browser', async () => {
+    const html = { 'content-type': 'text/html' };
+    const adapter = makeRouteAdapter(200, html, 'Ultron Acceptance', 'ULTRON-ACCEPTANCE-OK', 'ULTRON-ACCEPTANCE-OK', true);
+    const result = await adapter.execute(task);
+    assert.equal(result.headingCount, 1);
+  });
+  await t.test('rejects an unsolicited unsupported response encoding', async () => {
+    const adapter = makeRouteAdapter(200, { 'content-type': 'text/html', 'content-encoding': 'zstd' });
+    await assert.rejects(adapter.execute(task), /content-encoding-denied/);
+  });
 });
 
 test('in-flight revocation, atomic enrollment locking, and host package integrity fail closed', async () => {
