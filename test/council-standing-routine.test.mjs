@@ -8,7 +8,7 @@ function fixture(){
  const files=[{filename:'src/format-number.mjs',status:'modified'},{filename:'test/format-number.test.mjs',status:'added'}];
  return {policy:{schema:'ultron.council-adaptive-policy.v3',policyVersion:3,mode:'active',maxPaidSpendUsd:0},
   sourceSha:HEAD,prNumber:PR,flags:{security:false,autonomy:false},
-  reviewEvidence:{schema:'ultron.council-exact-head-evidence.v1',verified:true,sourceSha:HEAD,baseSha:BASE,prNumber:PR,repositoryId:1424939667,providerAppId:15368,baseUpToDate:true,checks:['test','fixed-comparison','attested-receipt']},
+  reviewEvidence:{schema:'ultron.council-exact-head-evidence.v1',verified:true,sourceSha:HEAD,baseSha:BASE,prNumber:PR,repositoryId:1424939667,providerAppId:15368,baseUpToDate:true,checks:['test','fixed-comparison','reef-runtime-probe','attested-receipt']},
   fileEvidence:{sourceSha:HEAD,baseSha:BASE,prNumber:PR,complete:true,files:files.map(f=>({...f,patch:'fixture'}))},
   filesData:{complete:true,files}};
 }

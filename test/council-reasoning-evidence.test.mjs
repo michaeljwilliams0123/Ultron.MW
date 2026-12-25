@@ -9,7 +9,7 @@ const evidence={
  schema:'ultron.council-exact-head-evidence.v1',
  verified:true,reason:null,sourceSha:SHA,prNumber:454,
  repositoryId:1424939667,providerAppId:15368,
- checks:['test','fixed-comparison','attested-receipt'],
+ checks:['test','fixed-comparison','reef-runtime-probe','attested-receipt'],
  baseUpToDate:true,releaseAuthorized:false,
  credential:'DO-NOT-FORWARD-ARBITRARY-FIELDS'
 };
@@ -22,7 +22,7 @@ test('verified provider readback is visible to model reviewers as evidence, neve
  const input=inputFor(evidence);
  assert.match(input,/Trusted GitHub exact-head CI: VERIFIED/);
  assert.match(input,/PR #454/);
- assert.match(input,/test, fixed-comparison, attested-receipt/);
+ assert.match(input,/test, fixed-comparison, reef-runtime-probe, attested-receipt/);
  assert.match(input,/Release authorization: NOT ESTABLISHED/);
  assert.doesNotMatch(input,/DO-NOT-FORWARD-ARBITRARY-FIELDS/);
  assert.equal(checkExternalInput(input).ok,true);
@@ -39,7 +39,7 @@ test('unverified, foreign or mismatched evidence cannot be laundered into passin
   {...evidence,baseUpToDate:false},
   {...evidence,releaseAuthorized:true},
   {...evidence,checks:['test','fixed-comparison']},
-  {...evidence,checks:['test','fixed-comparison','attested-receipt','custom']}
+  {...evidence,checks:['test','fixed-comparison','reef-runtime-probe','attested-receipt','custom']}
  ];
  for(const item of cases){
   const input=inputFor(item);

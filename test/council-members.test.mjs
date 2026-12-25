@@ -325,7 +325,7 @@ test('verified exact-head CI never lifts a security hold for any role (Skeptic H
  const evidence={
   schema:'ultron.council-exact-head-evidence.v1',verified:true,
   sourceSha:SHA,prNumber:397,repositoryId:1424939667,providerAppId:15368,
-  checks:['test','fixed-comparison','attested-receipt'],
+  checks:['test','fixed-comparison','reef-runtime-probe','attested-receipt'],
   baseUpToDate:true
  };
  const out=assessCouncil(ctx({
@@ -344,7 +344,7 @@ test('stale or unverified CI evidence cannot soften any security-language hold',
   {schema:'ultron.council-exact-head-evidence.v1',verified:false,sourceSha:SHA},
   {schema:'ultron.council-exact-head-evidence.v1',verified:true,
    sourceSha:'b'.repeat(40),prNumber:397,repositoryId:1424939667,providerAppId:15368,
-   checks:['test','fixed-comparison','attested-receipt'],baseUpToDate:true},
+   checks:['test','fixed-comparison','reef-runtime-probe','attested-receipt'],baseUpToDate:true},
   {schema:'ultron.council-exact-head-evidence.v1',verified:true,
    sourceSha:SHA,prNumber:397,repositoryId:1424939667,providerAppId:15368,
    checks:['test'],baseUpToDate:true}
