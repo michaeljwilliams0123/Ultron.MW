@@ -33,7 +33,7 @@ test('artifact preserves changed tests and categories beyond the 20 excerpt cap'
  assert.match(critique,/Suggested test targets: test\/later-boundary.test.mjs/);
  assert.match(critique,/Observed file categories: [^\n]*database/);
  assert.match(critique,/patch coverage partial/);
- assert.match(report,/Patch coverage:\*\* partial/);
+ assert.match(report,/Patch coverage:\*\* partial \(prompt diff excerpt; not test coverage\)/);
 });
 test('artifact treats blocked and partial paths as unobserved, with escaped display',()=>{
  const {critique,report}=artifact({complete:false,inventoryComplete:false,files:[
