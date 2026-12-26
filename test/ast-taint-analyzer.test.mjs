@@ -293,3 +293,20 @@ test('erased types never hide runtime sinks or unsupported runtime constructs', 
   assert.ok(runtimeEnum.unknowns.some(x => x.includes('TSEnumDeclaration')));
   assert.equal(scan('type X = string; handlers[req.body.action](req.body.value);').status, 'unknown');
 });
+
+test('shallow calls inside nested expressions retain their result origins', () => {
+  const expression = '!'.repeat(14) + 'read()';
+  const result = scan('function read() { return request; } const checked = ' + expression + ';');
+  assert.equal(result.status, 'no-known-flow');
+  assert.ok(result.ir.edges.some(edge => edge.from === 'request' && edge.to === 'checked'));
+});
+
+test('call frames and expression nesting each retain their analysis limit', () => {
+  const recursive = scan('function again() { return again(); } again();');
+  assert.equal(recursive.status, 'unknown');
+  assert.ok(recursive.unknowns.some(message => /call (budget|depth) exceeded/i.test(message)));
+
+  const deep = scan('const checked = ' + '!'.repeat(45) + 'true;');
+  assert.equal(deep.status, 'unknown');
+  assert.ok(deep.unknowns.includes('Expression depth exceeded'));
+});

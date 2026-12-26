@@ -325,7 +325,6 @@ export function analyzePayloadAST(codeSnippet) {
           if (name?.endsWith('.insertAdjacentHTML')) mark(name, node, args[1] || new Set());
           if (['document.write', 'document.writeln'].includes(name)) mark(name, node, all);
           if (name && functions.has(name)) {
-            if (depth > MAX_CALL_DEPTH) { unknown('Call depth exceeded for ' + name); return all; }
             if (callGraph.length < MAX_IR_EDGES) callGraph.push({ caller: activeCalls.at(-1) || '<module>', callee: name, line: node.loc?.start?.line || 1 });
             return executeFunction(functions.get(name), args, env, depth + 1, name);
           }
@@ -377,7 +376,8 @@ export function analyzePayloadAST(codeSnippet) {
       }
     }
     function executeFunction(fn, args, closureEnv, depth, name = '<anonymous>') {
-      if (depth > MAX_CALL_DEPTH) { unknown('Interprocedural call budget exceeded'); return union(...args); }
+      // Expression traversal depth is bounded separately in evaluate().
+      if (activeCalls.length >= MAX_CALL_DEPTH) { unknown('Interprocedural call budget exceeded'); return union(...args); }
       activeCalls.push(name);
       try {
       const scope = clone(closureEnv);
