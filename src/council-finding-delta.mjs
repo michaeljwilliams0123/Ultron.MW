@@ -43,7 +43,7 @@ function snapshot(source,path){
  }catch{return null}
 }
 export function compareCouncilUnknowns({baseSha,sourceSha,filename,baseSource,headSource}={}){
- if(!SHA.test(baseSha||'')||!SHA.test(sourceSha||'')||typeof filename!=='string'||!/^(src|scripts|test|cloud\/hatchable)\/[a-zA-Z0-9_.\/-]+\.(mjs|js|cjs|ts|tsx|jsx)$/.test(filename)||filename.split('/').some(x=>x==='.'||x==='..'||!x))throw Error('finding-delta-target-invalid');
+ if(!SHA.test(baseSha||'')||!SHA.test(sourceSha||'')||typeof filename!=='string'||!/^(?:src|scripts|lib|api|cloud\/hatchable|cloudflare\/edge-shield\/(?:src|test)|cloudflare\/agent-relay|test)\/[a-zA-Z0-9_.\/-]+\.(?:mjs|js|cjs|ts|tsx|jsx)$/.test(filename)||filename.split('/').some(x=>x==='.'||x==='..'||!x))throw Error('finding-delta-target-invalid');
  const a=snapshot(baseSource,filename),b=snapshot(headSource,filename);
  const old=[...(a?.ids||[])],unchanged=[],added=[];
  for(const id of b?.ids||[]){const i=old.indexOf(id);if(i>=0){unchanged.push(id);old.splice(i,1)}else added.push(id)}

@@ -159,3 +159,97 @@ test('real AST scanner callback unknowns and unconditional sinks both fail close
  assert.equal(heldSink.decision,'held');
  assert.equal(heldSink.reason,'material-or-unclassified-source-finding');
 });
+
+test('signature-level base-vs-head unknown delta clears only unchanged zero-sink unknowns and fails closed on new, swapped, sink, or invalid deltas',async()=>{
+ const {scanCouncilChangedFiles}=await import('../src/council-taint-evidence.mjs');
+ const {compareCouncilUnknowns}=await import('../src/council-finding-delta.mjs');
+ const baseSource='export const ok = [1, 2].filter(x => x > 1);\n';
+ const movedHead='\n// harmless comment\n'+baseSource;
+ const f=facts('src/format-number.mjs',7);
+ f.taint=scanCouncilChangedFiles({
+  sourceSha:H,
+  prNumber:P,
+  sources:[{filename:'src/format-number.mjs',source:movedHead}]
+ });
+ assert.equal(f.taint.reports[0].status,'unknown');
+
+ // Without delta, stays strictly fail-closed.
+ assert.equal(evaluateAdaptiveShadow(f).decision,'held');
+
+ // With verified unchanged delta (0 added, 0 sinks, complete), shadow-eligible with explicit count.
+ const unchangedDelta=compareCouncilUnknowns({
+  baseSha:B,sourceSha:H,filename:'src/format-number.mjs',
+  baseSource,headSource:movedHead
+ });
+ assert.equal(unchangedDelta.complete,true);
+ assert.equal(unchangedDelta.added.length,0);
+ assert.equal(unchangedDelta.headSinkCount,0);
+ assert.ok(unchangedDelta.unchanged.length>=1);
+ const cleared=evaluateAdaptiveShadow({...f,unknownDeltas:[unchangedDelta]});
+ assert.equal(cleared.decision,'eligible');
+ assert.equal(cleared.baselineUnchangedUnknowns,1);
+ assert.equal(cleared.authorizesMerge,false);
+
+ // Swapped unknown signature (same count, changed callback predicate) -> held.
+ const swappedHead='export const ok = [1, 2].filter(x => x > 2);\n';
+ const swappedDelta=compareCouncilUnknowns({
+  baseSha:B,sourceSha:H,filename:'src/format-number.mjs',
+  baseSource,headSource:swappedHead
+ });
+ assert.ok(swappedDelta.added.length>=1);
+ const swappedFacts={
+  ...f,
+  taint:scanCouncilChangedFiles({sourceSha:H,prNumber:P,sources:[{filename:'src/format-number.mjs',source:swappedHead}]}),
+  unknownDeltas:[swappedDelta]
+ };
+ assert.equal(evaluateAdaptiveShadow(swappedFacts).decision,'held');
+
+ // New unknown signature added -> held.
+ const addedHead=baseSource+'export const extra = [3, 4].map(y => y + 1);\n';
+ const addedDelta=compareCouncilUnknowns({
+  baseSha:B,sourceSha:H,filename:'src/format-number.mjs',
+  baseSource,headSource:addedHead
+ });
+ assert.ok(addedDelta.added.length>=1);
+ const addedFacts={
+  ...f,
+  taint:scanCouncilChangedFiles({sourceSha:H,prNumber:P,sources:[{filename:'src/format-number.mjs',source:addedHead}]}),
+  unknownDeltas:[addedDelta]
+ };
+ assert.equal(evaluateAdaptiveShadow(addedFacts).decision,'held');
+
+ // Real sink alongside unchanged unknown -> ALWAYS held even if delta claims 0 added.
+ const sinkHead=baseSource+'export function run(cmd){ return eval(cmd); }\n';
+ const sinkDelta=compareCouncilUnknowns({
+  baseSha:B,sourceSha:H,filename:'src/format-number.mjs',
+  baseSource,headSource:sinkHead
+ });
+ assert.ok(sinkDelta.headSinkCount>=1);
+ const sinkFacts={
+  ...f,
+  taint:scanCouncilChangedFiles({sourceSha:H,prNumber:P,sources:[{filename:'src/format-number.mjs',source:sinkHead}]}),
+  unknownDeltas:[sinkDelta]
+ };
+ assert.equal(evaluateAdaptiveShadow(sinkFacts).decision,'held');
+
+ // Invalid provenance/completeness/duplicate/forged authorizesMerge -> held.
+ for(const bad of [
+  {...unchangedDelta,complete:false},
+  {...unchangedDelta,baseSha:'c'.repeat(40)},
+  {...unchangedDelta,sourceSha:'d'.repeat(40)},
+  {...unchangedDelta,authorizesMerge:true},
+  {...unchangedDelta,headSinkCount:1},
+  {...unchangedDelta,unchanged:[]}
+ ]){
+  assert.equal(evaluateAdaptiveShadow({...f,unknownDeltas:[bad]}).decision,'held');
+ }
+ assert.equal(evaluateAdaptiveShadow({...f,unknownDeltas:[unchangedDelta,unchangedDelta]}).decision,'held');
+
+ // Edge-shield path parity in compareCouncilUnknowns.
+ const edgeDelta=compareCouncilUnknowns({
+  baseSha:B,sourceSha:H,filename:'cloudflare/edge-shield/src/sample.ts',
+  baseSource,headSource:movedHead
+ });
+ assert.equal(edgeDelta.complete,true);
+ assert.equal(edgeDelta.added.length,0);
+});
