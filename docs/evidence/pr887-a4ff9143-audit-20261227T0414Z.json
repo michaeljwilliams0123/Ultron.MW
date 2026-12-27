@@ -1,0 +1,56 @@
+{
+  "schema": "ultron.adversarial_pr_review.v2",
+  "generated_at_utc": "2026-12-27T04:14:30Z",
+  "reviewer": "Gemini",
+  "target_pr": {
+    "number": 887,
+    "branch": "fix/council-unknown-delta-gating",
+    "head_sha": "a4ff91432e74887b19d8702f219ced1628adfc71",
+    "base_sha": "763c334f9b56677a7bec8988947f5c9d8b864778"
+  },
+  "exact_head_ci": {
+    "fixed-comparison": "success (160951528950)",
+    "test": "success (160951528566)",
+    "attested-receipt": "success (160951848625)",
+    "reef-runtime-probe": "success (160951527847)",
+    "ultron/council-7of7": "failure (160952422591)"
+  },
+  "findings": [
+    {
+      "id": "PR887-F1-TRIPLICATED",
+      "severity": "medium",
+      "locations": [
+        "src/council-adaptive-governance.mjs",
+        "src/council-assessment-view.mjs",
+        "src/council-hold-remediation.mjs"
+      ],
+      "defect": "All 3 modules inline a copy of the unchanged-unknown predicate checking d.unchanged.length < 1 / >= 1 instead of strict parity d.unchanged.length === report.unknownCount.",
+      "remediation": "Extract one shared helper isVerifiedBaselineUnchangedUnknown(report, deltaMap, baseSha, sourceSha) in src/council-finding-delta.mjs requiring d.unchanged.length === report.unknownCount."
+    },
+    {
+      "id": "PR887-F3-DUPLICATE-DROP",
+      "severity": "medium",
+      "locations": [
+        "src/council-assessment-view.mjs",
+        "src/council-hold-remediation.mjs"
+      ],
+      "defect": "Uses !deltaMap.has(d.filename) to silently keep the first duplicate delta entry, whereas council-adaptive-governance.mjs fails closed on duplicates. Two conflicting deltas for the same filename can disagree across the view, remediation planner, and shadow gate.",
+      "remediation": "Share one strict buildUnknownDeltaMap(unknownDeltas) helper that returns null (fail-closed) when any filename appears more than once or is non-string."
+    },
+    {
+      "id": "PR887-F2-HEAD-DIGEST",
+      "severity": "low",
+      "locations": [
+        "src/council-adaptive-governance.mjs",
+        "src/council-assessment-view.mjs",
+        "src/council-hold-remediation.mjs"
+      ],
+      "defect": "d.headBlobDigest is only checked for 64-hex format, not cross-checked against the scanned head file digest."
+    }
+  ],
+  "policy": {
+    "incremental_spend_usd": 0,
+    "hatchable_calls": 0,
+    "branch_writes_to_target": false
+  }
+}
