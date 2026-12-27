@@ -33,7 +33,8 @@ try{
   filesComplete:filesData?.complete===true,legacy,
   ci:read(process.env.COUNCIL_REVIEW_EVIDENCE_FILE),
   roleVerification:read(join(dir,'council-role-attestation-verification.json')),
-  taint:read(process.env.COUNCIL_TAINT_EVIDENCE_FILE)});
+  taint:read(process.env.COUNCIL_TAINT_EVIDENCE_FILE),
+  unknownDeltas:read(process.env.COUNCIL_UNKNOWN_DELTAS_FILE)});
 }catch{
  adaptiveShadow={schema:'ultron.council-adaptive-shadow.v1',mode:'shadow',authorizesMerge:false,decision:'held',reason:'shadow-evaluation-error'};
 }
@@ -61,7 +62,7 @@ const summary=[
  '**Override:** '+(result.status==='owner-authorized-native'?'GITHUB OWNER MERGE AUTHORIZATION #'+result.ownerNativeCommentId:
   result.overrideUsed?'SIGNED OWNER EXCEPTION #'+result.overrideCommentId:'none'),
  '**Remediation route:** '+(remediation?.route||'unavailable'),
- '**Adaptive v3 shadow:** '+adaptiveShadow.decision+' ('+adaptiveShadow.reason+'); tier '+String(adaptiveShadow.riskTier??'unknown')+'; quorum '+String(adaptiveShadow.requiredCount??'unknown')+'/7; no merge authority',
+ '**Adaptive v3 shadow:** '+adaptiveShadow.decision+' ('+adaptiveShadow.reason+'); tier '+String(adaptiveShadow.riskTier??'unknown')+'; quorum '+String(adaptiveShadow.requiredCount??'unknown')+'/7; baseline-unchanged unknowns '+String(adaptiveShadow.baselineUnchangedUnknowns??0)+'; no merge authority',
  '**Routine documentation pilot:** '+(routineAdvisory.enabled?'enabled':'shadow only')+'; '+routineAdvisory.reason+'; no merge or release authority',
  '**Merge inventory diagnostic:** '+mergeInventoryDiagnostic.status+' ('+mergeInventoryDiagnostic.reason+'); no merge authority',
  'Seven logical role votes are not seven independent authenticated GitHub accounts.',
