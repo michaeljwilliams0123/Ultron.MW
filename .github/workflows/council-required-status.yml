@@ -256,6 +256,8 @@ jobs:
             council-role-attestations.json
             council-role-attestation-verification.json
             council-receipt.json
+            council-members.json
+            council-release-gate.json
           if-no-files-found: ignore
           retention-days: 30
       - name: Apply seven-of-seven policy from main
