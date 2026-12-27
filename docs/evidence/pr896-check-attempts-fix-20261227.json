@@ -1,0 +1,82 @@
+{
+  "schema": "ultron.gemini-evidence.v1",
+  "timestamp_utc": "2026-12-27T19:01:00Z",
+  "task": "PR #896 minimal fix for skipped edit-event check-run deadlock in src/council-check-attempts.mjs",
+  "scope_guard": {
+    "pr_887_untouched": true,
+    "hatchable_calls": 0,
+    "incremental_spend_usd": 0,
+    "main_push": false
+  },
+  "pr_896": {
+    "url": "https://github.com/michaeljwilliams0123/Ultron.MW/pull/896",
+    "branch": "gemini/fix-council-check-skipped-edits-20261227",
+    "base": "main",
+    "base_sha": "763c334f9b56677a7bec8988947f5c9d8b864778",
+    "src_commit": "daee79eeadd58aec770263c94148d31a21b2e44c",
+    "src_blob": "9a9ff47eac981c90b0da3fa681183462db68e5d3",
+    "test_commit": "ae3d6822440e3c9ebd65b313763781df15bd09a5",
+    "test_blob": "7f86ec962e5231fe781f45a572bcc3fdda2ed2c7",
+    "tdd_verification": {
+      "command": "node --test test/council-check-attempts.test.mjs",
+      "before_rc": 1,
+      "after_rc": 0,
+      "tests": 4,
+      "pass": 4,
+      "fail": 0
+    },
+    "initial_ci_check_runs": [
+      {
+        "name": "act",
+        "status": "completed",
+        "conclusion": "skipped"
+      },
+      {
+        "name": "council-hold-remediation",
+        "status": "completed",
+        "conclusion": "skipped"
+      },
+      {
+        "name": "sequenced-pr-refresh",
+        "status": "completed",
+        "conclusion": "skipped"
+      },
+      {
+        "name": "self-scan-pr",
+        "status": "completed",
+        "conclusion": "skipped"
+      },
+      {
+        "name": "reconcile",
+        "status": "completed",
+        "conclusion": "skipped"
+      },
+      {
+        "name": "diagnose",
+        "status": "completed",
+        "conclusion": "skipped"
+      },
+      {
+        "name": "reap-stale-queued-runs",
+        "status": "completed",
+        "conclusion": "skipped"
+      },
+      {
+        "name": "fixed-comparison",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "test",
+        "status": "in_progress",
+        "conclusion": null
+      },
+      {
+        "name": "reef-runtime-probe",
+        "status": "in_progress",
+        "conclusion": null
+      }
+    ]
+  },
+  "prior_diagnosis_artifact": "149c661935e71c257c2911b9579ee2fbf6240e1d"
+}
