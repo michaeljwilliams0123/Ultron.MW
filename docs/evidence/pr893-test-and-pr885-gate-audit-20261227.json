@@ -1,0 +1,41 @@
+{
+  "schema": "ultron.prod-write-artifact.v1",
+  "generatedAt": "2026-12-27T18:45:46Z",
+  "actor": "gemini",
+  "costUsd": 0,
+  "hatchableCalls": 0,
+  "pr893RegressionTest": {
+    "prNumber": 893,
+    "branch": "gemini/fix-pr878-review-hardening-20261227",
+    "baseBranch": "codex/559-route-before-provider-health",
+    "file": "test/native-browser-host-package.test.mjs",
+    "commitSha": "1c4255b47ac8de859d44e80cc4aaf7966ba41d8f",
+    "blobSha": "931352d061cd777fd70c491311d65394967b6aa1",
+    "testName": "rejects unsupported content-encoding on mainResponse even if route check passed",
+    "cases": [
+      "zstd",
+      "br, gzip"
+    ]
+  },
+  "pr885GateFormatterAudit": {
+    "prNumber": 885,
+    "headSha": "107fb7adfa4a6a91a254323f6c941745cb470527",
+    "mainSha": "763c334f9b56677a7bec8988947f5c9d8b864778",
+    "isSummaryFormatterBug": false,
+    "codePath": [
+      "scripts/enforce-council-acceptance.mjs:56-57",
+      "src/council-trusted-gate.mjs:311-312",
+      "src/council-release-gate.mjs:85-93"
+    ],
+    "verifiedReceiptState": {
+      "publicationMembersProceed": 7,
+      "publicationUnknownsEmpty": true,
+      "publicationDissentTagsEmpty": true,
+      "publicationEvidenceRefsNonEmpty": true,
+      "modelReviewVerdictsProceed": 7,
+      "signedRolesVerified": 7
+    },
+    "rootCause": "All 7/7 receipt.publication.members and 7/7 modelReview.verdicts satisfy evaluateCouncilAcceptance; therefore 6/7 (Held: Builder) originated from report.memberAssessments (council-members.json), which is not bundled in council-signed-role-evidence-51872606201.",
+    "recommendedFollowUp": "Include council-members.json inside council-signed-role-evidence-* artifacts for complete post-hoc auditability."
+  }
+}
