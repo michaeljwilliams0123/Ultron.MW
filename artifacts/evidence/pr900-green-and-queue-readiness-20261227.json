@@ -1,0 +1,98 @@
+{
+  "receipt_id": "RCPT-GM-PR900-GREEN-20261227-001",
+  "recorded_at_utc": "2026-12-27T23:11:00Z",
+  "repo": "michaeljwilliams0123/Ultron.MW",
+  "base_main_sha": "763c334f9b56677a7bec8988947f5c9d8b864778",
+  "incremental_cost_usd": 0,
+  "hatchable_calls": 0,
+  "pr_887_touched": false,
+  "summary": "PR #900 passed ultron/council-7of7 (success) plus all 4 CI checks and Cloudflare preview build; transitioned from draft to ready-for-review with clean mergeable state.",
+  "tracked_prs": [
+    {
+      "pr": 900,
+      "url": "https://github.com/michaeljwilliams0123/Ultron.MW/pull/900",
+      "branch": "gemini/native-release-decision-combiner-20261227",
+      "head_sha": "c2c4848db26b680ad2084bdfe1b8c8df967b2300",
+      "base": "main",
+      "draft": false,
+      "mergeable_state": "clean",
+      "ci_checks": {
+        "test": "success",
+        "fixed-comparison": "success",
+        "reef-runtime-probe": "success",
+        "attested-receipt": "success",
+        "Workers Builds: ultron-edge-shield": "success"
+      },
+      "council_7of7": "success",
+      "council_check_run_id": 161369573931,
+      "council_actions_run_id": 52184419660,
+      "cloudflare_preview_deployment": "9e749035-eb9e-46c6-9736-16b294321ffb",
+      "status": "READY_TO_MERGE"
+    },
+    {
+      "pr": 896,
+      "url": "https://github.com/michaeljwilliams0123/Ultron.MW/pull/896",
+      "branch": "gemini/fix-council-check-skipped-edits-20261227",
+      "head_sha": "ae3d6822440e3c9ebd65b313763781df15bd09a5",
+      "base": "main",
+      "draft": true,
+      "ci_checks": {
+        "test": "success",
+        "fixed-comparison": "success",
+        "reef-runtime-probe": "success",
+        "attested-receipt": "success"
+      },
+      "council_7of7": "failure",
+      "council_check_run_id": 161279567329,
+      "council_actions_run_id": 52156474250,
+      "status": "AWAITING_OWNER_COUNCIL_REVIEW"
+    },
+    {
+      "pr": 895,
+      "url": "https://github.com/michaeljwilliams0123/Ultron.MW/pull/895",
+      "branch": "fix/757-native-release-readback",
+      "head_sha": "614f81e8c2c630a33335a4e28e06fb5660314bbe",
+      "base": "main",
+      "draft": true,
+      "ci_checks": {
+        "test": "success",
+        "fixed-comparison": "success",
+        "reef-runtime-probe": "success",
+        "attested-receipt": "success",
+        "Workers Builds: ultron-edge-shield": "success"
+      },
+      "council_7of7": "failure",
+      "council_check_run_id": 161277880266,
+      "council_actions_run_id": 52155956514,
+      "status": "AWAITING_OWNER_SECURITY_PATH_AUTH"
+    },
+    {
+      "pr": 894,
+      "url": "https://github.com/michaeljwilliams0123/Ultron.MW/pull/894",
+      "branch": "gemini/bundle-council-members-evidence-20261227",
+      "head_sha": "369fdadcbae81204ba0cdd25d50f2ea99804c976",
+      "base": "main",
+      "draft": true,
+      "ci_checks": {
+        "test": "success",
+        "fixed-comparison": "success",
+        "reef-runtime-probe": "success",
+        "attested-receipt": "success"
+      },
+      "council_7of7": "failure",
+      "council_check_run_id": 161276831117,
+      "council_actions_run_id": 52155612081,
+      "status": "AWAITING_OWNER_SECURITY_PATH_AUTH"
+    },
+    {
+      "pr": 893,
+      "url": "https://github.com/michaeljwilliams0123/Ultron.MW/pull/893",
+      "branch": "gemini/fix-pr878-review-hardening-20261227",
+      "head_sha": "1c4255b47ac8de859d44e80cc4aaf7966ba41d8f",
+      "base": "codex/559-route-before-provider-health",
+      "draft": true,
+      "ci_checks_count": 0,
+      "status": "STACKED_ON_PR_878"
+    }
+  ]
+}
