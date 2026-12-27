@@ -69,7 +69,7 @@ const hasBaselineUnchangedUnknowns=(report,deltaMap,baseSha,sourceSha)=>{
   d.complete!==true||d.authorizesMerge!==false||d.headSinkCount!==0||
   !SHA256.test(d.baseBlobDigest||'')||!SHA256.test(d.headBlobDigest||'')||
   !Array.isArray(d.added)||d.added.length!==0||
-  !Array.isArray(d.unchanged)||d.unchanged.length<1||!d.unchanged.every(id=>SHA256.test(id||'')))return false;
+  !Array.isArray(d.unchanged)||d.unchanged.length<report.unknownCount||!d.unchanged.every(id=>SHA256.test(id||'')))return false;
  return true;
 };
 export function evaluateAdaptiveShadow({pr,files,filesComplete,report,receipt,ci,roleVerification,taint,unknownDeltas,legacy}={}){

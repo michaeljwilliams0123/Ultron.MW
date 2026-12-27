@@ -245,6 +245,21 @@ test('signature-level base-vs-head unknown delta clears only unchanged zero-sink
  }
  assert.equal(evaluateAdaptiveShadow({...f,unknownDeltas:[unchangedDelta,unchangedDelta]}).decision,'held');
 
+ // Truncated delta (fewer unchanged signature hashes than report.unknownCount) -> held (PR887-F1).
+ const twoUnknownSource='export const a = [1, 2].filter(x => x > 1);\nexport const b = [3, 4].map(y => y + 1);\n';
+ const twoUnknownFacts=facts('src/format-number.mjs',7);
+ twoUnknownFacts.taint=scanCouncilChangedFiles({
+  sourceSha:H,prNumber:P,sources:[{filename:'src/format-number.mjs',source:twoUnknownSource}]
+ });
+ assert.ok(twoUnknownFacts.taint.reports[0].unknownCount>=2);
+ const twoDelta=compareCouncilUnknowns({
+  baseSha:B,sourceSha:H,filename:'src/format-number.mjs',
+  baseSource:twoUnknownSource,headSource:twoUnknownSource
+ });
+ assert.equal(evaluateAdaptiveShadow({...twoUnknownFacts,unknownDeltas:[twoDelta]}).decision,'eligible');
+ const truncatedDelta={...twoDelta,unchanged:twoDelta.unchanged.slice(0,1)};
+ assert.equal(evaluateAdaptiveShadow({...twoUnknownFacts,unknownDeltas:[truncatedDelta]}).decision,'held');
+
  // Edge-shield path parity in compareCouncilUnknowns.
  const edgeDelta=compareCouncilUnknowns({
   baseSha:B,sourceSha:H,filename:'cloudflare/edge-shield/src/sample.ts',

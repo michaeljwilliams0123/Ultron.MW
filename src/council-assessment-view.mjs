@@ -32,7 +32,7 @@ export function buildCouncilAssessmentView({sourceSha='',prNumber=0,isPr=false,r
    d.complete===true&&d.authorizesMerge===false&&d.headSinkCount===0&&
    SHA256.test(d.baseBlobDigest||'')&&SHA256.test(d.headBlobDigest||'')&&
    Array.isArray(d.added)&&d.added.length===0&&
-   Array.isArray(d.unchanged)&&d.unchanged.length>=1&&d.unchanged.every(id=>SHA256.test(id||'')));
+   Array.isArray(d.unchanged)&&d.unchanged.length>=r.unknownCount&&d.unchanged.every(id=>SHA256.test(id||'')));
  }).length:0;
  const scan=!observed?'unavailable':detectedFlows?'findings':!complete?'partial':unknownDiagnostics||reports.some(r=>r?.status!=='no-known-flow')?'unknown':'no-known-flow';
  const inputDigest=createHash('sha256').update(String(input)).digest('hex');

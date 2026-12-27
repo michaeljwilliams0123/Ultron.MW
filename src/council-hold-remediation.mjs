@@ -44,7 +44,7 @@ export function planCouncilRemediation({result,receipt,taintEvidence,unknownDelt
     d.complete===true&&d.authorizesMerge===false&&d.headSinkCount===0&&
     SHA256.test(d.baseBlobDigest||'')&&SHA256.test(d.headBlobDigest||'')&&
     Array.isArray(d.added)&&d.added.length===0&&
-    Array.isArray(d.unchanged)&&d.unchanged.length>=1&&d.unchanged.every(id=>SHA256.test(id||''))){
+    Array.isArray(d.unchanged)&&d.unchanged.length>=x.unknownCount&&d.unchanged.every(id=>SHA256.test(id||''))){
     unchangedFiles.add(x.file);
    }
   }
