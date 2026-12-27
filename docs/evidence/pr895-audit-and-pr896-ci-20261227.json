@@ -1,0 +1,53 @@
+{
+  "schema": "ultron.gemini-evidence.v1",
+  "timestamp_utc": "2026-12-27T22:52:00Z",
+  "task": "Independent review & acceptance audit of Draft PR #895 (Neon release readback) + PR #896 CI completion",
+  "scope_guard": {
+    "pr_887_untouched": true,
+    "pr_895_branch_modified": false,
+    "hatchable_calls": 0,
+    "incremental_spend_usd": 0,
+    "main_push": false
+  },
+  "pr_895": {
+    "url": "https://github.com/michaeljwilliams0123/Ultron.MW/pull/895",
+    "branch": "fix/757-native-release-readback",
+    "head_sha": "614f81e8c2c630a33335a4e28e06fb5660314bbe",
+    "base_sha": "763c334f9b56677a7bec8988947f5c9d8b864778",
+    "draft": true,
+    "checks": {
+      "test": "success",
+      "fixed-comparison": "success",
+      "reef-runtime-probe": "success",
+      "attested-receipt": "success",
+      "Workers Builds: ultron-edge-shield": "success (build 263890e5-6ce2-4529-a326-9b37a1181247)",
+      "ultron/council-7of7": "failure (0/7, ownerRequired=true, security-sensitive path cloudflare/edge-shield/src/workflows/release-proof.ts)"
+    },
+    "audit_findings": {
+      "sql_view_security": "PASS \u2014 security_barrier=true, strict brain_authority_grants join (actor=owner:michaeljwilliams0123, operation=cloudflare.release.authorize, policy_sha match, created_at window, exact resource binding), SELECT-only grant to ultron_cutover_archive_reader.",
+      "fail_closed_behavior": "PASS \u2014 all error/missing/mismatch branches fail closed and never issue a release grant.",
+      "minor_improvement": "View exposes r.created_at, which native-release-readback.ts currently drops; including receiptCreatedAt in the returned observation improves staleness auditability.",
+      "remaining_cutover_gates": [
+        "Combine signed-artifact SHA-256 + protected Council 7/7 approval + authorized deployment receipt before emitting a positive release decision.",
+        "Complete 168-hour scheduler window (45h remaining from 123/168 baseline cited at 1 PM ET Dec 27).",
+        "Migrate general API/MCP routing off legacy origin."
+      ]
+    }
+  },
+  "pr_896_update": {
+    "url": "https://github.com/michaeljwilliams0123/Ultron.MW/pull/896",
+    "head_sha": "ae3d6822440e3c9ebd65b313763781df15bd09a5",
+    "ci_checks": {
+      "test": "success",
+      "fixed-comparison": "success",
+      "reef-runtime-probe": "success",
+      "attested-receipt": "success"
+    },
+    "council_check": {
+      "id": 161279567329,
+      "conclusion": "failure",
+      "title": "Council HOLD: council-not-unanimous",
+      "summary": "**Decision:** held\n**PR:** #896\n**Head:** ae3d6822440e3c9ebd65b313763781df15bd09a5\n**Owner action:** After reviewing this exact revision, the repository owner may post this as a new PR comment with their reason after the separator:\n`/council authorize 896 ae3d6822440e3c9ebd65b313763781df15bd09a5 763c334f9b56677a7bec8988947f5c9d8b864778 --`\nThis is a draft instruction, not approval or deployment authorization.\n**Role approvals:** 0/7\n**Held roles:"
+    }
+  }
+}
