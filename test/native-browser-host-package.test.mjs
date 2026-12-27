@@ -390,6 +390,42 @@ test('Playwright adapter rejects unsuitable responses before issuing a receipt',
     assert.equal(forwardedHeaders['Accept-Encoding'], undefined);
     assert.equal(forwardedHeaders['accept-encoding'], 'gzip, deflate, br');
   });
+  await t.test('rejects unsupported content-encoding on mainResponse even if route check passed', async () => {
+    for (const badEncoding of ['zstd', 'br, gzip']) {
+      const adapter = createPlaywrightReadAdapter({
+        origin,
+        allowedPaths: [path],
+        loadPlaywright: async () => ({
+          chromium: {
+            launch: async () => ({
+              newContext: async () => {
+                let handler;
+                return {
+                  route: async (_pat, fn) => { handler = fn; },
+                  newPage: async () => ({
+                    setDefaultTimeout: () => {},
+                    async goto(url) {
+                      await handler({
+                        request: () => ({ method: () => 'GET', isNavigationRequest: () => true, url: () => url, headers: () => ({ accept: 'text/html' }) }),
+                        fetch: async () => ({ status: () => 200, headers: () => ({ 'content-type': 'text/html' }) }),
+                        abort: async () => {},
+                        fulfill: async () => {},
+                      });
+                      return { status: () => 200, headers: () => ({ 'content-type': 'text/html', 'content-encoding': badEncoding }) };
+                    },
+                    url: () => origin + path,
+                    evaluate: async () => ({ title: 'Ultron Acceptance', headingCount: 1, textSample: 'ULTRON-ACCEPTANCE-OK' }),
+                  }),
+                };
+              },
+              close: async () => {},
+            }),
+          },
+        }),
+      });
+      await assert.rejects(adapter.execute(task), /content-encoding-denied/);
+    }
+  });
 });
 
 test('in-flight revocation, atomic enrollment locking, and host package integrity fail closed', async () => {
