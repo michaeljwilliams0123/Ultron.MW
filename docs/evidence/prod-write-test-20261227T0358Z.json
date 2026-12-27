@@ -1,0 +1,51 @@
+{
+  "schema": "ultron.prod_write_test.v1",
+  "generated_at_utc": "2026-12-27T03:58:00Z",
+  "author": "Gemini",
+  "policy": {
+    "incremental_spend_usd": 0,
+    "hatchable_calls": 0,
+    "disable_and_retain": true,
+    "cutover_disposition": "NO-GO"
+  },
+  "github": {
+    "repo": "michaeljwilliams0123/Ultron.MW",
+    "base_main_sha": "763c334f9b56677a7bec8988947f5c9d8b864778",
+    "verify_yml_blob_sha": "1a45eaa5ce019ff37bc96ed7b2ea7d1b0a4417e3",
+    "stale_pin_18e27f4d_repo_hits": 0,
+    "open_prs": [
+      { "number": 885, "head": "107fb7adfa4a6a91a254323f6c941745cb470527", "hold": "#886 (AST unknown, 0 model dissent)" },
+      { "number": 878, "head": "7d94428339ea937a9ea862c497044b3a71cde29e", "hold": "#884 (codex/ branch, AST unknown)" }
+    ]
+  },
+  "cloudflare": {
+    "worker": "ultron-edge-shield",
+    "deployment_id": "4ccb1eff-006c-4985-a339-aaac8236e71b",
+    "version_id": "fb9dca18-5cc7-4201-8d80-6708f511a97a",
+    "crons": ["0 */6 * * *", "17 * * * *"],
+    "observability_24h": { "ok": 59, "errors": 0 }
+  },
+  "neon": {
+    "project_id": "calm-river-91779382",
+    "branch_id": "br-damp-glade-ardsqhti",
+    "database": "ultron",
+    "runtime_control": { "paused": false, "version": 11 },
+    "latest_release_receipt": { "id": 20, "receipt_key": "cf-edge-shield-fb9dca18-20261225" },
+    "scheduler_17": {
+      "done_rows_since_2026_12_21_21z": 126,
+      "consecutive_green_since_2026_12_22_16z": 108,
+      "target_slots": 168,
+      "lag_seconds_range": [51, 56],
+      "eta_utc": "2026-12-29T15:00:00Z"
+    }
+  },
+  "desktop_commander": {
+    "SD009WC7": { "status": "Online", "version": "0.3.9" },
+    "BV612T3": { "status": "Offline", "version": "0.2.51" }
+  },
+  "ast_hunk_shadow_contract": {
+    "classes": ["ast_identical", "copy_only_verified", "unchanged_unknown", "material_or_new_unknown"],
+    "fail_closed_sinks": ["innerHTML", "exec", "sql", "eval", "url", ".github/workflows/"],
+    "count_equality_allowed": false
+  }
+}
