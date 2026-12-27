@@ -253,3 +253,62 @@ test('signature-level base-vs-head unknown delta clears only unchanged zero-sink
  assert.equal(edgeDelta.complete,true);
  assert.equal(edgeDelta.added.length,0);
 });
+
+test('shared unknown delta helper enforces exact count parity, duplicate rejection, non-string filename rejection, and optional headBlobDigest binding across all three consumers',async()=>{
+ const {scanCouncilChangedFiles}=await import('../src/council-taint-evidence.mjs');
+ const {compareCouncilUnknowns,buildUnknownDeltaMap,isBaselineUnchangedUnknown}=await import('../src/council-finding-delta.mjs');
+ const {buildCouncilAssessmentView}=await import('../src/council-assessment-view.mjs');
+ const {planCouncilRemediation}=await import('../src/council-hold-remediation.mjs');
+ const twoUnknownSource='export const a = [1, 2].filter(x => x > 1);\nexport const b = [3, 4].map(y => y + 1);\n';
+ const f=facts('src/format-number.mjs',7);
+ f.taint=scanCouncilChangedFiles({
+  sourceSha:H,
+  prNumber:P,
+  sources:[{filename:'src/format-number.mjs',source:twoUnknownSource}]
+ });
+ assert.equal(f.taint.reports[0].unknownCount,2);
+ const fullDelta=compareCouncilUnknowns({
+  baseSha:B,sourceSha:H,filename:'src/format-number.mjs',
+  baseSource:twoUnknownSource,headSource:twoUnknownSource
+ });
+ assert.equal(fullDelta.unchanged.length,2);
+ const fileEvidence={sourceSha:H,baseSha:B,prNumber:P,complete:true,inventoryComplete:true,files:[{filename:'src/format-number.mjs',status:'modified'}]};
+ const viewArgs={sourceSha:H,prNumber:P,isPr:true,fileEvidence,taintEvidence:f.taint};
+ const remArgs={result:{prNumber:P,sourceSha:H,baseSha:B,status:'held',securitySensitive:false,reason:'council-not-unanimous',approvedCount:7,holdRoles:[],modelHoldRoles:[]},receipt:f.receipt,taintEvidence:f.taint};
+
+ // Baseline valid case clears uniformly across all 3 consumers.
+ assert.equal(evaluateAdaptiveShadow({...f,unknownDeltas:[fullDelta]}).decision,'eligible');
+ assert.equal(buildCouncilAssessmentView({...viewArgs,unknownDeltas:[fullDelta]}).baselineUnchangedUnknowns,1);
+ assert.equal(planCouncilRemediation({...remArgs,unknownDeltas:[fullDelta]}).baselineUnchangedUnknowns,1);
+
+ // PR887-F1: truncated unchanged slice (length 1 on a 2-unknown file) must fail closed across all 3 consumers.
+ const truncated={...fullDelta,unchanged:fullDelta.unchanged.slice(0,1)};
+ assert.equal(evaluateAdaptiveShadow({...f,unknownDeltas:[truncated]}).decision,'held');
+ assert.equal(buildCouncilAssessmentView({...viewArgs,unknownDeltas:[truncated]}).baselineUnchangedUnknowns,0);
+ assert.equal(planCouncilRemediation({...remArgs,unknownDeltas:[truncated]}).baselineUnchangedUnknowns,0);
+
+ // PR887-F3: duplicate conflicting filename payload must return null map and fail closed across all 3 consumers.
+ const conflicting=[fullDelta,{...fullDelta,added:['e'.repeat(64)],headSinkCount:1}];
+ assert.equal(buildUnknownDeltaMap(conflicting),null);
+ assert.equal(evaluateAdaptiveShadow({...f,unknownDeltas:conflicting}).decision,'held');
+ assert.equal(buildCouncilAssessmentView({...viewArgs,unknownDeltas:conflicting}).baselineUnchangedUnknowns,0);
+ assert.equal(planCouncilRemediation({...remArgs,unknownDeltas:conflicting}).baselineUnchangedUnknowns,0);
+
+ // Non-string filename in unknownDeltas must fail closed across all 3 consumers.
+ const badName=[fullDelta,{...fullDelta,filename:null}];
+ assert.equal(buildUnknownDeltaMap(badName),null);
+ assert.equal(evaluateAdaptiveShadow({...f,unknownDeltas:badName}).decision,'held');
+ assert.equal(buildCouncilAssessmentView({...viewArgs,unknownDeltas:badName}).baselineUnchangedUnknowns,0);
+ assert.equal(planCouncilRemediation({...remArgs,unknownDeltas:badName}).baselineUnchangedUnknowns,0);
+
+ // PR887-F2: optional headBlobDigest mismatch on report must fail closed across all 3 consumers.
+ const boundReport={...f.taint.reports[0],headBlobDigest:'f'.repeat(64)};
+ const boundTaint={...f.taint,reports:[boundReport]};
+ assert.equal(isBaselineUnchangedUnknown(boundReport,buildUnknownDeltaMap([fullDelta]),B,H),false);
+ assert.equal(evaluateAdaptiveShadow({...f,taint:boundTaint,unknownDeltas:[fullDelta]}).decision,'held');
+ assert.equal(buildCouncilAssessmentView({...viewArgs,taintEvidence:boundTaint,unknownDeltas:[fullDelta]}).baselineUnchangedUnknowns,0);
+ assert.equal(planCouncilRemediation({...remArgs,taintEvidence:boundTaint,unknownDeltas:[fullDelta]}).baselineUnchangedUnknowns,0);
+ // Exact matching headBlobDigest succeeds.
+ const matchedReport={...f.taint.reports[0],headBlobDigest:fullDelta.headBlobDigest};
+ assert.equal(isBaselineUnchangedUnknown(matchedReport,buildUnknownDeltaMap([fullDelta]),B,H),true);
+});

@@ -1,6 +1,7 @@
-﻿/** Read-only advisory presentation; never a release grant. */
+/** Read-only advisory presentation; never a release grant. */
 import {createHash} from 'node:crypto';
 import {COUNCIL_REQUIRED_CHECKS} from './council-check-attempts.mjs';
+import {buildUnknownDeltaMap,isBaselineUnchangedUnknown} from './council-finding-delta.mjs';
 const SHA=/^[a-f0-9]{40}$/;
 const ROLES=['Builder','Skeptic','Steward','Predictor','Generator','Sentinel','Companion'];
 const CHECKS=COUNCIL_REQUIRED_CHECKS;
@@ -18,22 +19,8 @@ export function buildCouncilAssessmentView({sourceSha='',prNumber=0,isPr=false,r
  const complete=Boolean(observed&&inventory&&taintEvidence.complete===true&&reports.length===taintEvidence.candidateFiles&&taintEvidence.scannedFiles===taintEvidence.candidateFiles&&expected.length===actual.length&&new Set(actual).size===actual.length&&expected.every((f,i)=>f===actual[i])&&reports.every(r=>['unknown','findings','no-known-flow'].includes(r?.status)));
  const unknownDiagnostics=reports.reduce((n,r)=>n+(Number.isSafeInteger(r?.unknownCount)&&r.unknownCount>=0?r.unknownCount:0),0);
  const detectedFlows=reports.reduce((n,r)=>n+(Array.isArray(r?.findings)?r.findings.filter(f=>['taint-flow','unconditional-sink'].includes(f?.kind)).length:0),0);
- const SHA256=/^[a-f0-9]{64}$/;
- const deltaMap=new Map();
- if(Array.isArray(unknownDeltas)){
-  for(const d of unknownDeltas){
-   if(typeof d?.filename==='string'&&!deltaMap.has(d.filename))deltaMap.set(d.filename,d);
-  }
- }
- const baselineUnchangedUnknowns=target&&inventory&&Array.isArray(unknownDeltas)?reports.filter(r=>{
-  if(r?.status!=='unknown'||!Number.isSafeInteger(r.unknownCount)||r.unknownCount<1||Array.isArray(r.findings)&&r.findings.length>0)return false;
-  const d=deltaMap.get(r.file);
-  return Boolean(d&&d.schema==='ultron.council-finding-delta.v1'&&d.baseSha===fileEvidence.baseSha&&d.sourceSha===sourceSha&&
-   d.complete===true&&d.authorizesMerge===false&&d.headSinkCount===0&&
-   SHA256.test(d.baseBlobDigest||'')&&SHA256.test(d.headBlobDigest||'')&&
-   Array.isArray(d.added)&&d.added.length===0&&
-   Array.isArray(d.unchanged)&&d.unchanged.length>=1&&d.unchanged.every(id=>SHA256.test(id||'')));
- }).length:0;
+ const deltaMap=buildUnknownDeltaMap(unknownDeltas);
+ const baselineUnchangedUnknowns=target&&inventory&&deltaMap?reports.filter(r=>isBaselineUnchangedUnknown(r,deltaMap,fileEvidence.baseSha,sourceSha)).length:0;
  const scan=!observed?'unavailable':detectedFlows?'findings':!complete?'partial':unknownDiagnostics||reports.some(r=>r?.status!=='no-known-flow')?'unknown':'no-known-flow';
  const inputDigest=createHash('sha256').update(String(input)).digest('hex');
  const roles=ROLES.map(role=>{

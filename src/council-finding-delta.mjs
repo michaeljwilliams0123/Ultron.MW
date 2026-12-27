@@ -1,8 +1,9 @@
-﻿/** Diagnostic baseline comparison only; never grants clearance or suppresses sinks. */
+/** Diagnostic baseline comparison only; never grants clearance or suppresses sinks. */
 import {createHash} from 'node:crypto';
 import {parse} from '@babel/parser';
 import {analyzePayloadAST} from './security/ast_taint_analyzer.mjs';
 const SHA=/^[a-f0-9]{40}$/;
+const SHA256=/^[a-f0-9]{64}$/;
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const ignored=new Set(['loc','start','end','extra','comments','leadingComments','trailingComments','innerComments','tokens','errors']);
 function canonical(x){
@@ -48,4 +49,27 @@ export function compareCouncilUnknowns({baseSha,sourceSha,filename,baseSource,he
  const old=[...(a?.ids||[])],unchanged=[],added=[];
  for(const id of b?.ids||[]){const i=old.indexOf(id);if(i>=0){unchanged.push(id);old.splice(i,1)}else added.push(id)}
  return Object.freeze({schema:'ultron.council-finding-delta.v1',baseSha,sourceSha,filename,baseBlobDigest:a?.blobDigest??null,headBlobDigest:b?.blobDigest??null,complete:Boolean(a?.complete&&b?.complete),unchanged,added,resolved:old,headSinkCount:b?.sinks??null,authorizesMerge:false});
+}
+export function buildUnknownDeltaMap(unknownDeltas){
+ if(!Array.isArray(unknownDeltas))return null;
+ const map=new Map();
+ for(const d of unknownDeltas){
+  if(typeof d?.filename!=='string'||map.has(d.filename))return null;
+  map.set(d.filename,d);
+ }
+ return map;
+}
+export function isBaselineUnchangedUnknown(report,deltaMap,baseSha,sourceSha){
+ if(!(deltaMap instanceof Map)||report?.status!=='unknown'||
+  !Array.isArray(report.findings)||report.findings.length!==0||
+  !Number.isSafeInteger(report.unknownCount)||report.unknownCount<1)return false;
+ const d=deltaMap.get(report.file);
+ if(!d||d.schema!=='ultron.council-finding-delta.v1'||d.baseSha!==baseSha||d.sourceSha!==sourceSha||
+  d.complete!==true||d.authorizesMerge!==false||d.headSinkCount!==0||
+  !SHA256.test(d.baseBlobDigest||'')||!SHA256.test(d.headBlobDigest||'')||
+  (report.headBlobDigest!==undefined&&d.headBlobDigest!==report.headBlobDigest)||
+  !Array.isArray(d.added)||d.added.length!==0||
+  !Array.isArray(d.unchanged)||d.unchanged.length!==report.unknownCount||
+  !d.unchanged.every(id=>SHA256.test(id||'')))return false;
+ return true;
 }

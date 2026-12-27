@@ -6,9 +6,9 @@
 import {classifyTrustedRisk,councilExactHeadCiReady} from './council-trusted-gate.mjs';
 import {buildCouncilExactHeadEvidence} from './council-exact-head-evidence.mjs';
 import {COUNCIL_REQUIRED_CHECKS} from './council-check-attempts.mjs';
+import {buildUnknownDeltaMap,isBaselineUnchangedUnknown} from './council-finding-delta.mjs';
 
 const SHA=/^[a-f0-9]{40}$/;
-const SHA256=/^[a-f0-9]{64}$/;
 const ROLES=Object.freeze(['Builder','Skeptic','Steward','Predictor','Generator','Sentinel','Companion']);
 const MODELS=Object.freeze(['Builder','Skeptic','Sentinel']);
 const THRESHOLDS=Object.freeze([4,5,6,7,7]);
@@ -62,16 +62,6 @@ const empty=a=>Array.isArray(a)&&a.length===0;
 const advisory=v=>v==='advisory'||v==='abstain';
 const outage=m=>m?.modelInvoked===false&&empty(m.disagreements)&&
  ((m.source==='deterministic-fallback'&&['no-credentials','free-tier-exhausted-or-failed'].includes(m.fallbackReason))||m.source==='unavailable');
-const hasBaselineUnchangedUnknowns=(report,deltaMap,baseSha,sourceSha)=>{
- if(report?.status!=='unknown'||!empty(report.findings)||!Number.isSafeInteger(report.unknownCount)||report.unknownCount<1)return false;
- const d=deltaMap.get(report.file);
- if(!d||d.schema!=='ultron.council-finding-delta.v1'||d.baseSha!==baseSha||d.sourceSha!==sourceSha||
-  d.complete!==true||d.authorizesMerge!==false||d.headSinkCount!==0||
-  !SHA256.test(d.baseBlobDigest||'')||!SHA256.test(d.headBlobDigest||'')||
-  !Array.isArray(d.added)||d.added.length!==0||
-  !Array.isArray(d.unchanged)||d.unchanged.length<1||!d.unchanged.every(id=>SHA256.test(id||'')))return false;
- return true;
-};
 export function evaluateAdaptiveShadow({pr,files,filesComplete,report,receipt,ci,roleVerification,taint,unknownDeltas,legacy}={}){
  const risk=classifyAdaptiveRisk({files,filesComplete});
  const sourceSha=pr?.head?.sha,baseSha=pr?.base?.sha,prNumber=pr?.number;
@@ -102,16 +92,10 @@ export function evaluateAdaptiveShadow({pr,files,filesComplete,report,receipt,ci
  if(taint.candidateFiles!==expected.length||taint.scannedFiles!==expected.length||actual.length!==expected.length||
   expected.some((p,i)=>p!==actual[i]))
   return result('held','source-screening-coverage-incomplete');
- const deltaMap=new Map();
- if(Array.isArray(unknownDeltas)){
-  for(const d of unknownDeltas){
-   if(typeof d?.filename!=='string'||deltaMap.has(d.filename))return result('held','material-or-unclassified-source-finding');
-   deltaMap.set(d.filename,d);
-  }
- }
+ const deltaMap=buildUnknownDeltaMap(unknownDeltas);
  for(const r of taint.reports){
   if(r.status==='no-known-flow'&&r.unknownCount===0&&empty(r.findings))continue;
-  if(Array.isArray(unknownDeltas)&&hasBaselineUnchangedUnknowns(r,deltaMap,baseSha,sourceSha)){
+  if(deltaMap&&isBaselineUnchangedUnknown(r,deltaMap,baseSha,sourceSha)){
    details.baselineUnchangedUnknowns++;
    continue;
   }
