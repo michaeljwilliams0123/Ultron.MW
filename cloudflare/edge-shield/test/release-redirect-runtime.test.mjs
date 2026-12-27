@@ -29,7 +29,13 @@ test('native workerd release requests and lock probes fail closed without follow
   });
   origin.listen(0,'127.0.0.1');await once(origin,'listening');
   const portServer=createServer();portServer.listen(0,'127.0.0.1');await once(portServer,'listening');const port=portServer.address().port;await new Promise(r=>portServer.close(r));
-  await build({entryPoints:[fileURLToPath(new URL('./release-redirect-fixture.ts',import.meta.url))],outfile:join(dir,'fixture.mjs'),bundle:true,format:'esm',platform:'neutral',external:['cloudflare:workers']});
+  await build({entryPoints:[fileURLToPath(new URL('./release-redirect-fixture.ts',import.meta.url))],outfile:join(dir,'fixture.mjs'),bundle:true,format:'esm',platform:'neutral',external:['cloudflare:workers'],
+    plugins:[{name:'reject-database-access-in-legacy-fixture',setup(builder){
+      builder.onResolve({filter:/^pg$/},()=>({path:'pg',namespace:'legacy-fixture'}));
+      builder.onLoad({filter:/.*/,namespace:'legacy-fixture'},()=>({
+        contents:"export class Client { constructor() { throw Error('unexpected database access in legacy redirect test'); } }"
+      }));
+    }}]});
   const cfg='using Workerd = import "/workerd/workerd.capnp";\nconst config :Workerd.Config = (services = [(name = "test", worker = (modules = [(name = "fixture.mjs", esModule = embed "fixture.mjs")], compatibilityDate = "2026-11-01", globalOutbound = "fixture-origin")), (name = "fixture-origin", external = (address = "127.0.0.1:'+origin.address().port+'", http = ()))], sockets = [(name = "http", address = "127.0.0.1:'+port+'", http = (), service = "test")]);';
   await writeFile(join(dir,'config.capnp'),cfg);
   child=spawn(workerd.default??workerd,['serve',join(dir,'config.capnp')],{stdio:['ignore','pipe','pipe']});

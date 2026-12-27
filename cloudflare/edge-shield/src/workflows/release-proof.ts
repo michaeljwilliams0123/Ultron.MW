@@ -1,6 +1,7 @@
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import type { WorkflowEvent, WorkflowStep } from "cloudflare:workers";
 import type { Env, ReleaseProofParams } from "../lib";
+import { observeNativeRelease } from "../native-release-readback";
 import { purgeCache } from "../proxy";
 import { readReleaseProofForWorkflow } from "../release-readback";
 import {
@@ -20,6 +21,10 @@ export class ReleaseProofWorkflow extends WorkflowEntrypoint<Env, ReleaseProofPa
       () => bandwidthCommand(this.env, { kind: "admit" }),
     );
     if (!admission.allowed) return { status: "held", reason: admission.reason, bandwidth: admission };
+    if (this.env.ULTRON_RELEASE_PROOF_TARGET === "neon") {
+      return step.do("native-release-readback", { retries: { limit: 0, delay: "1 second" }, timeout: "45 seconds" },
+        () => observeNativeRelease(this.env, p.sourceSha));
+    }
     const observation = await step.do(
       "canonical-release-readback",
       {
