@@ -11,12 +11,12 @@ const exact=(p,q)=>p?.number===q?.number&&p?.head?.sha===q?.head?.sha&&p?.base?.
 const safePr=p=>p?.state==='open'&&pos(p.number)&&p.base?.ref==='main'&&repoOk(p.base.repo)&&repoOk(p.head?.repo)&&SHA.test(p.head.sha)&&SHA.test(p.base.sha);
 const usable=p=>p?.schema===SCHEMA&&pos(p.prNumber)&&SHA.test(p.sourceSha)&&SHA.test(p.baseSha)&&p.authorization==='held';
 const routes=new Set(['retry-model','collect-evidence','investigate','restore-provider','owner-review']);
-export function planCouncilRemediation({result,receipt,taintEvidence}={}){
+export function planCouncilRemediation({result,receipt,taintEvidence,unknownDeltas}={}){
  const r=result||{},models=receipt?.modelReview?.results||{};
  if(!pos(r.prNumber)||!SHA.test(r.sourceSha||'')||!SHA.test(r.baseSha||''))return null;
  const base={schema:SCHEMA,prNumber:r.prNumber,sourceSha:r.sourceSha,baseSha:r.baseSha,
   authorization:['accepted','accepted-owner-routine','accepted-adaptive','owner-overridden','owner-authorized-native'].includes(r.status)?'accepted':'held',ownerRequired:r.securitySensitive!==false,route:'none',
-  transientRoles:[],unavailableRoles:[],dissentRoles:[],evidenceGaps:[]};
+  transientRoles:[],unavailableRoles:[],dissentRoles:[],evidenceGaps:[],baselineUnchangedUnknowns:0};
  if(base.authorization==='accepted')return Object.freeze(base);
  for(const role of MODEL_ROLES){
   const m=models[role];
@@ -29,7 +29,27 @@ export function planCouncilRemediation({result,receipt,taintEvidence}={}){
   }
  }
  if(taintEvidence?.schema==='ultron.council-taint-evidence.v1'&&taintEvidence.sourceSha===r.sourceSha&&taintEvidence.prNumber===r.prNumber&&Array.isArray(taintEvidence.reports)){
-  base.evidenceGaps=taintEvidence.reports.filter(x=>x?.status!=='no-known-flow'&&typeof x?.file==='string'&&/^[a-zA-Z0-9_.\/-]{1,160}$/.test(x.file)&&!x.file.split('/').includes('..')).slice(0,5).map(x=>({file:x.file,status:['unknown','findings','parse-error','source-unavailable'].includes(x.status)?x.status:'unknown',unknownKinds:(x.unknownKinds||[]).filter(k=>['callback-analysis-incomplete','dynamic-property-access','unresolved-tainted-call','unresolved-dynamic-call','unsupported-statement','analysis-budget','unclassified-analysis-limit'].includes(k)).slice(0,3)}));
+  const SHA256=/^[a-f0-9]{64}$/;
+  const deltaMap=new Map();
+  if(Array.isArray(unknownDeltas)){
+   for(const d of unknownDeltas){
+    if(typeof d?.filename==='string'&&!deltaMap.has(d.filename))deltaMap.set(d.filename,d);
+   }
+  }
+  const unchangedFiles=new Set();
+  for(const x of taintEvidence.reports){
+   if(x?.status!=='unknown'||Array.isArray(x.findings)&&x.findings.length>0||!Number.isSafeInteger(x.unknownCount)||x.unknownCount<1)continue;
+   const d=deltaMap.get(x.file);
+   if(d&&d.schema==='ultron.council-finding-delta.v1'&&d.baseSha===r.baseSha&&d.sourceSha===r.sourceSha&&
+    d.complete===true&&d.authorizesMerge===false&&d.headSinkCount===0&&
+    SHA256.test(d.baseBlobDigest||'')&&SHA256.test(d.headBlobDigest||'')&&
+    Array.isArray(d.added)&&d.added.length===0&&
+    Array.isArray(d.unchanged)&&d.unchanged.length>=1&&d.unchanged.every(id=>SHA256.test(id||''))){
+    unchangedFiles.add(x.file);
+   }
+  }
+  base.baselineUnchangedUnknowns=unchangedFiles.size;
+  base.evidenceGaps=taintEvidence.reports.filter(x=>x?.status!=='no-known-flow'&&!unchangedFiles.has(x?.file)&&typeof x?.file==='string'&&/^[a-zA-Z0-9_.\/-]{1,160}$/.test(x.file)&&!x.file.split('/').includes('..')).slice(0,5).map(x=>({file:x.file,status:['unknown','findings','parse-error','source-unavailable'].includes(x.status)?x.status:'unknown',unknownKinds:(x.unknownKinds||[]).filter(k=>['callback-analysis-incomplete','dynamic-property-access','unresolved-tainted-call','unresolved-dynamic-call','unsupported-statement','analysis-budget','unclassified-analysis-limit'].includes(k)).slice(0,3)}));
  }
  if(base.ownerRequired)base.route='owner-review';
  else if(['missing-or-stale-council-evidence','missing-or-duplicate-role','missing-or-duplicate-publication','incomplete-role-evidence','changed-file-list-incomplete','changed-file-list-invalid'].includes(r.reason))base.route='collect-evidence';

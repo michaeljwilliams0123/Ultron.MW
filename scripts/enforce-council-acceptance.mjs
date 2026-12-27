@@ -45,7 +45,7 @@ const routineAdvisory=routineCouncilAdvisory({result,shadow:adaptiveShadow,files
 const mergeInventoryDiagnostic=classifyMergeInventoryEvidence({pr,observation:read(process.env.COUNCIL_MERGE_INVENTORY_FILE),filesData});
 writeFileSync('council-release-gate.json',JSON.stringify({...result,adaptiveShadow,mergeInventoryDiagnostic,routineAdvisory},null,2)+'\n');
 const pass=gatePasses(result,pr?.head?.sha,pr?.number);
-const remediation=planCouncilRemediation({result,receipt,taintEvidence:read(process.env.COUNCIL_TAINT_EVIDENCE_FILE)});
+const remediation=planCouncilRemediation({result,receipt,taintEvidence:read(process.env.COUNCIL_TAINT_EVIDENCE_FILE),unknownDeltas:read(process.env.COUNCIL_UNKNOWN_DELTAS_FILE)});
 writeFileSync('council-hold-remediation.json',JSON.stringify(remediation,null,2)+'\n');
 const summary=[
  '## Council release gate (trusted v2)',
