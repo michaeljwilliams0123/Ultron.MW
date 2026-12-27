@@ -1,0 +1,47 @@
+{
+  "schema": "ultron.gemini-e2e-artifact.v1",
+  "recordedAtUtc": "2026-12-27T04:21:00Z",
+  "targetPr": 887,
+  "baseBranch": "fix/council-unknown-delta-gating",
+  "baseSha": "a4ff91432e74887b19d8702f219ced1628adfc71",
+  "fixBranch": "gemini/fix-pr887-shared-delta-helper-20261227",
+  "fixCommitSha": "89f94ebdfc541200f6524e7ab16ab8792b999449",
+  "findingsResolved": [
+    {
+      "id": "PR887-F1",
+      "severity": "medium",
+      "summary": "Enforced exact count parity d.unchanged.length === report.unknownCount in shared isBaselineUnchangedUnknown helper"
+    },
+    {
+      "id": "PR887-F2",
+      "severity": "low",
+      "summary": "Added optional report.headBlobDigest === d.headBlobDigest binding when report.headBlobDigest is defined"
+    },
+    {
+      "id": "PR887-F3",
+      "severity": "medium",
+      "summary": "Replaced divergent inline loops with shared buildUnknownDeltaMap returning null on duplicate or non-string filenames across all 3 consumers"
+    }
+  ],
+  "filesChanged": [
+    "src/council-finding-delta.mjs",
+    "src/council-adaptive-governance.mjs",
+    "src/council-assessment-view.mjs",
+    "src/council-hold-remediation.mjs",
+    "test/council-adaptive-governance.test.mjs"
+  ],
+  "localVerification": {
+    "device": "SD009WC7",
+    "nodeVersion": "v24.21.0",
+    "testFiles": 7,
+    "testsTotal": 85,
+    "testsPassed": 85,
+    "testsFailed": 0,
+    "durationMs": 2965
+  },
+  "policyCompliance": {
+    "incrementalSpendUsd": 0,
+    "hatchableCallsMade": 0,
+    "disableAndRetainRespected": true
+  }
+}
