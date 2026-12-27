@@ -3,6 +3,7 @@
  * The existing AST analyzer parses source without executing it. Return ONLY
  * constrained finding metadata: no source, tokens, AST objects or log bodies.
  */
+import {createHash} from 'node:crypto';
 import {analyzePayloadAST} from './security/ast_taint_analyzer.mjs';
 const SHA=/^[a-f0-9]{40}$/;
 const allowedPath=p=>typeof p==='string'&&p.length<=220&&
@@ -33,6 +34,7 @@ export function scanCouncilChangedFiles({sourceSha,prNumber,sources,maxFiles=6,c
   const status=['findings','unknown','no-known-flow','parse-error'].includes(raw.status)?
    raw.status:'parse-error';
   return{file,status,
+   ...(status==='unknown'?{headBlobDigest:createHash('sha256').update(item.source).digest('hex')}:{}),
    findings:(raw.flows||[]).slice(0,5).map(x=>({
     sink:trimText(x.sink),
     line:Number.isSafeInteger(x.line)&&x.line>0?x.line:null,

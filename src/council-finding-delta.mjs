@@ -60,12 +60,14 @@ export function buildUnknownDeltaMap(unknownDeltas){
  return map;
 }
 export function isBaselineUnchangedUnknown(report,deltaMap,baseSha,sourceSha){
- if(!(deltaMap instanceof Map)||report?.status!=='unknown'||(Array.isArray(report.findings)&&report.findings.length>0)||
+ if(!(deltaMap instanceof Map)||report?.status!=='unknown'||
+  !Array.isArray(report.findings)||report.findings.length!==0||
   !Number.isSafeInteger(report.unknownCount)||report.unknownCount<1)return false;
  const d=deltaMap.get(report.file);
  return Boolean(d&&d.schema==='ultron.council-finding-delta.v1'&&d.baseSha===baseSha&&d.sourceSha===sourceSha&&
   d.complete===true&&d.authorizesMerge===false&&d.headSinkCount===0&&
   SHA256.test(d.baseBlobDigest||'')&&SHA256.test(d.headBlobDigest||'')&&
+  (report.headBlobDigest===undefined||d.headBlobDigest===report.headBlobDigest)&&
   Array.isArray(d.added)&&d.added.length===0&&
   Array.isArray(d.unchanged)&&d.unchanged.length>=report.unknownCount&&d.unchanged.every(id=>SHA256.test(id||'')));
 }
