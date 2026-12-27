@@ -257,7 +257,6 @@ jobs:
             council-role-attestation-verification.json
             council-receipt.json
             council-members.json
-            council-release-gate.json
           if-no-files-found: ignore
           retention-days: 30
       - name: Apply seven-of-seven policy from main
@@ -289,6 +288,7 @@ jobs:
         with:
           name: council-live-review-${{ github.run_id }}
           path: |
+            council-release-gate.json
             council-live-review-result.json
             council-hold-remediation.json
           if-no-files-found: ignore
