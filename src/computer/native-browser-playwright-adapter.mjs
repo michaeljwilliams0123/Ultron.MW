@@ -152,6 +152,10 @@ export function createPlaywrightReadAdapter({
             if (ct && !ALLOWED_CONTENT_TYPES.has(ct)) {
               throw Error('native-host-playwright-content-type-denied');
             }
+            const enc = String(hdrs['content-encoding'] || '').trim().toLowerCase();
+            if (!ALLOWED_CONTENT_ENCODINGS.has(enc)) {
+              throw Error('native-host-playwright-content-encoding-denied');
+            }
             if (ct) responseContentType = ct;
           }
           responseStatus = mStatus;
