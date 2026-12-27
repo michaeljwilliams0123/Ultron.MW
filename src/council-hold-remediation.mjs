@@ -1,4 +1,5 @@
 /** Diagnostic routing only. This module cannot authorize a merge or release. */
+import {buildUnknownDeltaMap,isBaselineUnchangedUnknown} from './council-finding-delta.mjs';
 const SHA=/^[a-f0-9]{40}$/;
 const REPO='michaeljwilliams0123/Ultron.MW',REPO_ID=1424939667;
 const GATE_APP_ID=5765239,GATE_WORKFLOW_ID=416079861;
@@ -29,25 +30,8 @@ export function planCouncilRemediation({result,receipt,taintEvidence,unknownDelt
   }
  }
  if(taintEvidence?.schema==='ultron.council-taint-evidence.v1'&&taintEvidence.sourceSha===r.sourceSha&&taintEvidence.prNumber===r.prNumber&&Array.isArray(taintEvidence.reports)){
-  const SHA256=/^[a-f0-9]{64}$/;
-  const deltaMap=new Map();
-  if(Array.isArray(unknownDeltas)){
-   for(const d of unknownDeltas){
-    if(typeof d?.filename==='string'&&!deltaMap.has(d.filename))deltaMap.set(d.filename,d);
-   }
-  }
-  const unchangedFiles=new Set();
-  for(const x of taintEvidence.reports){
-   if(x?.status!=='unknown'||Array.isArray(x.findings)&&x.findings.length>0||!Number.isSafeInteger(x.unknownCount)||x.unknownCount<1)continue;
-   const d=deltaMap.get(x.file);
-   if(d&&d.schema==='ultron.council-finding-delta.v1'&&d.baseSha===r.baseSha&&d.sourceSha===r.sourceSha&&
-    d.complete===true&&d.authorizesMerge===false&&d.headSinkCount===0&&
-    SHA256.test(d.baseBlobDigest||'')&&SHA256.test(d.headBlobDigest||'')&&
-    Array.isArray(d.added)&&d.added.length===0&&
-    Array.isArray(d.unchanged)&&d.unchanged.length>=x.unknownCount&&d.unchanged.every(id=>SHA256.test(id||''))){
-    unchangedFiles.add(x.file);
-   }
-  }
+  const deltaMap=buildUnknownDeltaMap(unknownDeltas);
+  const unchangedFiles=new Set(deltaMap?taintEvidence.reports.filter(x=>isBaselineUnchangedUnknown(x,deltaMap,r.baseSha,r.sourceSha)).map(x=>x.file):[]);
   base.baselineUnchangedUnknowns=unchangedFiles.size;
   base.evidenceGaps=taintEvidence.reports.filter(x=>x?.status!=='no-known-flow'&&!unchangedFiles.has(x?.file)&&typeof x?.file==='string'&&/^[a-zA-Z0-9_.\/-]{1,160}$/.test(x.file)&&!x.file.split('/').includes('..')).slice(0,5).map(x=>({file:x.file,status:['unknown','findings','parse-error','source-unavailable'].includes(x.status)?x.status:'unknown',unknownKinds:(x.unknownKinds||[]).filter(k=>['callback-analysis-incomplete','dynamic-property-access','unresolved-tainted-call','unresolved-dynamic-call','unsupported-statement','analysis-budget','unclassified-analysis-limit'].includes(k)).slice(0,3)}));
  }
