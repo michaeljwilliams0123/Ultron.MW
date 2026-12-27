@@ -1,0 +1,47 @@
+{
+  "schema": "ultron.adversarial_pr_review.v1",
+  "generated_at_utc": "2026-12-27T04:01:00Z",
+  "reviewer": "Gemini",
+  "device": "SD009WC7 (107a8f61-b19b-49cb-9d7a-c32fd1c02ba0)",
+  "target_pr": {
+    "number": 887,
+    "branch": "fix/council-unknown-delta-gating",
+    "head_sha": "a210a02d0b3c16e9c0f78d02a918f87c2ce5c5fa",
+    "base_sha": "763c334f9b56677a7bec8988947f5c9d8b864778"
+  },
+  "probe_results": {
+    "baseline_matching_sample": {
+      "unknownCount": 2,
+      "unchangedLen": 2,
+      "addedLen": 0,
+      "headSinkCount": 0,
+      "complete": true,
+      "headBlobDigest": "6f4798fea2851c6fdb56e6151b931ea33eed6b5db8137c01372c3713c4f6bf25"
+    },
+    "hasExactUnchangedCountCheck": false,
+    "hasHeadBlobDigestCrossCheck": false
+  },
+  "findings": [
+    {
+      "id": "PR887-F1",
+      "severity": "medium",
+      "file": "src/council-adaptive-governance.mjs",
+      "symbol": "hasBaselineUnchangedUnknowns",
+      "defect": "Checks d.unchanged.length < 1 instead of d.unchanged.length === report.unknownCount. A partial/truncated unknownDeltas entry with 1 unchanged SHA-256 clears a file whose taint report has unknownCount > 1.",
+      "remediation": "Require d.unchanged.length === report.unknownCount (exact parity) and add a negative regression test where unchanged is sliced to length 1 on a 2-unknown file."
+    },
+    {
+      "id": "PR887-F2",
+      "severity": "low",
+      "file": "src/council-adaptive-governance.mjs",
+      "symbol": "hasBaselineUnchangedUnknowns",
+      "defect": "Checks SHA256 regex format on d.headBlobDigest without cross-checking it against the scanned head file digest.",
+      "remediation": "Emit headBlobDigest (or source digest) in scanCouncilChangedFiles report if not present, and assert equality in hasBaselineUnchangedUnknowns before clearing."
+    }
+  ],
+  "policy": {
+    "incremental_spend_usd": 0,
+    "hatchable_calls": 0,
+    "branch_writes_to_target": false
+  }
+}
