@@ -1,0 +1,62 @@
+{
+  "schema": "ultron.gemini-evidence.v1",
+  "timestamp_utc": "2026-12-27T18:54:00Z",
+  "task": "PR #894 Council evidence bundling fix + PR #885 spec-matching body update",
+  "scope_guard": {
+    "pr_887_untouched": true,
+    "hatchable_calls": 0,
+    "incremental_spend_usd": 0,
+    "main_push": false
+  },
+  "pr_894": {
+    "url": "https://github.com/michaeljwilliams0123/Ultron.MW/pull/894",
+    "branch": "gemini/bundle-council-members-evidence-20261227",
+    "base": "main",
+    "base_sha": "763c334f9b56677a7bec8988947f5c9d8b864778",
+    "draft": true,
+    "initial_commit_sha": "96b711ebf066afc3d26e6b9e52a17ed0ec3b7905",
+    "head_commit_sha": "369fdadcbae81204ba0cdd25d50f2ea99804c976",
+    "workflow_path": ".github/workflows/council-required-status.yml",
+    "workflow_blob_sha": "52cc2dce6fc7ac5618fe073a77fed1be2e8586cd",
+    "workflow_verification": {
+      "council_members_lines": [
+        259
+      ],
+      "enforce_council_acceptance_lines": [
+        268
+      ],
+      "council_release_gate_lines": [
+        291,
+        331
+      ],
+      "ordering_valid": true
+    },
+    "note": "Security-sensitive workflow path (.github/workflows/council-required-status.yml); owner review required to merge."
+  },
+  "pr_885": {
+    "url": "https://github.com/michaeljwilliams0123/Ultron.MW/pull/885",
+    "head_sha": "107fb7adfa4a6a91a254323f6c941745cb470527",
+    "body_updated_at": "2026-12-27T18:51:55Z",
+    "body_len": 1382,
+    "code_changes": 0,
+    "edited_trigger_run": {
+      "run_id": 52155347315,
+      "name": "Ultron trusted Council release status",
+      "event": "pull_request_target",
+      "conclusion": "success",
+      "html_url": "https://github.com/michaeljwilliams0123/Ultron.MW/actions/runs/52155347315"
+    },
+    "latest_council_check_run": {
+      "check_run_id": 160373325368,
+      "name": "ultron/council-7of7",
+      "conclusion": "failure",
+      "title": "Council HOLD: council-not-unanimous",
+      "completed_at": "2026-12-26T00:44:15Z",
+      "note": "Editing PR body triggered trusted-council-status (success) but skipped re-running council-debate; requires explicit re-run or new event to re-evaluate Builder against updated body."
+    }
+  },
+  "prior_artifacts": [
+    "38a2dd11347b1056b8602c7379da07844c2077f6",
+    "5c69eab5a59c7eabfdc2f1022ad819f8641c5b21"
+  ]
+}
