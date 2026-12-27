@@ -1,0 +1,66 @@
+{
+  "schema": "ultron.gemini-evidence.v1",
+  "timestamp_utc": "2026-12-27T18:59:00Z",
+  "task": "PR #885 workflow_dispatch recheck & src/council-check-attempts.mjs deadlock diagnosis",
+  "scope_guard": {
+    "pr_887_untouched": true,
+    "hatchable_calls": 0,
+    "incremental_spend_usd": 0,
+    "main_push": false
+  },
+  "pr_885": {
+    "url": "https://github.com/michaeljwilliams0123/Ultron.MW/pull/885",
+    "head_sha": "107fb7adfa4a6a91a254323f6c941745cb470527",
+    "body_updated_at": "2026-12-27T18:51:55Z",
+    "workflow_dispatch_run": {
+      "id": 52155943874,
+      "event": "workflow_dispatch",
+      "actor": "michaeljwilliams0123",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/michaeljwilliams0123/Ultron.MW/actions/runs/52155943874",
+      "annotation_notice": "Council CI incomplete; deferring Gate App decision until all exact-head checks finish.",
+      "council_debate_step": "skipped"
+    },
+    "edited_event_run": {
+      "id": 52155347315,
+      "event": "pull_request_target",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/michaeljwilliams0123/Ultron.MW/actions/runs/52155347315",
+      "annotation_notice": "Council CI incomplete; deferring Gate App decision until all exact-head checks finish.",
+      "council_debate_step": "skipped"
+    },
+    "root_cause": {
+      "file": "src/council-check-attempts.mjs",
+      "blob_sha": "5cfed3ae2a852fbde40404d8a26cd83dd35d1f38",
+      "lines": [
+        29,
+        42
+      ],
+      "summary": "Editing the PR body triggered skipped check-runs for test, fixed-comparison, attested-receipt, and reef-runtime-probe with completedAt < startedAt (e.g., 161275687202: started 18:52:08Z, completed 18:51:58Z). selectCouncilCheckAttempts rejects both completedAt < startedAt (line 29) and latest conclusion === 'skipped' (line 42), causing verifiedCouncilCheckInventory to return null and council-required-status.yml (line 141) to skip council-debate on every subsequent edited, workflow_dispatch, or /council recheck run."
+    },
+    "latest_council_check_run": {
+      "id": 160373325368,
+      "conclusion": "failure",
+      "title": "Council HOLD: council-not-unanimous",
+      "role_approvals": "6/7",
+      "held_roles": [
+        "Builder"
+      ],
+      "completed_at": "2026-12-26T00:44:15Z"
+    }
+  },
+  "pr_894": {
+    "url": "https://github.com/michaeljwilliams0123/Ultron.MW/pull/894",
+    "head_sha": "369fdadcbae81204ba0cdd25d50f2ea99804c976",
+    "ci_checks": {
+      "test": "success",
+      "fixed-comparison": "success",
+      "reef-runtime-probe": "success",
+      "attested-receipt": "success",
+      "ultron/council-7of7": "failure (0/7, owner authorization required for security-sensitive path .github/workflows/council-required-status.yml)"
+    },
+    "council_check_run_url": "https://github.com/michaeljwilliams0123/Ultron.MW/runs/161276831117"
+  }
+}
