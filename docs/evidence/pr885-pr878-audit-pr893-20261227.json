@@ -1,0 +1,42 @@
+{
+  "schema": "ultron.prod-write-artifact.v1",
+  "generatedAt": "2026-12-27T18:42:39Z",
+  "actor": "gemini",
+  "costUsd": 0,
+  "hatchableCalls": 0,
+  "disableAndRetainEnforced": true,
+  "protectedBranchesModified": false,
+  "pr885Audit": {
+    "prNumber": 885,
+    "headSha": "107fb7adfa4a6a91a254323f6c941745cb470527",
+    "baseSha": "763c334f9b56677a7bec8988947f5c9d8b864778",
+    "councilRunId": 51872606201,
+    "signedRolesVerified": 7,
+    "signedVerdicts": "7/7 proceed",
+    "checkSummaryMismatch": "GitHub summary 160373325368 reported 6/7 (Held: Builder) vs signed 7/7 proceed",
+    "commentId": 8127658013,
+    "commentUrl": "https://github.com/michaeljwilliams0123/Ultron.MW/pull/885#issuecomment-8127658013"
+  },
+  "pr878AuditAndHardening": {
+    "prNumber": 878,
+    "headSha": "7d94428339ea937a9ea862c497044b3a71cde29e",
+    "baseSha": "763c334f9b56677a7bec8988947f5c9d8b864778",
+    "councilRunId": 51853873924,
+    "commentId": 8127658289,
+    "commentUrl": "https://github.com/michaeljwilliams0123/Ultron.MW/pull/878#issuecomment-8127658289",
+    "stackedDraftPr": {
+      "number": 893,
+      "url": "https://github.com/michaeljwilliams0123/Ultron.MW/pull/893",
+      "headRef": "gemini/fix-pr878-review-hardening-20261227",
+      "headSha": "f22502bdc75e65376631651868767a8cef647e10",
+      "baseRef": "codex/559-route-before-provider-health",
+      "baseSha": "7d94428339ea937a9ea862c497044b3a71cde29e",
+      "commits": [
+        "a10ea884c16b3526db915bbb9c3b0232337aa696",
+        "f22502bdc75e65376631651868767a8cef647e10"
+      ],
+      "initialCheckRuns": []
+    }
+  },
+  "pr887Untouched": true
+}
