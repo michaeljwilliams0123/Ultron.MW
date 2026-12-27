@@ -1,0 +1,48 @@
+{
+  "schema": "ultron.gemini-evidence.v1",
+  "timestamp_utc": "2026-12-27T22:55:30Z",
+  "task": "Draft PR #900 fail-closed native release decision combiner advancing Neon cutover verifier",
+  "scope_guard": {
+    "pr_887_untouched": true,
+    "pr_895_branch_modified": false,
+    "hatchable_calls": 0,
+    "incremental_spend_usd": 0,
+    "main_push": false
+  },
+  "pr_900": {
+    "url": "https://github.com/michaeljwilliams0123/Ultron.MW/pull/900",
+    "branch": "gemini/native-release-decision-combiner-20261227",
+    "base_sha": "763c334f9b56677a7bec8988947f5c9d8b864778",
+    "src_commit": "3cb0b0f5f6fcddd690c9d0273ae6e4f73805cd14",
+    "src_blob": "98ca25dcd64497bf60f5737284698dd015ab44a5",
+    "test_commit": "c2c4848db26b680ad2084bdfe1b8c8df967b2300",
+    "test_blob": "6f9f0b76b08148b4ee52396e41cdc9771bc0e712",
+    "unit_tests": {
+      "command": "node --test cloudflare/edge-shield/test/native-release-decision.test.mjs",
+      "pass": 5,
+      "fail": 0
+    },
+    "initial_ci_check_runs": [
+      {
+        "name": "test",
+        "status": "in_progress",
+        "conclusion": null
+      },
+      {
+        "name": "reef-runtime-probe",
+        "status": "in_progress",
+        "conclusion": null
+      },
+      {
+        "name": "fixed-comparison",
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ]
+  },
+  "remaining_external_gates": [
+    "Owner review/authorization for Draft PRs #894, #895, #896, #900 (and stacked #893 on #878).",
+    "45h remaining in the 168h consecutive Neon scheduler window (123/168 verified through 1 PM ET Dec 27).",
+    "General API/MCP routing migration off legacy origin."
+  ]
+}
