@@ -1,0 +1,64 @@
+{
+  "receipt_id": "RCPT-GM-PR894-885-668-20261228-001",
+  "recorded_at_utc": "2026-12-28T01:20:00Z",
+  "repo": "michaeljwilliams0123/Ultron.MW",
+  "main_head_sha": "c30a76b244750dfda807401d432b29e331977451",
+  "incremental_cost_usd": 0,
+  "hatchable_calls": 0,
+  "pr_887_touched": false,
+  "refreshed_pr_checks": {
+    "pr_894": {
+      "head_sha": "83e9d3218a22c621fb1332dbba97653cbb6a26b9",
+      "base_sha": "c30a76b244750dfda807401d432b29e331977451",
+      "ci_and_build": {
+        "test": "success",
+        "fixed-comparison": "success",
+        "reef-runtime-probe": "success",
+        "attested-receipt": "success",
+        "Workers Builds: ultron-edge-shield": "success"
+      },
+      "council_7of7": "failure",
+      "check_run_id": 161413926008,
+      "actions_run_id": 52198168627,
+      "title": "Council HOLD: council-not-unanimous",
+      "role_approvals": "0/7",
+      "security_sensitive_paths": [".github/workflows/council-required-status.yml"],
+      "exact_owner_command": "/council authorize 894 83e9d3218a22c621fb1332dbba97653cbb6a26b9 c30a76b244750dfda807401d432b29e331977451 -- <reason>",
+      "note": "Prior comment 8134738573 ('/council I authorize and approve this activity.') did not match required PR/head/base grammar."
+    },
+    "pr_885": {
+      "head_sha": "3509a6dffcbcb80a1c7b22f74b78658d6aecd0fb",
+      "base_sha": "c30a76b244750dfda807401d432b29e331977451",
+      "ci_and_build": {
+        "test": "success",
+        "fixed-comparison": "success",
+        "reef-runtime-probe": "success",
+        "attested-receipt": "success",
+        "Workers Builds: ultron-edge-shield": "success"
+      },
+      "council_7of7": "failure",
+      "check_run_id": 161413810044,
+      "actions_run_id": 52198176290,
+      "deadlock_fix_verified": "PR #896 resolved the skipped edit-event deadlock; run 52198176290 executed and reached 7/7 deterministic role approvals.",
+      "role_approvals": "7/7",
+      "held_roles": "none",
+      "model_hold_or_unavailable": ["Sentinel"],
+      "security_sensitive_paths": [],
+      "adaptive_shadow": {
+        "policyVersion": 3,
+        "mode": "shadow",
+        "authorizesMerge": false,
+        "riskTier": 4,
+        "riskName": "critical",
+        "reason": "material-or-unclassified-source-finding",
+        "sha256": "38c347f1456657bd450442af46febe2fe1efa054319a9677c9f6639293bc90dc"
+      }
+    }
+  },
+  "issue_668_root_causes": [
+    "src/council-adaptive-governance.mjs runs in mode='shadow' with authorizesMerge=false; src/council-release-gate.mjs still enforces unanimous 7/7 + all 3 model roles (Builder, Skeptic, Sentinel).",
+    "Unclassified AST diagnostics escalate routine non-sensitive PRs (like #885, +3/-3 label fix) to riskTier=4 ('critical').",
+    "validateOwnerOverride requires exact '/council authorize <pr> <headSha> <baseSha> -- <reason>' grammar, rejecting free-text approvals and invalidating prior approvals on base refreshes.",
+    "No owner-signed revocable standing delegation record exists yet for routine Ultron.MW squash merges."
+  ]
+}
