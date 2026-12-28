@@ -1,0 +1,29 @@
+{
+  "receipt_id": "RCPT-GM-PRB-DELEGATED-20261228-001",
+  "recorded_at_utc": "2026-12-28T01:53:00Z",
+  "repo": "michaeljwilliams0123/Ultron.MW",
+  "base_main_sha": "c30a76b244750dfda807401d432b29e331977451",
+  "branch": "gemini/668-delegated-release-decision-20261228",
+  "src_commit": "0a387aebfdddfd4f45fb5d4fa1e51db524639cbc",
+  "src_blob": "58be05cf7ba88f75520e4f4c1baceebc66acbd39",
+  "test_commit": "01a122563a21c3d511cea02ebaa5fbe88979b911",
+  "test_blob": "4c02c4b7efff1bf28389ddc733f81074705825aa",
+  "test_result": {
+    "command": "node --test native-release-decision.test.mjs",
+    "tests": 8,
+    "pass": 8,
+    "fail": 0,
+    "exit_code": 0,
+    "duration_ms": 107.2
+  },
+  "incremental_cost_usd": 0,
+  "hatchable_calls": 0,
+  "pr_887_touched": false,
+  "related_prs": {
+    "903": {
+      "head_sha": "0346e01c10ce82df4f6e15eb6623b8b1551a09c9",
+      "ci": "4/4 green",
+      "council": "failure (6/7, Held: Companion, Model hold: Skeptic)"
+    }
+  }
+}
