@@ -40,6 +40,7 @@ ENFORCE_CSP             = "false"
 NEON_SCHEDULER_EPOCH    = "11"
 NEON_SCHEDULER_PROFILE  = "16"
 ULTRON_SCHEDULER_TARGET = "neon"
+ULTRON_RELEASE_PROOF_TARGET = "neon"
 
 # Rehearsal archive read-only binding; never grants production authority.
 [[hyperdrive]]
