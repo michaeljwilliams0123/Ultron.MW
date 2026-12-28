@@ -1,0 +1,50 @@
+{
+  "receipt_id": "RCPT-GM-S2S-AUDIT-PR906-7OF7-20261228-001",
+  "recorded_at_utc": "2026-12-28T02:11:30Z",
+  "repo": "michaeljwilliams0123/Ultron.MW",
+  "canonical_main_sha": "93dd427cb1305d7c0fa36b1c19350db12bb9577b",
+  "cost_guard": {
+    "incremental_spend_usd": 0,
+    "hatchable_calls": 0,
+    "pr_887_touched": false
+  },
+  "pr_906_council_pass": {
+    "url": "https://github.com/michaeljwilliams0123/Ultron.MW/pull/906",
+    "head_sha": "535bd5f6fc2b9ae7c65ce8b1502b5256a2555a87",
+    "check_run_id": "161442026550",
+    "workflow_run_id": "52207041974",
+    "conclusion": "success",
+    "decision": "accepted",
+    "role_approvals": "7/7",
+    "held_roles": "none",
+    "model_hold_or_unavailable": "none",
+    "security_sensitive_paths": "none",
+    "ci_and_cf": "4/4 CI + CF preview 591c568f success"
+  },
+  "system_to_system_audit": {
+    "github": {
+      "main_sha": "93dd427cb1305d7c0fa36b1c19350db12bb9577b",
+      "open_prs_count": 7,
+      "open_issues_count": 19,
+      "pr_894_status": "MERGED (council-members.json live-verified in run 52206831988)",
+      "pr_887_status": "UNTOUCHED (50cbfeed)"
+    },
+    "cloudflare": {
+      "authenticated_user": "michaelj.williams0123@gmail.com",
+      "ultron_edge_shield_previews": "green on #906 (591c568f), #905 (598e0b2a), #885, #894"
+    },
+    "neon": {
+      "status_page": "operational (0 incidents, 0 maintenance)",
+      "delegated_state_migration": "PR #906 7/7 Council accepted, schema-only, not yet applied to live Neon"
+    },
+    "hugging_face": {
+      "account": "TheMahoragaWilliams (free user)",
+      "token_expires": "2027-01-22T17:33:02.000Z",
+      "priority": "LOW (noted per owner directive)"
+    },
+    "hatchable": {
+      "calls_made": 0,
+      "status": "DISABLE_AND_RETAIN"
+    }
+  }
+}
