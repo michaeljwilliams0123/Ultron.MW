@@ -1,4 +1,4 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import {selectWebReadBinding,selectWebReadBindingForProbe} from '../src/universal-web-routing.mjs';
 import {createCapabilityBroker} from '../src/capability-bindings.mjs';
