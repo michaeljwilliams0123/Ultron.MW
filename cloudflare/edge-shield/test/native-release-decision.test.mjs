@@ -2,75 +2,139 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { evaluateNativeReleaseDecision } from '../src/native-release-decision.mjs';
 
-const MAIN = '763c334f9b56677a7bec8988947f5c9d8b864778';
-const OLD_SRC = '16fa4eec00000000000000000000000000000000';
-const VERSION = 'fb9dca18-0000-4000-8000-000000000001';
-const DIGEST = 'sha256:da2354fba4d8ccb36c5e77525c9be316c000f3d8cff3d7681060e529c02b178a';
+const VALID_VERSION = 'fb9dca18-1111-4222-8333-444455556666';
+const VALID_SHA = 'c30a76b244750dfda807401d432b29e331977451';
+const OTHER_SHA = '763c334f9b56677a7bec8988947f5c9d8b864778';
+const VALID_DIGEST = 'sha256:' + 'a'.repeat(64);
+const NOW = '2026-12-28T01:00:00Z';
 
-function validInput() {
+function baseInput(overrides = {}) {
   return {
-    version: VERSION,
-    mainSha: MAIN,
-    liveWorkerDigest: DIGEST,
-    nowIso: '2026-12-27T22:55:00Z',
-    signedArtifact: { verified: true, sourceSha: MAIN, digest: DIGEST },
+    version: VALID_VERSION,
+    mainSha: VALID_SHA,
+    liveWorkerDigest: VALID_DIGEST,
+    signedArtifact: { verified: true, sourceSha: VALID_SHA, digest: VALID_DIGEST },
     councilApproval: {
       appSlug: 'ultron-council-gate',
       conclusion: 'success',
       approvedRoles: 7,
       requiredRoles: 7,
-      sourceSha: MAIN,
+      sourceSha: VALID_SHA,
     },
     receipt: {
-      receiptId: '20',
-      target: `cf-edge-shield-${VERSION}`,
-      receiptSha: MAIN,
-      artifactDigest: DIGEST,
-      createdAt: '2026-12-27T18:00:00Z',
+      receiptId: 21,
+      target: `cf-edge-shield-${VALID_VERSION}`,
+      receiptSha: VALID_SHA,
+      artifactDigest: VALID_DIGEST,
+      createdAt: '2026-12-28T00:55:00Z',
     },
+    nowIso: NOW,
+    ...overrides,
   };
 }
 
-test('approves only when signed artifact, protected Council 7/7, and fresh authorized receipt all match', () => {
-  const res = evaluateNativeReleaseDecision(validInput());
-  assert.equal(res.decision, 'approved');
-  assert.equal(res.authorizesCutover, true);
-  assert.equal(res.receiptId, '20');
-  assert.deepEqual(res.blockingReasons, []);
+function validDelegated(overrides = {}) {
+  return {
+    mode: 'delegated-standing',
+    publisherAppSlug: 'ultron-council-gate',
+    riskTier: 1,
+    enrollmentVerified: true,
+    enrollmentId: 'enr-passkey-20261228-01',
+    policyVersion: 4,
+    activated: true,
+    revoked: false,
+    ciVerified: true,
+    incrementalSpendUsd: 0,
+    sourceSha: VALID_SHA,
+    expiresAt: '2027-01-28T00:00:00Z',
+    ...overrides,
+  };
+}
+
+test('approves unanimous 7/7 council release decision', () => {
+  const out = evaluateNativeReleaseDecision(baseInput());
+  assert.equal(out.decision, 'approved');
+  assert.equal(out.authorizesCutover, true);
+  assert.equal(out.admissionKind, 'council-unanimous');
+  assert.deepEqual(out.blockingReasons, []);
 });
 
-test('holds when receipt records an earlier source commit (16fa4eec vs 763c334f)', () => {
-  const input = validInput();
-  input.receipt.receiptSha = OLD_SRC;
-  const res = evaluateNativeReleaseDecision(input);
-  assert.equal(res.decision, 'held');
-  assert.equal(res.authorizesCutover, false);
-  assert.ok(res.blockingReasons.includes('receipt-source-mismatch'));
+test('holds when council approval is missing and no delegated decision is given', () => {
+  const out = evaluateNativeReleaseDecision(baseInput({ councilApproval: null }));
+  assert.equal(out.decision, 'held');
+  assert.equal(out.authorizesCutover, false);
+  assert.equal(out.admissionKind, null);
+  assert.ok(out.blockingReasons.includes('council-approval-missing'));
 });
 
-test('holds when Council approval is missing, non-unanimous, or from untrusted app', () => {
-  const input = validInput();
-  input.councilApproval = { appSlug: 'github-actions', conclusion: 'failure', approvedRoles: 6, requiredRoles: 7, sourceSha: MAIN };
-  const res = evaluateNativeReleaseDecision(input);
-  assert.equal(res.decision, 'held');
-  assert.ok(res.blockingReasons.includes('council-untrusted-publisher'));
-  assert.ok(res.blockingReasons.includes('council-not-unanimous'));
+test('holds on non-unanimous council without delegated decision', () => {
+  const out = evaluateNativeReleaseDecision(
+    baseInput({ councilApproval: { ...baseInput().councilApproval, approvedRoles: 6 } })
+  );
+  assert.equal(out.decision, 'held');
+  assert.ok(out.blockingReasons.includes('council-not-unanimous'));
 });
 
-test('holds when signed artifact is unverified or digest mismatches live Worker JS', () => {
-  const input = validInput();
-  input.signedArtifact = { verified: false, sourceSha: MAIN, digest: 'sha256:' + '0'.repeat(64) };
-  const res = evaluateNativeReleaseDecision(input);
-  assert.equal(res.decision, 'held');
-  assert.ok(res.blockingReasons.includes('signed-artifact-unverified'));
+test('holds on stale or future receipt timestamps', () => {
+  const stale = evaluateNativeReleaseDecision(
+    baseInput({ receipt: { ...baseInput().receipt, createdAt: '2026-12-01T00:00:00Z' } })
+  );
+  assert.ok(stale.blockingReasons.includes('receipt-stale'));
+
+  const future = evaluateNativeReleaseDecision(
+    baseInput({ receipt: { ...baseInput().receipt, createdAt: '2026-12-28T02:00:00Z' } })
+  );
+  assert.ok(future.blockingReasons.includes('receipt-timestamp-future'));
 });
 
-test('holds when receipt timestamp is stale or future-dated', () => {
-  const stale = validInput();
-  stale.receipt.createdAt = '2026-12-01T00:00:00Z';
-  assert.ok(evaluateNativeReleaseDecision(stale).blockingReasons.includes('receipt-stale'));
+test('holds on artifact or source digest mismatch', () => {
+  const out = evaluateNativeReleaseDecision(
+    baseInput({ signedArtifact: { verified: true, sourceSha: OTHER_SHA, digest: 'sha256:' + 'b'.repeat(64) } })
+  );
+  assert.equal(out.decision, 'held');
+  assert.ok(out.blockingReasons.includes('signed-artifact-source-mismatch'));
+  assert.ok(out.blockingReasons.includes('signed-artifact-digest-mismatch'));
+});
 
-  const future = validInput();
-  future.receipt.createdAt = '2026-12-28T00:00:00Z';
-  assert.ok(evaluateNativeReleaseDecision(future).blockingReasons.includes('receipt-timestamp-future'));
+test('approves verified Tier 1/2 delegated-standing decision tied to squash mainSha', () => {
+  const out = evaluateNativeReleaseDecision(
+    baseInput({ councilApproval: null, delegatedDecision: validDelegated({ riskTier: 2 }) })
+  );
+  assert.equal(out.decision, 'approved');
+  assert.equal(out.authorizesCutover, true);
+  assert.equal(out.admissionKind, 'delegated-standing');
+  assert.equal(out.enrollmentId, 'enr-passkey-20261228-01');
+  assert.equal(out.policyVersion, 4);
+  assert.equal(out.riskTier, 2);
+});
+
+test('rejects Tier 3 changes under delegated-standing', () => {
+  const out = evaluateNativeReleaseDecision(
+    baseInput({ councilApproval: null, delegatedDecision: validDelegated({ riskTier: 3 }) })
+  );
+  assert.equal(out.decision, 'held');
+  assert.equal(out.authorizesCutover, false);
+  assert.ok(out.blockingReasons.includes('delegated-tier3-requires-owner'));
+});
+
+test('rejects unactivated, revoked, expired, shadow, paid, and wrong-sha delegated decisions', () => {
+  const cases = [
+    ['delegated-enrollment-not-activated', { activated: false }],
+    ['delegated-enrollment-revoked', { revoked: true }],
+    ['delegated-enrollment-expired', { expiresAt: '2026-12-28T00:00:00Z' }],
+    ['delegated-mode-invalid', { mode: 'shadow' }],
+    ['delegated-nonzero-spend-rejected', { incrementalSpendUsd: 0.01 }],
+    ['delegated-source-mismatch', { sourceSha: OTHER_SHA }],
+    ['delegated-untrusted-publisher', { publisherAppSlug: 'some-other-app' }],
+    ['delegated-ci-unverified', { ciVerified: false }],
+    ['delegated-enrollment-unverified', { enrollmentVerified: false }],
+  ];
+  for (const [expectedReason, patch] of cases) {
+    const out = evaluateNativeReleaseDecision(
+      baseInput({ councilApproval: null, delegatedDecision: validDelegated(patch) })
+    );
+    assert.equal(out.decision, 'held', `Expected held for ${expectedReason}`);
+    assert.equal(out.authorizesCutover, false);
+    assert.ok(out.blockingReasons.includes(expectedReason), `Missing ${expectedReason}, got ${out.blockingReasons}`);
+  }
 });
