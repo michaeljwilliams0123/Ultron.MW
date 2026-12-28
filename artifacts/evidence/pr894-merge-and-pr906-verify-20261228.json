@@ -1,0 +1,32 @@
+{
+  "receipt_id": "RCPT-GM-PR894-MERGE-PR906-VERIFY-20261228-001",
+  "recorded_at_utc": "2026-12-28T02:04:00Z",
+  "repo": "michaeljwilliams0123/Ultron.MW",
+  "previous_main_sha": "c30a76b244750dfda807401d432b29e331977451",
+  "new_main_sha": "93dd427cb1305d7c0fa36b1c19350db12bb9577b",
+  "cost_guard": {
+    "incremental_spend_usd": 0,
+    "hatchable_calls": 0,
+    "pr_887_touched": false
+  },
+  "pr_894_merged": {
+    "url": "https://github.com/michaeljwilliams0123/Ultron.MW/pull/894",
+    "branch": "gemini/bundle-council-members-evidence-20261227",
+    "head_sha": "83e9d3218a22c621fb1332dbba97653cbb6a26b9",
+    "merge_commit_sha": "93dd427cb1305d7c0fa36b1c19350db12bb9577b",
+    "merge_method": "squash",
+    "authorization": "GitHub owner authorization #8136195893 (merge only)",
+    "council_check_run_id": "161439993991",
+    "council_conclusion": "success",
+    "ci_checks": "all_success_4of4_plus_cf"
+  },
+  "pr_906_status": {
+    "url": "https://github.com/michaeljwilliams0123/Ultron.MW/pull/906",
+    "ci_checks": "all_success_4of4_plus_cf_build_4a75ddfb",
+    "council_check_run_id": "161440140882",
+    "council_role_approvals": "5/7",
+    "council_held_roles": ["Builder", "Skeptic"],
+    "council_model_unavailable": "none",
+    "companion_script_added": "cloudflare/edge-shield/sql/verify-delegated-standing-state.sql"
+  }
+}
