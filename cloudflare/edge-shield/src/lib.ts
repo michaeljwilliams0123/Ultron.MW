@@ -5,6 +5,7 @@ export interface Env {
   NEON_SCHEDULER_WRITER?: { connectionString: string };
   NEON_SCHEDULER_EPOCH?: string;
   NEON_SCHEDULER_PROFILE?: string;
+  ULTRON_RELEASE_PROOF_TARGET?: "neon";
   ULTRON_SCHEDULER_TARGET?: "neon" | "hatchable-rollback";
   HATCHABLE_CORE_ORIGIN: string;
   ULTRON_HATCHABLE_RELEASE_ENABLED?: string;
