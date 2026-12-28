@@ -1,0 +1,60 @@
+{
+  "receipt_id": "RCPT-GM-PR905-CI-NEONSQL-20261228-001",
+  "recorded_at_utc": "2026-12-28T02:00:30Z",
+  "repo": "michaeljwilliams0123/Ultron.MW",
+  "canonical_main_sha": "c30a76b244750dfda807401d432b29e331977451",
+  "cost_guard": {
+    "incremental_spend_usd": 0,
+    "hatchable_calls": 0,
+    "pr_887_touched": false
+  },
+  "pr_905_verification": {
+    "url": "https://github.com/michaeljwilliams0123/Ultron.MW/pull/905",
+    "branch": "gemini/668-delegated-release-decision-20261228",
+    "head_sha": "01a122563a21c3d511cea02ebaa5fbe88979b911",
+    "state": "open_draft",
+    "ci_checks": {
+      "test": "success",
+      "fixed-comparison": "success",
+      "reef-runtime-probe": "success",
+      "attested-receipt": "success",
+      "workers_builds_ultron_edge_shield": "success",
+      "workers_build_id": "598e0b2a-bf70-427d-85f7-41a35594b1c8"
+    },
+    "council_7of7": {
+      "check_run_id": "161437492724",
+      "workflow_run_id": "52205545103",
+      "conclusion": "failure",
+      "role_approvals": "7/7",
+      "held_roles": "none",
+      "security_sensitive_paths": "none",
+      "model_hold_or_unavailable": "Skeptic",
+      "adaptive_shadow_risk_tier": 2,
+      "adaptive_shadow_label": "standard",
+      "adaptive_shadow_required_count": 6,
+      "adaptive_shadow_mode": "shadow",
+      "adaptive_shadow_reason": "material-or-unclassified-source-finding"
+    }
+  },
+  "pr_906_neon_sql": {
+    "url": "https://github.com/michaeljwilliams0123/Ultron.MW/pull/906",
+    "branch": "gemini/668-neon-delegated-state-20261228",
+    "commit_sha": "72c6823e3aad8dcbbc6b8706669d777fac24d1cb",
+    "path": "cloudflare/edge-shield/sql/delegated-standing-state.sql",
+    "blob_sha": "9dd87da036daab817c5947882a9be0765eccb8af",
+    "state": "open_draft",
+    "objects_defined": [
+      "public.delegated_append_only_guard()",
+      "public.delegated_enrollment_activations",
+      "public.delegated_enrollment_revocations",
+      "public.merge_queue_leases",
+      "migration_archive.delegated_standing_status (security_barrier=true, SELECT granted to ultron_cutover_archive_reader)"
+    ]
+  },
+  "queue_snapshot": {
+    "pr_903": "open_draft_4of4_ci_council_6of7_companion_held_skeptic_unavailable",
+    "pr_894": "open_ready_4of4_ci_cf_green_council_0of7_awaiting_owner_command",
+    "pr_885": "open_ready_4of4_ci_cf_green_council_7of7_sentinel_only_hold",
+    "pr_893": "open_ready_clean_on_codex_878"
+  }
+}
