@@ -1,0 +1,75 @@
+{
+  "receipt_id": "RCPT-GM-MERGES-ADMIN-20261228-001",
+  "recorded_at_utc": "2026-12-28T00:53:00Z",
+  "repo": "michaeljwilliams0123/Ultron.MW",
+  "main_head_sha": "c30a76b244750dfda807401d432b29e331977451",
+  "incremental_cost_usd": 0,
+  "hatchable_calls": 0,
+  "pr_887_touched": false,
+  "merged_prs": [
+    {
+      "pr": 900,
+      "merge_commit": "f9f2e52755977d49e45cbf790c4610bade56c67c",
+      "merged_at_utc": "2026-12-28T00:40:24Z",
+      "head_sha": "c2c4848db26b680ad2084bdfe1b8c8df967b2300"
+    },
+    {
+      "pr": 896,
+      "merge_commit": "dbfd3557d8a42d3db5739feac9d829adaa083fc5",
+      "merged_at_utc": "2026-12-28T00:42:59Z",
+      "head_sha": "4f73a3ebb82f56136c5ef96d49cfbecb5026feff"
+    },
+    {
+      "pr": 895,
+      "merge_commit": "c30a76b244750dfda807401d432b29e331977451",
+      "merged_at_utc": "2026-12-28T00:44:50Z",
+      "head_sha": "fbc614b5244d24187bd75d8bb8dabf6c00bc9b9b"
+    }
+  ],
+  "council_self_admin_actions": [
+    {
+      "action": "close_stale_remediation_issue",
+      "issue": 897,
+      "reason": "PR #896 squash-merged at dbfd3557",
+      "comment_id": 8134820278
+    },
+    {
+      "action": "close_stale_remediation_issue",
+      "issue": 898,
+      "reason": "PR #895 squash-merged at c30a76b2",
+      "comment_id": 8134820834
+    },
+    {
+      "action": "update_pull_request_branch",
+      "pr": 894,
+      "from_head": "369fdadcbae81204ba0cdd25d50f2ea99804c976",
+      "target_base": "main (c30a76b2)"
+    },
+    {
+      "action": "update_pull_request_branch",
+      "pr": 885,
+      "from_head": "107fb7adfa4a6a91a254323f6c941745cb470527",
+      "target_base": "main (c30a76b2)"
+    }
+  ],
+  "open_prs_status": {
+    "894": {
+      "draft": false,
+      "owner_auth_comment": 8134738573,
+      "model_votes": "7/7 proceed",
+      "blocker": "security-sensitive workflow path (.github/workflows/council-required-status.yml) triggers deterministic owner-review hold until refreshed CI completes"
+    },
+    "893": {
+      "draft": false,
+      "base": "codex/559-route-before-provider-health",
+      "mergeable_state": "clean",
+      "owner_auth_comment": 8134752406,
+      "blocker": "stacked on Codex-owned branch codex/559-route-before-provider-health (#878); requires owner/Codex merge"
+    },
+    "885": {
+      "draft": false,
+      "blocker": "branch refresh triggered against main c30a76b2 to pull in PR #896 skipped-edit deadlock fix"
+    }
+  },
+  "policy_gap_issue_668": "Standing delegated squash-merge policy (#668) is designed but not yet active; routine PRs without security-sensitive paths can pass Council cleanly (as PR #900 did), whereas workflow/security-sensitive paths and unimplemented standing delegation still trigger deterministic owner-review holds."
+}
