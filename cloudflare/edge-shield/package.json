@@ -8,7 +8,7 @@
     "deploy:lite": "wrangler deploy -c wrangler.lite.toml",
     "typecheck": "tsc --noEmit",
     "tail": "wrangler tail",
-    "test:runtime": "node --test test/runtime-integration.test.mjs test/release-redirect-runtime.test.mjs test/static-assets-runtime.test.mjs test/neon-archive-probe.test.mjs test/neon-write-probe.test.mjs"
+    "test:runtime": "node --test test/runtime-integration.test.mjs test/release-redirect-runtime.test.mjs test/static-assets-runtime.test.mjs test/neon-archive-probe.test.mjs test/neon-write-probe.test.mjs test/native-release-readback.test.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261119.1",

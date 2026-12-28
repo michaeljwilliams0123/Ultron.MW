@@ -25,6 +25,9 @@ export function selectCouncilCheckAttempts(inventory,sourceSha){
   if(!Number.isSafeInteger(id)||id<1||ids.has(id)||check.head_sha!==sourceSha||
    check.app?.id!==COUNCIL_ACTIONS_APP_ID||check.status!=='completed'||
    !CONCLUSIONS.has(check.conclusion))return null;
+  // Non-executed GitHub Actions skipped checks (e.g., PR body edit events)
+  // can record completed_at < started_at and must not mask a prior valid run.
+  if(check.conclusion==='skipped')continue;
   const startedAt=timestamp(check.started_at),completedAt=timestamp(check.completed_at);
   if(!startedAt||!completedAt||completedAt<startedAt)return null;
   ids.add(id);
