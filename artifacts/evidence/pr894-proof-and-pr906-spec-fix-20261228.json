@@ -1,0 +1,36 @@
+{
+  "receipt_id": "RCPT-GM-PR894-PROOF-PR906-SPEC-20261228-001",
+  "recorded_at_utc": "2026-12-28T02:07:30Z",
+  "repo": "michaeljwilliams0123/Ultron.MW",
+  "canonical_main_sha": "93dd427cb1305d7c0fa36b1c19350db12bb9577b",
+  "cost_guard": {
+    "incremental_spend_usd": 0,
+    "hatchable_calls": 0,
+    "pr_887_touched": false
+  },
+  "pr_894_production_proof": {
+    "workflow_run_id": 52206831988,
+    "artifact_id": 18015785310,
+    "artifact_name": "council-signed-role-evidence-52206831988",
+    "size_bytes": 11962,
+    "digest": "sha256:2c3dd395e37f7ac6d23fe3a4c1bd62e344808a507daa3e4a39c28f5458c7c99c",
+    "files_in_artifact": [
+      "council-role-attestations.json",
+      "council-members.json",
+      "council-role-attestation-verification.json",
+      "council-receipt.json"
+    ],
+    "verified_result": "council-members.json (13089 bytes) is now live-bundled on main"
+  },
+  "pr_906_diagnosis_and_fix": {
+    "url": "https://github.com/michaeljwilliams0123/Ultron.MW/pull/906",
+    "head_sha": "535bd5f6fc2b9ae7c65ce8b1502b5256a2555a87",
+    "ci_checks": "all_success_4of4_plus_cf_build_591c568f",
+    "model_review_verdicts": "7/7 proceed",
+    "deterministic_holds_found": {
+      "Builder": "Needs a concrete spec. (No concrete behaviour is stated; nothing to build against yet.)",
+      "Skeptic": "Unproven; needs a falsifiable test. (No test or verification criterion; success cannot be disproven.)"
+    },
+    "fix_applied": "Updated PR #906 body with explicit Expected behavior & concrete spec + 4 falsifiable Acceptance Criteria & Verification Tests referencing verify-delegated-standing-state.sql (zero code churn, zero CF rebuild needed)"
+  }
+}
