@@ -1,0 +1,68 @@
+{
+  "artifact_type": "ultron_scheduler_stall_rca",
+  "receipt_id": "RCPT-GM-SCHED-STALL-RCA-20261228-001",
+  "diagnosed_at_utc": "2026-12-28T23:27:00Z",
+  "policy_constraints": {
+    "incremental_spend_usd": 0,
+    "hatchable_calls": 0,
+    "disable_and_retain_enforced": true
+  },
+  "verdict": "ROOT_CAUSE_VERIFIED_OWNER_ACTION_REQUIRED",
+  "root_cause": {
+    "component": "Cloudflare Worker ultron-edge-shield -> runNeonHour() -> readSchedulerMain(env) -> read2(\"\")",
+    "failing_subrequest": "Subrequest #1: GET https://api.github.com/repos/michaeljwilliams0123/Ultron.MW with Authorization: Bearer env.GITHUB_TOKEN",
+    "exception_thrown": "authenticated-github-readback-unavailable",
+    "first_failed_hour_utc": "2026-12-27T19:00:00Z",
+    "cf_version_live_at_onset": "fb9dca18-5cc7-4201-8d80-6708f511a97a (v42, deployed 2026-12-23T01:00:14Z)",
+    "not_caused_by_v43_to_v46": true,
+    "likely_trigger": "env.GITHUB_TOKEN expired/revoked/lacks read access (non-200 non-retryable HTTP response) or repository metadata mismatch (id !== 1424939667, private !== true, default_branch !== main)"
+  },
+  "verified_evidence": {
+    "last_successful_slot": {
+      "slot_key": "2026-12-27T18:00Z",
+      "actual_pickup_at": "2026-12-27T18:17:51.793Z",
+      "pickup_lag_seconds": 52,
+      "source_sha": "763c334f9b56677a7bec8988947f5c9d8b864778",
+      "repo_task_id": 17776,
+      "council_task_id": 17777,
+      "subrequests_on_success_hours": 6
+    },
+    "cloudflare_graphql_anomaly": {
+      "dataset": "workersInvocationsAdaptive",
+      "script_name": "ultron-edge-shield",
+      "window_checked": "2026-12-27T16:00:00Z..2026-12-28T23:30:00Z",
+      "consecutive_failed_hours": 23,
+      "status": "scriptThrewException",
+      "requests_per_hour": 1,
+      "errors_per_hour": 1,
+      "subrequests_per_hour": 1
+    },
+    "neon_side_ruled_out": {
+      "branch_id": "br-damp-glade-ardsqhti",
+      "database": "ultron",
+      "brain_runtime_control_paused": false,
+      "brain_runtime_control_version": 11,
+      "brain_owner_autonomy_profile_version": 16,
+      "max_paid_cents": 0,
+      "open_claims_count": 0,
+      "writer_role": "ultron_scheduler_writer",
+      "writer_rolvaliduntil": null,
+      "writer_rolconnlimit": 5,
+      "active_writer_connections": 0,
+      "writer_can_exec_claim_hour": true,
+      "writer_can_exec_finish_hour": true,
+      "writer_can_exec_verify_hour": true,
+      "tasks_created_after_2026_12_27_18_20z": 0,
+      "sliding_168h_slots_remaining": 138
+    },
+    "cloudflare_schedules_intact": [
+      "0 */6 * * *",
+      "17 * * * *"
+    ]
+  },
+  "minimum_owner_remediation": [
+    "Rotate/verify Cloudflare Worker secret GITHUB_TOKEN on ultron-edge-shield (account 56101029f1b97471651646504eba9fff) with read access to private repo michaeljwilliams0123/Ultron.MW (Contents: Read, Metadata: Read).",
+    "Confirm the next natural :17 cron fires with subrequests=6 and inserts a new row into public.brain_scheduler_slots (status='done', writer='neon').",
+    "Note: Do NOT fabricate missed slots; keep fail-closed semantics intact."
+  ]
+}
