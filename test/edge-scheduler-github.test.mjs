@@ -5,13 +5,13 @@ import {readSchedulerMain} from '../cloudflare/edge-shield/src/scheduler-github.
 const repo='michaeljwilliams0123/Ultron.MW';
 const api='https://api.github.com/repos/'+repo;
 const env={GITHUB_REPO:repo,GITHUB_TOKEN:'fixture-only'.repeat(4)};
-const metadata={id:1424939667,full_name:repo,private:true,default_branch:'main'};
+const metadata={id:1424939667,full_name:repo,private:false,visibility:'public',default_branch:'main'};
 const sha='a'.repeat(40);
 const ref={ref:'refs/heads/main',object:{type:'commit',sha,url:api+'/git/commits/'+sha}};
 const denied={ok:false,error:'authenticated-github-readback-unavailable'};
 const noSleep=async()=>{};
 
-test('readback binds the private repository, full main ref and SHA with fixed authenticated GETs',async()=>{
+test('readback binds the public repository, full main ref and SHA with fixed authenticated GETs',async()=>{
  const calls=[];
  const result=await readSchedulerMain(env,async(url,options)=>{
   calls.push({url,options});
@@ -36,7 +36,9 @@ test('no provider call for missing or malformed secret or a changed repository',
 });
 
 for(const [name,change] of [['wrong repository ID',{id:1}],['renamed repository',{full_name:'other/repo'}],
- ['public result',{private:false}],['different default branch',{default_branch:'develop'}]])
+ ['private result',{private:true,visibility:'private'}],['missing private flag',{private:undefined}],
+ ['missing visibility',{visibility:undefined}],['inconsistent visibility',{visibility:'private'}],
+ ['contradictory private flag',{private:true}],['different default branch',{default_branch:'develop'}]])
  test('rejects '+name+' before reading a ref',async()=>{
   let calls=0;
   assert.deepEqual(await readSchedulerMain(env,async()=>{calls++;return Response.json({...metadata,...change})},{sleep:noSleep}),denied);

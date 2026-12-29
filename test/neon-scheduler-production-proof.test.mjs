@@ -47,8 +47,10 @@ async function bootstrapDb({ use12HourBug = false } = {}) {
   let script = sql('cloudflare/edge-shield/sql/native-scheduler.sql')
     .replaceAll("'ultron'", "'postgres'")
     .replaceAll('clock_timestamp()', "current_setting('test.clock')::timestamptz");
-  if (!use12HourBug) {
-    script = script.replaceAll("'YYYYMMDDHH'", "'YYYYMMDDHH24'");
+  // Exercise the shipped SQL unchanged except when recreating the historical defect.
+  assert.doesNotMatch(script, /'YYYYMMDDHH'/);
+  if (use12HourBug) {
+    script = script.replaceAll("'YYYYMMDDHH24'", "'YYYYMMDDHH'");
   }
   await db.exec("SET test.clock='2026-12-21T19:17:03.000Z'");
   await db.exec(script);
