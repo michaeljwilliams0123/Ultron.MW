@@ -43,9 +43,31 @@ function snapshot(source,path){
  }catch{return null}
 }
 export function compareCouncilUnknowns({baseSha,sourceSha,filename,baseSource,headSource}={}){
- if(!SHA.test(baseSha||'')||!SHA.test(sourceSha||'')||typeof filename!=='string'||!/^(src|scripts|test|cloud\/hatchable)\/[a-zA-Z0-9_.\/-]+\.(mjs|js|cjs|ts|tsx|jsx)$/.test(filename)||filename.split('/').some(x=>x==='.'||x==='..'||!x))throw Error('finding-delta-target-invalid');
+ if(!SHA.test(baseSha||'')||!SHA.test(sourceSha||'')||typeof filename!=='string'||!/^(?:src|scripts|lib|api|cloud\/hatchable|cloudflare\/edge-shield\/(?:src|test)|cloudflare\/agent-relay|test)\/[a-zA-Z0-9_.\/-]+\.(?:mjs|js|cjs|ts|tsx|jsx)$/.test(filename)||filename.split('/').some(x=>x==='.'||x==='..'||!x))throw Error('finding-delta-target-invalid');
  const a=snapshot(baseSource,filename),b=snapshot(headSource,filename);
  const old=[...(a?.ids||[])],unchanged=[],added=[];
  for(const id of b?.ids||[]){const i=old.indexOf(id);if(i>=0){unchanged.push(id);old.splice(i,1)}else added.push(id)}
  return Object.freeze({schema:'ultron.council-finding-delta.v1',baseSha,sourceSha,filename,baseBlobDigest:a?.blobDigest??null,headBlobDigest:b?.blobDigest??null,complete:Boolean(a?.complete&&b?.complete),unchanged,added,resolved:old,headSinkCount:b?.sinks??null,authorizesMerge:false});
+}
+const SHA256=/^[a-f0-9]{64}$/;
+export function buildUnknownDeltaMap(unknownDeltas){
+ if(!Array.isArray(unknownDeltas))return null;
+ const map=new Map();
+ for(const d of unknownDeltas){
+  if(typeof d?.filename!=='string'||map.has(d.filename))return null;
+  map.set(d.filename,d);
+ }
+ return map;
+}
+export function isBaselineUnchangedUnknown(report,deltaMap,baseSha,sourceSha){
+ if(!(deltaMap instanceof Map)||report?.status!=='unknown'||
+  !Array.isArray(report.findings)||report.findings.length!==0||
+  !Number.isSafeInteger(report.unknownCount)||report.unknownCount<1)return false;
+ const d=deltaMap.get(report.file);
+ return Boolean(d&&d.schema==='ultron.council-finding-delta.v1'&&d.baseSha===baseSha&&d.sourceSha===sourceSha&&
+  d.complete===true&&d.authorizesMerge===false&&d.headSinkCount===0&&
+  SHA256.test(d.baseBlobDigest||'')&&SHA256.test(d.headBlobDigest||'')&&
+  (report.headBlobDigest===undefined||d.headBlobDigest===report.headBlobDigest)&&
+  Array.isArray(d.added)&&d.added.length===0&&
+  Array.isArray(d.unchanged)&&d.unchanged.length>=report.unknownCount&&d.unchanged.every(id=>SHA256.test(id||'')));
 }

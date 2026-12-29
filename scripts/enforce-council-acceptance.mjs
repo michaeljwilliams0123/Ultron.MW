@@ -33,7 +33,8 @@ try{
   filesComplete:filesData?.complete===true,legacy,
   ci:read(process.env.COUNCIL_REVIEW_EVIDENCE_FILE),
   roleVerification:read(join(dir,'council-role-attestation-verification.json')),
-  taint:read(process.env.COUNCIL_TAINT_EVIDENCE_FILE)});
+  taint:read(process.env.COUNCIL_TAINT_EVIDENCE_FILE),
+  unknownDeltas:read(process.env.COUNCIL_UNKNOWN_DELTAS_FILE)});
 }catch{
  adaptiveShadow={schema:'ultron.council-adaptive-shadow.v1',mode:'shadow',authorizesMerge:false,decision:'held',reason:'shadow-evaluation-error'};
 }
@@ -44,7 +45,7 @@ const routineAdvisory=routineCouncilAdvisory({result,shadow:adaptiveShadow,files
 const mergeInventoryDiagnostic=classifyMergeInventoryEvidence({pr,observation:read(process.env.COUNCIL_MERGE_INVENTORY_FILE),filesData});
 writeFileSync('council-release-gate.json',JSON.stringify({...result,adaptiveShadow,mergeInventoryDiagnostic,routineAdvisory},null,2)+'\n');
 const pass=gatePasses(result,pr?.head?.sha,pr?.number);
-const remediation=planCouncilRemediation({result,receipt,taintEvidence:read(process.env.COUNCIL_TAINT_EVIDENCE_FILE)});
+const remediation=planCouncilRemediation({result,receipt,taintEvidence:read(process.env.COUNCIL_TAINT_EVIDENCE_FILE),unknownDeltas:read(process.env.COUNCIL_UNKNOWN_DELTAS_FILE)});
 writeFileSync('council-hold-remediation.json',JSON.stringify(remediation,null,2)+'\n');
 const summary=[
  '## Council release gate (trusted v2)',
@@ -61,7 +62,7 @@ const summary=[
  '**Override:** '+(result.status==='owner-authorized-native'?'GITHUB OWNER MERGE AUTHORIZATION #'+result.ownerNativeCommentId:
   result.overrideUsed?'SIGNED OWNER EXCEPTION #'+result.overrideCommentId:'none'),
  '**Remediation route:** '+(remediation?.route||'unavailable'),
- '**Adaptive v3 shadow:** '+adaptiveShadow.decision+' ('+adaptiveShadow.reason+'); tier '+String(adaptiveShadow.riskTier??'unknown')+'; quorum '+String(adaptiveShadow.requiredCount??'unknown')+'/7; no merge authority',
+ '**Adaptive v3 shadow:** '+adaptiveShadow.decision+' ('+adaptiveShadow.reason+'); tier '+String(adaptiveShadow.riskTier??'unknown')+'; quorum '+String(adaptiveShadow.requiredCount??'unknown')+'/7; baseline-unchanged unknowns '+String(adaptiveShadow.baselineUnchangedUnknowns??0)+'; no merge authority',
  '**Routine documentation pilot:** '+(routineAdvisory.enabled?'enabled':'shadow only')+'; '+routineAdvisory.reason+'; no merge or release authority',
  '**Merge inventory diagnostic:** '+mergeInventoryDiagnostic.status+' ('+mergeInventoryDiagnostic.reason+'); no merge authority',
  'Seven logical role votes are not seven independent authenticated GitHub accounts.',

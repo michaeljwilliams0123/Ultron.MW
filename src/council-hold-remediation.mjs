@@ -1,4 +1,5 @@
 /** Diagnostic routing only. This module cannot authorize a merge or release. */
+import {buildUnknownDeltaMap,isBaselineUnchangedUnknown} from './council-finding-delta.mjs';
 const SHA=/^[a-f0-9]{40}$/;
 const REPO='michaeljwilliams0123/Ultron.MW',REPO_ID=1424939667;
 const GATE_APP_ID=5765239,GATE_WORKFLOW_ID=416079861;
@@ -11,12 +12,12 @@ const exact=(p,q)=>p?.number===q?.number&&p?.head?.sha===q?.head?.sha&&p?.base?.
 const safePr=p=>p?.state==='open'&&pos(p.number)&&p.base?.ref==='main'&&repoOk(p.base.repo)&&repoOk(p.head?.repo)&&SHA.test(p.head.sha)&&SHA.test(p.base.sha);
 const usable=p=>p?.schema===SCHEMA&&pos(p.prNumber)&&SHA.test(p.sourceSha)&&SHA.test(p.baseSha)&&p.authorization==='held';
 const routes=new Set(['retry-model','collect-evidence','investigate','restore-provider','owner-review']);
-export function planCouncilRemediation({result,receipt,taintEvidence}={}){
+export function planCouncilRemediation({result,receipt,taintEvidence,unknownDeltas}={}){
  const r=result||{},models=receipt?.modelReview?.results||{};
  if(!pos(r.prNumber)||!SHA.test(r.sourceSha||'')||!SHA.test(r.baseSha||''))return null;
  const base={schema:SCHEMA,prNumber:r.prNumber,sourceSha:r.sourceSha,baseSha:r.baseSha,
   authorization:['accepted','accepted-owner-routine','accepted-adaptive','owner-overridden','owner-authorized-native'].includes(r.status)?'accepted':'held',ownerRequired:r.securitySensitive!==false,route:'none',
-  transientRoles:[],unavailableRoles:[],dissentRoles:[],evidenceGaps:[]};
+  transientRoles:[],unavailableRoles:[],dissentRoles:[],evidenceGaps:[],baselineUnchangedUnknowns:0};
  if(base.authorization==='accepted')return Object.freeze(base);
  for(const role of MODEL_ROLES){
   const m=models[role];
@@ -29,7 +30,10 @@ export function planCouncilRemediation({result,receipt,taintEvidence}={}){
   }
  }
  if(taintEvidence?.schema==='ultron.council-taint-evidence.v1'&&taintEvidence.sourceSha===r.sourceSha&&taintEvidence.prNumber===r.prNumber&&Array.isArray(taintEvidence.reports)){
-  base.evidenceGaps=taintEvidence.reports.filter(x=>x?.status!=='no-known-flow'&&typeof x?.file==='string'&&/^[a-zA-Z0-9_.\/-]{1,160}$/.test(x.file)&&!x.file.split('/').includes('..')).slice(0,5).map(x=>({file:x.file,status:['unknown','findings','parse-error','source-unavailable'].includes(x.status)?x.status:'unknown',unknownKinds:(x.unknownKinds||[]).filter(k=>['callback-analysis-incomplete','dynamic-property-access','unresolved-tainted-call','unresolved-dynamic-call','unsupported-statement','analysis-budget','unclassified-analysis-limit'].includes(k)).slice(0,3)}));
+  const deltaMap=buildUnknownDeltaMap(unknownDeltas);
+  const unchangedFiles=new Set(deltaMap?taintEvidence.reports.filter(x=>isBaselineUnchangedUnknown(x,deltaMap,r.baseSha,r.sourceSha)).map(x=>x.file):[]);
+  base.baselineUnchangedUnknowns=unchangedFiles.size;
+  base.evidenceGaps=taintEvidence.reports.filter(x=>x?.status!=='no-known-flow'&&!unchangedFiles.has(x?.file)&&typeof x?.file==='string'&&/^[a-zA-Z0-9_.\/-]{1,160}$/.test(x.file)&&!x.file.split('/').includes('..')).slice(0,5).map(x=>({file:x.file,status:['unknown','findings','parse-error','source-unavailable'].includes(x.status)?x.status:'unknown',unknownKinds:(x.unknownKinds||[]).filter(k=>['callback-analysis-incomplete','dynamic-property-access','unresolved-tainted-call','unresolved-dynamic-call','unsupported-statement','analysis-budget','unclassified-analysis-limit'].includes(k)).slice(0,3)}));
  }
  if(base.ownerRequired)base.route='owner-review';
  else if(['missing-or-stale-council-evidence','missing-or-duplicate-role','missing-or-duplicate-publication','incomplete-role-evidence','changed-file-list-incomplete','changed-file-list-invalid'].includes(r.reason))base.route='collect-evidence';

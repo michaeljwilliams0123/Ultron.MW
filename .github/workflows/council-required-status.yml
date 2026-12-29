@@ -206,6 +206,32 @@ jobs:
               core.exportVariable('COUNCIL_TAINT_EVIDENCE_FILE',write(
                 'exact-head-ast-taint.json',e));
               core.info('Bounded Council AST scan source files: '+e.scannedFiles);
+              const unknownReports=e.reports.filter(r=>r.status==='unknown'&&r.findings.length===0);
+              if(unknownReports.length>0){
+                const {compareCouncilUnknowns}=await import(pathToFileURL(
+                  path.join(process.env.GITHUB_WORKSPACE,'src/council-finding-delta.mjs')).href);
+                const headMap=new Map(sources.map(s=>[s.filename,s.source]));
+                const deltas=[];
+                for(const r of unknownReports){
+                  let baseSource=null;
+                  try{
+                    const baseRes=await github.rest.repos.getContent({
+                      owner,repo,path:r.file,ref:pr.base.sha
+                    });
+                    const bd=baseRes.data;
+                    if(!Array.isArray(bd)&&bd?.type==='file'&&bd.size<=64000&&
+                      bd.encoding==='base64'&&typeof bd.content==='string')
+                      baseSource=Buffer.from(bd.content,'base64').toString('utf8');
+                  }catch{}
+                  deltas.push(compareCouncilUnknowns({
+                    baseSha:pr.base.sha,sourceSha:pr.head.sha,filename:r.file,
+                    baseSource,headSource:headMap.get(r.file)??null
+                  }));
+                }
+                core.exportVariable('COUNCIL_UNKNOWN_DELTAS_FILE',write(
+                  'exact-head-unknown-deltas.json',deltas));
+                core.info('Bounded Council AST unknown deltas computed: '+deltas.length);
+              }
             }catch(error){
               core.warning?.('Council AST scan unavailable: '+error.message);
             }
