@@ -17,7 +17,7 @@ function isRetryableStatus(status: number): boolean {
 }
 
 // No caller-selected origin, ref, headers or anonymous fallback. The owner supplies a
-// dedicated read credential for this private repository in Worker secret settings.
+// dedicated read credential for this public repository in Worker secret settings.
 export async function readSchedulerMain(
   env: Pick<Env, "GITHUB_REPO" | "GITHUB_TOKEN">,
   fetchImpl: typeof fetch = fetch,
@@ -56,9 +56,18 @@ export async function readSchedulerMain(
     throw Error("provider-unavailable");
   };
   try {
-    const metadata = await read("") as { id?: number; full_name?: string; private?: boolean; default_branch?: string };
+    const metadata = await read("") as {
+      id?: number; full_name?: string; private?: boolean; visibility?: string; default_branch?: string;
+      owner?: { id?: number; login?: string; type?: string };
+    };
     if (metadata?.id !== 1424939667 || metadata.full_name !== repo ||
-        metadata.private !== true || metadata.default_branch !== "main") return unavailable;
+        metadata.private !== false || metadata.default_branch !== "main") return unavailable;
+    // Internal repositories require an organization. Pin this personal owner
+    // even when visibility is explicit. Never accept a conflicting value.
+    const owner = metadata.owner;
+    if (owner?.id !== 308995719 || owner.login !== "michaeljwilliams0123" ||
+        owner.type !== "User") return unavailable;
+    if (metadata.visibility !== undefined && metadata.visibility !== "public") return unavailable;
     const ref = await read("/git/ref/heads/main") as {
       ref?: string; object?: { type?: string; sha?: string; url?: string };
     };
