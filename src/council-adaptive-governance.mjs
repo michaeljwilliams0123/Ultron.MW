@@ -6,6 +6,7 @@
 import {classifyTrustedRisk,councilExactHeadCiReady} from './council-trusted-gate.mjs';
 import {buildCouncilExactHeadEvidence} from './council-exact-head-evidence.mjs';
 import {COUNCIL_REQUIRED_CHECKS} from './council-check-attempts.mjs';
+import {buildUnknownDeltaMap,isBaselineUnchangedUnknown} from './council-finding-delta.mjs';
 
 const SHA=/^[a-f0-9]{40}$/;
 const ROLES=Object.freeze(['Builder','Skeptic','Steward','Predictor','Generator','Sentinel','Companion']);
@@ -61,12 +62,12 @@ const empty=a=>Array.isArray(a)&&a.length===0;
 const advisory=v=>v==='advisory'||v==='abstain';
 const outage=m=>m?.modelInvoked===false&&empty(m.disagreements)&&
  ((m.source==='deterministic-fallback'&&['no-credentials','free-tier-exhausted-or-failed'].includes(m.fallbackReason))||m.source==='unavailable');
-export function evaluateAdaptiveShadow({pr,files,filesComplete,report,receipt,ci,roleVerification,taint,legacy}={}){
+export function evaluateAdaptiveShadow({pr,files,filesComplete,report,receipt,ci,roleVerification,taint,unknownDeltas,legacy}={}){
  const risk=classifyAdaptiveRisk({files,filesComplete});
  const sourceSha=pr?.head?.sha,baseSha=pr?.base?.sha,prNumber=pr?.number;
  const details={schema:'ultron.council-adaptive-shadow.v1',policyVersion:3,mode:'shadow',authorizesMerge:false,
   sourceSha,baseSha,prNumber,riskTier:risk.tier,riskName:risk.name,requiredCount:risk.requiredCount,
-  approvedCount:0,nonApprovals:[],unavailableModels:[],paidSpendAuthorizedUsd:0};
+  approvedCount:0,nonApprovals:[],unavailableModels:[],baselineUnchangedUnknowns:0,paidSpendAuthorizedUsd:0};
  const result=(decision,reason)=>Object.freeze({...details,decision,reason});
  if(!risk.complete)return result('held','changed-file-inventory-incomplete');
  if(pr?.state!=='open'||!Number.isSafeInteger(prNumber)||prNumber<1||!SHA.test(sourceSha||'')||!SHA.test(baseSha||'')||
@@ -91,8 +92,16 @@ export function evaluateAdaptiveShadow({pr,files,filesComplete,report,receipt,ci
  if(taint.candidateFiles!==expected.length||taint.scannedFiles!==expected.length||actual.length!==expected.length||
   expected.some((p,i)=>p!==actual[i]))
   return result('held','source-screening-coverage-incomplete');
- if(taint.reports.some(r=>r.status!=='no-known-flow'||r.unknownCount!==0||!empty(r.findings)))
+ const deltaMap=unknownDeltas===undefined?null:buildUnknownDeltaMap(unknownDeltas);
+ if(Array.isArray(unknownDeltas)&&!deltaMap)return result('held','material-or-unclassified-source-finding');
+ for(const r of taint.reports){
+  if(r.status==='no-known-flow'&&r.unknownCount===0&&empty(r.findings))continue;
+  if(deltaMap&&isBaselineUnchangedUnknown(r,deltaMap,baseSha,sourceSha)){
+   details.baselineUnchangedUnknowns++;
+   continue;
+  }
   return result('held','material-or-unclassified-source-finding');
+ }
  const members=new Map(),published=new Map();
  for(const m of report.memberAssessments){
   const role=m?.identity?.role;if(!ROLES.includes(role)||members.has(role))return result('held','duplicate-or-unknown-role');

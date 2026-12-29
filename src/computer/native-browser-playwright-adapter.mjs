@@ -3,6 +3,8 @@ const ID = /^[a-z0-9][a-z0-9_.:-]{2,79}$/i;
 const PATH_RE = /^\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]*$/;
 const ERROR_TITLE_RE = /^(?:temporarily unavailable|service unavailable|too many requests|access denied|forbidden|not found|unauthorized|bad gateway|gateway timeout|internal server error|error\b|attention required|just a moment|401\b|403\b|404\b|429\b|500\b|502\b|503\b|504\b)/i;
 const ALLOWED_CONTENT_TYPES = new Set(['text/html', 'application/xhtml+xml']);
+const ROUTED_COMPRESSIONS = ['gzip', 'deflate', 'br'];
+const ALLOWED_CONTENT_ENCODINGS = new Set(['', 'identity', 'x-gzip', ...ROUTED_COMPRESSIONS]);
 const pathOk = p => typeof p === 'string' && p.length <= 512 && PATH_RE.test(p) && !p.split('/').some(x => x === '.' || x === '..');
 const validOrigin = o => { try { const u = new URL(o); return u.protocol === 'https:' && u.origin === o; } catch { return false; } };
 
@@ -80,7 +82,16 @@ export function createPlaywrightReadAdapter({
             return route.abort();
           }
           try {
-            const response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout: timeoutMs });
+            // The routed HTTP client decodes the response before the browser renders it.
+            const requestHeaders = {};
+            for (const [key, value] of Object.entries(request.headers() || {})) {
+              if (key.toLowerCase() !== 'accept-encoding') requestHeaders[key] = value;
+            }
+            requestHeaders['accept-encoding'] = ROUTED_COMPRESSIONS.join(', ');
+            const response = await route.fetch({
+              headers: requestHeaders,
+              maxRedirects: 0, maxRetries: 0, timeout: timeoutMs,
+            });
             const status = response.status();
             const headers = typeof response.headers === 'function' ? (response.headers() || {}) : {};
             const ct = String(headers['content-type'] || '').split(';')[0].trim().toLowerCase();
@@ -94,6 +105,11 @@ export function createPlaywrightReadAdapter({
             }
             if (ct && !ALLOWED_CONTENT_TYPES.has(ct)) {
               routeRejection = Error('native-host-playwright-content-type-denied');
+              return route.abort();
+            }
+            const encoding = String(headers['content-encoding'] || '').trim().toLowerCase();
+            if (!ALLOWED_CONTENT_ENCODINGS.has(encoding)) {
+              routeRejection = Error('native-host-playwright-content-encoding-denied');
               return route.abort();
             }
             responseStatus = status;
@@ -135,6 +151,10 @@ export function createPlaywrightReadAdapter({
             const ct = String(hdrs['content-type'] || '').split(';')[0].trim().toLowerCase();
             if (ct && !ALLOWED_CONTENT_TYPES.has(ct)) {
               throw Error('native-host-playwright-content-type-denied');
+            }
+            const enc = String(hdrs['content-encoding'] || '').trim().toLowerCase();
+            if (!ALLOWED_CONTENT_ENCODINGS.has(enc)) {
+              throw Error('native-host-playwright-content-encoding-denied');
             }
             if (ct) responseContentType = ct;
           }

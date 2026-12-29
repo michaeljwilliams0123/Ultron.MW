@@ -42,3 +42,13 @@ test('trusted gate publishes only after fresh CI verification and reads all atte
  assert.match(publication,/snapshot:\{pr:finalPr,checkRuns:freshChecks,ciReadStartedAt\}/);
  assert.ok(publication.indexOf('await publishBoundCouncilDecision(')<publication.indexOf('github.rest.checks.create('));
 });
+test('trusted gate computes and forwards base-vs-head AST unknown deltas only for zero-sink unknowns',()=>{
+ const y=readFileSync(new URL('../.github/workflows/council-required-status.yml',import.meta.url),'utf8');
+ assert.match(y,/e\.reports\.filter\(r=>r\.status==='unknown'&&r\.findings\.length===0\)/);
+ assert.match(y,/compareCouncilUnknowns\(\{/);
+ assert.match(y,/ref:pr\.base\.sha/);
+ assert.match(y,/COUNCIL_UNKNOWN_DELTAS_FILE/);
+ const runner=readFileSync(new URL('../scripts/enforce-council-acceptance.mjs',import.meta.url),'utf8');
+ assert.match(runner,/unknownDeltas:read\(process\.env\.COUNCIL_UNKNOWN_DELTAS_FILE\)/);
+ assert.match(runner,/baselineUnchangedUnknowns/);
+});
