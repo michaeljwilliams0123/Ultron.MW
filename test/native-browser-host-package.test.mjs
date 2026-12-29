@@ -348,7 +348,7 @@ test('Playwright adapter rejects unsuitable responses before issuing a receipt',
     const adapter = makeRouteAdapter(200, { 'content-type': 'text/html', 'content-encoding': 'zstd' });
     await assert.rejects(adapter.execute(task), /content-encoding-denied/);
   });
-  await t.test('strips mixed-case Accept-Encoding before forwarding routed request headers', async () => {
+  await t.test('replaces all Accept-Encoding case variants while preserving unrelated routed headers', async () => {
     let forwardedHeaders = null;
     const adapter = createPlaywrightReadAdapter({
       origin,
@@ -363,7 +363,7 @@ test('Playwright adapter rejects unsuitable responses before issuing a receipt',
                 newPage: async () => ({
                   setDefaultTimeout: () => {},
                   async goto(url) {
-                    const originalHeaders = { Accept: 'text/html', 'Accept-Encoding': 'gzip, deflate, br, zstd' };
+                    const originalHeaders = { Accept: 'text/html', 'Accept-Encoding': 'gzip, deflate, br, zstd', 'ACCEPT-ENCODING': 'gzip' };
                     await handler({
                       request: () => ({ method: () => 'GET', isNavigationRequest: () => true, url: () => url, headers: () => originalHeaders }),
                       fetch: async ({ headers: outgoing }) => {
@@ -387,8 +387,7 @@ test('Playwright adapter rejects unsuitable responses before issuing a receipt',
     });
     const result = await adapter.execute(task);
     assert.equal(result.headingCount, 1);
-    assert.equal(forwardedHeaders['Accept-Encoding'], undefined);
-    assert.equal(forwardedHeaders['accept-encoding'], 'gzip, deflate, br');
+    assert.deepEqual(forwardedHeaders, { Accept: 'text/html', 'accept-encoding': 'gzip, deflate, br' });
   });
   await t.test('rejects unsupported content-encoding on mainResponse even if route check passed', async () => {
     for (const badEncoding of ['zstd', 'br, gzip']) {
