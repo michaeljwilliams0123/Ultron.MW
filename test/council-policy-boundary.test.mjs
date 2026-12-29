@@ -120,6 +120,29 @@ test('unknown diagnostics distinguish protected reachability, verified absence, 
   assert.deepEqual(result.advisoryUnknownPaths, [changed]);
 });
 
+test('missing or ambiguous import paths cannot prove a changed file is disconnected', () => {
+  const changed = 'src/queue-routing.mjs';
+  const root = 'src/owner-authorization.mjs';
+  const payload = input(1, [file(changed)], {reports: [report(changed, 1)]});
+  const graphs = [
+    {roots: [], imports: {}},
+    {roots: [root], imports: {}},
+    {roots: [root], imports: {[root]: null}},
+    {roots: [''], imports: {'': []}},
+    {roots: ['0'], imports: [[]]},
+  ];
+  for (const alias of ['./src/queue-routing.mjs', 'src//queue-routing.mjs', 'src/../src/queue-routing.mjs', 'src\\queue-routing.mjs']) {
+    graphs.push({roots: [root], imports: {[root]: [alias], [alias]: []}});
+  }
+  for (const graph of graphs) {
+    const reachability = {headSha: head, baseSha: base, complete: true, ...graph};
+    const result = evaluateCouncilPolicyShadow({...payload, reachability});
+    assert.equal(result.decision, 'needs-evidence', JSON.stringify(graph));
+    assert.equal(result.reason, 'protected-reachability-unverified');
+    assert.equal(result.authorizesMerge, false);
+  }
+});
+
 test('confirmed flows stop any tier and partial AST evidence requires validation without asking the owner', () => {
   const changed = 'test/regression.test.mjs';
   const payload = input(2, [file(changed)], {reports: [report(changed, 1, [{kind: 'taint-flow'}])]});

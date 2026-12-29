@@ -85,18 +85,26 @@ function pathTier(entry, protectedPaths, texts, copyOnly) {
   return 2;
 }
 
+// The graph must use the same repository-relative paths as the merge inventory.
+// An alias could otherwise hide a reachable change from the exact path lookup.
+function validGraphPath(path) {
+  if (typeof path !== 'string' || path.length > 240 || !/^[A-Za-z0-9_./-]+$/.test(path)) return false;
+  for (const part of path.split('/')) if (!part || part === '.' || part === '..') return false;
+  return true;
+}
+
 function protectedReachable(graph, headSha, baseSha) {
   // The collector must account for the protected roots and their imports in
   // both trees, including unresolved edges. This module cannot attest coverage.
   if (!sameRevision(graph, headSha, baseSha) || graph.complete !== true ||
     !Array.isArray(graph.roots) || graph.roots.length < 1 || graph.roots.length > 200 ||
-    !graph.imports || typeof graph.imports !== 'object') return null;
+    !graph.imports || typeof graph.imports !== 'object' || Array.isArray(graph.imports)) return null;
   const visited = new Set();
   const pending = [...graph.roots];
   for (let i = 0; i < pending.length; i += 1) {
     const path = pending[i];
     if (visited.has(path)) continue;
-    if (typeof path !== 'string' || !Object.hasOwn(graph.imports, path)) return null;
+    if (!validGraphPath(path) || !Object.hasOwn(graph.imports, path)) return null;
     const dependencies = graph.imports[path];
     if (!Array.isArray(dependencies) || pending.length + dependencies.length > 10_000) return null;
     visited.add(path);
