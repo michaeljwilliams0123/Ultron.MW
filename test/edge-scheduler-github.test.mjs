@@ -5,13 +5,14 @@ import {readSchedulerMain} from '../cloudflare/edge-shield/src/scheduler-github.
 const repo='michaeljwilliams0123/Ultron.MW';
 const api='https://api.github.com/repos/'+repo;
 const env={GITHUB_REPO:repo,GITHUB_TOKEN:'fixture-only'.repeat(4)};
-const metadata={id:1424939667,full_name:repo,private:true,default_branch:'main'};
+const owner={id:308995719,login:'michaeljwilliams0123',type:'User'};
+const metadata={owner,id:1424939667,full_name:repo,private:false,visibility:'public',default_branch:'main'};
 const sha='a'.repeat(40);
 const ref={ref:'refs/heads/main',object:{type:'commit',sha,url:api+'/git/commits/'+sha}};
 const denied={ok:false,error:'authenticated-github-readback-unavailable'};
 const noSleep=async()=>{};
 
-test('readback binds the private repository, full main ref and SHA with fixed authenticated GETs',async()=>{
+test('readback binds the public repository, full main ref and SHA with fixed authenticated GETs',async()=>{
  const calls=[];
  const result=await readSchedulerMain(env,async(url,options)=>{
   calls.push({url,options});
@@ -36,12 +37,30 @@ test('no provider call for missing or malformed secret or a changed repository',
 });
 
 for(const [name,change] of [['wrong repository ID',{id:1}],['renamed repository',{full_name:'other/repo'}],
- ['public result',{private:false}],['different default branch',{default_branch:'develop'}]])
+ ['private result',{private:true,visibility:'private'}],['missing private flag',{private:undefined}],
+ ['missing visibility and owner',{visibility:undefined,owner:undefined}],
+ ['missing owner',{owner:undefined}],['conflicting owner',{owner:{...owner,id:1}}],['inconsistent visibility',{visibility:'private'}],
+ ['contradictory private flag',{private:true}],['different default branch',{default_branch:'develop'}]])
  test('rejects '+name+' before reading a ref',async()=>{
   let calls=0;
   assert.deepEqual(await readSchedulerMain(env,async()=>{calls++;return Response.json({...metadata,...change})},{sleep:noSleep}),denied);
   assert.equal(calls,1);
  });
+
+test('omitted visibility requires a non-private repository under the exact personal account',async()=>{
+ const legacy={...metadata,owner};
+ delete legacy.visibility;
+ const read=async data=>readSchedulerMain(env,async(url,options)=>{
+  assert.equal(options.headers.Authorization,'Bearer '+env.GITHUB_TOKEN);
+  return Response.json(url===api?data:ref);
+ },{sleep:noSleep});
+ assert.deepEqual(await read(legacy),{ok:true,repository:repo,mainSha:sha,source:'github-api'});
+ for(const change of [{private:true},{private:undefined},{private:null},{private:0},
+  {visibility:null},{visibility:'internal'},{visibility:'private'},{visibility:''},
+  {owner:null},{owner:{...owner,id:1}},{owner:{...owner,login:'other'}},
+  {owner:{...owner,type:'Organization'}},{default_branch:'other'},{id:1},{full_name:'other/repo'}])
+  assert.deepEqual(await read({...legacy,...change}),denied);
+});
 
 test('wrong branch, non-commit, invalid SHA and foreign commit URL cannot become observations',async()=>{
  for(const item of [{...ref,ref:'refs/heads/main-old'},{...ref,object:{...ref.object,type:'tag'}},
