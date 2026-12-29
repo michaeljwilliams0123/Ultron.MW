@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Non-blocking shadow telemetry reporter for Issue #668.
  * Evaluates a PR's raw Git change inventory via evaluateCouncilPolicyShadow
  * and writes a diagnostic Markdown + JSON summary without modifying merge gates.

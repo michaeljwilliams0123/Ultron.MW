@@ -80,10 +80,10 @@ test('check-cloudflare-parity.mjs passes on repo root and fails closed on drift'
   }
 });
 
-test('check-workflow-references.mjs verifies all 13 workflows with zero errors', () => {
+test('check-workflow-references.mjs verifies all 14 workflows with zero errors', () => {
   const result = auditWorkflowReferences(rootUrl);
   assert.deepEqual(result.errors, []);
-  assert.equal(result.workflowCount, 13);
+  assert.equal(result.workflowCount, 14);
   assert.ok(result.referencesChecked >= 100, `expected >= 100 references, got ${result.referencesChecked}`);
 });
 
