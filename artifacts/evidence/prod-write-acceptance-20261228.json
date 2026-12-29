@@ -1,0 +1,99 @@
+{
+  "artifact_type": "ultron_prod_write_acceptance",
+  "receipt_id": "RCPT-GM-PROD-WRITE-ACCEPT-20261228-001",
+  "executed_at_utc": "2026-12-28T23:23:40Z",
+  "policy_constraints": {
+    "incremental_spend_usd": 0,
+    "hatchable_calls": 0,
+    "disable_and_retain_enforced": true,
+    "pr_887_untouched": true,
+    "main_branch_untouched": true
+  },
+  "target_environment": {
+    "github_repo": "michaeljwilliams0123/Ultron.MW",
+    "canonical_main_sha": "d150f6f3a65c09e5bc9afa7922df1180e7bfbd7e",
+    "pr_branch": "gemini/router-tunnel-bindings-20261228",
+    "pr_number": 908,
+    "cloudflare_worker": "ultron-edge-shield",
+    "cloudflare_account_id": "56101029f1b97471651646504eba9fff",
+    "cloudflare_version_id": "2c98e351-007e-49b3-9131-0a78def84fab",
+    "cloudflare_version_number": 46,
+    "cloudflare_etag": "8a732b82b723548d7af6f29d49567874f4eedb4dd459224e5306bd26f88ee78d",
+    "neon_branch_id": "br-damp-glade-ardsqhti",
+    "neon_database": "ultron"
+  },
+  "write_admin_tests": {
+    "authority_grant_insert": {
+      "table": "public.brain_authority_grants",
+      "grant_id": "owner-cf-edge-shield-2c98e351-20261228",
+      "actor": "owner:michaeljwilliams0123",
+      "operation": "cloudflare.release.authorize",
+      "expires_at": "2026-12-30T23:59:59.000Z",
+      "created_at": "2026-12-28T23:22:00.163Z",
+      "result": "PASS"
+    },
+    "release_receipt_insert": {
+      "table": "public.brain_deployment_release_receipts",
+      "id": 22,
+      "receipt_key": "cf-edge-shield-2c98e351-20261228",
+      "target": "cf-edge-shield-2c98e351-007e-49b3-9131-0a78def84fab",
+      "source_sha": "d150f6f3a65c09e5bc9afa7922df1180e7bfbd7e",
+      "artifact_digest": "sha256:8a732b82b723548d7af6f29d49567874f4eedb4dd459224e5306bd26f88ee78d",
+      "manifest_file_count": 31,
+      "independent_readback": true,
+      "grant_id": "owner-cf-edge-shield-2c98e351-20261228",
+      "policy_sha": "d9f9c22434fd05d7db3de48c79b5f0f2f68daa3009ca3959fcae19667d7e8b7c",
+      "profile_version": 16,
+      "stop_version": 11,
+      "created_at": "2026-12-28T23:23:05.972Z",
+      "result": "PASS"
+    },
+    "release_receipt_replay_denial": {
+      "operation": "duplicate INSERT ON CONFLICT (receipt_key) DO NOTHING RETURNING *",
+      "rows_returned": 0,
+      "result": "PASS"
+    },
+    "lease_fencing_canary": {
+      "table": "public.brain_router_dispatch_leases",
+      "idempotency_key": "prod-canary-fence-20261228-2320z",
+      "claimed_by": "worker-gemini-prod-a",
+      "fencing_token": 1,
+      "claimed_at": "2026-12-28T23:23:07.905Z",
+      "lease_expires_at": "2026-12-28T23:28:07.905Z",
+      "rogue_steal_attempt_worker": "worker-rogue-b",
+      "rogue_steal_rows_returned": 0,
+      "release_matching_owner_and_token": "PASS",
+      "result": "PASS"
+    },
+    "tunnel_and_absorption_reconciliation": {
+      "canary_ingest_key": "prod-canary-fence-20261228-2320z",
+      "canary_ingest_status": "VERIFIED",
+      "canary_ingest_authority": "owner_explicit",
+      "canary_ingest_authority_rank": 4,
+      "drift_ingest_key": "receipt-drift-2c98e351-vs-fb9dca18-20261228",
+      "drift_ingest_status": "VERIFIED",
+      "drift_ingest_authority": "live_provider",
+      "drift_ingest_authority_rank": 3,
+      "absorption_topic_key": "runtime:release_receipt",
+      "absorption_source_id": "receipt-id-22:cf-edge-shield-2c98e351-20261228",
+      "result": "PASS"
+    }
+  },
+  "independent_post_commit_readback": {
+    "active_leases_cnt": 0,
+    "verified_ingests_cnt": 2,
+    "latest_receipt_id": 22,
+    "latest_receipt_key": "cf-edge-shield-2c98e351-20261228",
+    "prior_receipt_id": 20,
+    "prior_receipt_key": "cf-edge-shield-fb9dca18-20261225",
+    "scheduler_slots_total": 1014,
+    "scheduler_slots_168h": 138,
+    "scheduler_slots_after_dec27_18z": 0,
+    "scheduler_max_slot_key": "2026-12-27T18:00Z"
+  },
+  "remaining_blockers": [
+    "Scheduler slot ingestion stalled since 2026-12-27T18:00Z (0 new slots; sliding 168h window at 138/168 and declining).",
+    "PR #908 Council 7of7 check failed due to unavailable models (Builder, Skeptic, Sentinel) and 4 static unknowns tracked in Issue #910.",
+    "Hugging Face renewal (low priority): expiry 2027-01-22T17:33:02Z."
+  ]
+}
