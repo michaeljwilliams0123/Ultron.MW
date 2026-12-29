@@ -1,0 +1,49 @@
+{
+  "auditId": "RCPT-GM-S2S-AUDIT-ROUTER-EXPANSION-20261228-001",
+  "generatedAtUtc": "2026-12-28T03:27:17.129Z",
+  "nodeVersion": "v18.20.4",
+  "spendUsd": 0,
+  "hatchableCalls": 0,
+  "pr887Touched": false,
+  "localArtifacts": {
+    "ultron-router-scaffold.mjs": {
+      "bytes": 18356,
+      "sha256": "6d0608bb274cb25b7892aa65c6b018dac35852eb41b5dc1683da0704733c9fca"
+    },
+    "ultron-router-scaffold.test.mjs": {
+      "bytes": 6023,
+      "sha256": "11c8cc7d90ac340df7e5ac1f5acee0bdc01ae7892684b49d8c7bea087cef50e9"
+    },
+    "ultron-router-bindings.mjs": {
+      "bytes": 10299,
+      "sha256": "02377bc8343c6c54e7762627ee147ace8ef075a71ed311dedda18e06911e9993"
+    },
+    "ultron-router-bindings.test.mjs": {
+      "bytes": 5338,
+      "sha256": "aed4ef192e65f59ba63e1e053953f79f3ea603eee1ea04089534f54cb54f62f8"
+    },
+    "router-tunnel-state.sql": {
+      "bytes": 2739,
+      "sha256": "b49e1a6aa6e3d46913bc1b6e22b01f88c3d44650eaca549c7e5edd9021dec280"
+    }
+  },
+  "tests": {
+    "exitCode": 0,
+    "pass": 11,
+    "fail": 0
+  },
+  "liveNeonCanary": {
+    "branchId": "br-damp-glade-ardsqhti",
+    "database": "ultron",
+    "tablesCreated": [
+      "public.brain_tunnel_ingests",
+      "public.brain_router_dispatch_leases",
+      "public.brain_absorption_index"
+    ],
+    "ingestIdempotencyKey": "6d0608bb274cb25b7892aa65c6b018dac35852eb41b5dc1683da0704733c9fca",
+    "authorityDowngradeBlocked": true,
+    "verifiedReadbackTopic": "runtime:scheduler_524",
+    "verifiedReadbackAuthority": "live_provider"
+  },
+  "status": "VERIFIED_LOCAL_AND_NEON_CANARY"
+}

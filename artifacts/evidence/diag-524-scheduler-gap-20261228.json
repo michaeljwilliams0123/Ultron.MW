@@ -1,0 +1,31 @@
+{
+  "diagnosisId": "DIAG-524-GAP-20261228T0446Z",
+  "observedAtUtc": "2026-12-28T04:46:00Z",
+  "latestSlotKey": "2026-12-27T18:00Z",
+  "latestPickupAt": "2026-12-27T18:17:51.793Z",
+  "gapHours": 10,
+  "eliminatedCauses": {
+    "runtimePaused": false,
+    "stopVersion": "11",
+    "cfNeonSchedulerEpoch": "11",
+    "epochMatch": true,
+    "profileVersion": "16",
+    "cfNeonSchedulerProfile": "16",
+    "profileMatch": true,
+    "openSchedulerClaims": 0,
+    "hatchableReleaseEnabled": "false"
+  },
+  "activeHypotheses": [
+    "Cloudflare ultron-edge-shield :17 cron trigger or Hyperdrive NEON_SCHEDULER_WRITER failing silently without emitting to workers observability dataset",
+    "Upstream pre-write gate throwing before inserting brain_scheduler_slots (last successful write at sourceSha 763c334f)"
+  ],
+  "pr908PreviewUrl": "https://bcba9e15-ultron-edge-shield.mahoraga-mjw0123.workers.dev",
+  "pr908ChecksGreen": [
+    "test",
+    "fixed-comparison",
+    "attested-receipt",
+    "Workers Builds: ultron-edge-shield",
+    "reef-runtime-probe"
+  ],
+  "pr908CheckFailed": "ultron/council-7of7 (draft PR, no review objections posted)"
+}
