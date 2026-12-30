@@ -1,9 +1,9 @@
 /**
- * Non-blocking shadow telemetry reporter for Issue #668.
+ * Pure, non-blocking shadow telemetry reporter for Issue #668.
  * Evaluates a PR's raw Git change inventory via evaluateCouncilPolicyShadow
- * and writes a diagnostic Markdown + JSON summary without modifying merge gates.
+ * and writes a diagnostic Markdown + JSON summary without spawning subprocesses
+ * or modifying merge gates.
  */
-import {execFileSync} from 'node:child_process';
 import {readFileSync, appendFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {evaluateCouncilPolicyShadow} from '../src/council-policy-boundary.mjs';
@@ -26,6 +26,27 @@ export function parseGitRawDiff(rawOutput) {
       newSha
     };
   });
+}
+
+export function buildShadowInputFromRawDiff({prNumber, baseSha, headSha, rawDiff}) {
+  if (!prNumber || !baseSha || !headSha) return {};
+  const entries = parseGitRawDiff(rawDiff);
+  const repo = {id: ULTRON_REPOSITORY_ID, full_name: ULTRON_REPOSITORY};
+  return {
+    pr: {
+      number: Number(prNumber),
+      base: {ref: 'main', sha: baseSha, repo},
+      head: {sha: headSha, repo}
+    },
+    inventory: {
+      prNumber: Number(prNumber),
+      baseSha,
+      headSha,
+      complete: true,
+      entries
+    },
+    effects: []
+  };
 }
 
 export function buildShadowTelemetryReport(input = {}) {
@@ -61,45 +82,26 @@ export function formatShadowTelemetryMarkdown(report) {
   return lines.join('\n') + '\n';
 }
 
-function collectFromGit(prNumber, baseSha, headSha) {
-  const raw = execFileSync('git', ['diff', '--raw', '--no-abbrev', `${baseSha}..${headSha}`], {
-    encoding: 'utf8',
-    maxBuffer: 10 * 1024 * 1024
-  });
-  const entries = parseGitRawDiff(raw);
-  const repo = {id: ULTRON_REPOSITORY_ID, full_name: ULTRON_REPOSITORY};
-  return {
-    pr: {
-      number: Number(prNumber),
-      base: {ref: 'main', sha: baseSha, repo},
-      head: {sha: headSha, repo}
-    },
-    inventory: {
-      prNumber: Number(prNumber),
-      baseSha,
-      headSha,
-      complete: true,
-      entries
-    },
-    effects: []
-  };
-}
-
 function main() {
   const args = process.argv.slice(2);
   let input;
   const inputIdx = args.indexOf('--input');
+  const diffIdx = args.indexOf('--diff-file');
   if (inputIdx !== -1 && args[inputIdx + 1]) {
     input = JSON.parse(readFileSync(args[inputIdx + 1], 'utf8'));
   } else {
-    const prNumber = process.env.PR_NUMBER;
-    const baseSha = process.env.BASE_SHA;
-    const headSha = process.env.HEAD_SHA;
-    if (!prNumber || !baseSha || !headSha) {
-      input = {};
-    } else {
-      input = collectFromGit(prNumber, baseSha, headSha);
+    let rawDiff = '';
+    if (diffIdx !== -1 && args[diffIdx + 1]) {
+      rawDiff = readFileSync(args[diffIdx + 1], 'utf8');
+    } else if (!process.stdin.isTTY) {
+      rawDiff = readFileSync(0, 'utf8');
     }
+    input = buildShadowInputFromRawDiff({
+      prNumber: process.env.PR_NUMBER,
+      baseSha: process.env.BASE_SHA,
+      headSha: process.env.HEAD_SHA,
+      rawDiff
+    });
   }
   const report = buildShadowTelemetryReport(input);
   const md = formatShadowTelemetryMarkdown(report);
