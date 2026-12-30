@@ -19,29 +19,38 @@ export function selectCouncilCheckAttempts(inventory,sourceSha){
   inventory.total_count>100||inventory.check_runs.length!==inventory.total_count)return null;
  const byName=new Map(COUNCIL_REQUIRED_CHECKS.map(name=>[name,[]])),ids=new Set();
  for(const check of inventory.check_runs){
-  const attempts=byName.get(check?.name);
-  if(!attempts)continue;
+  const windows=byName.get(check?.name);
+  if(!windows)continue;
   const {id,name}=check;
   if(!Number.isSafeInteger(id)||id<1||ids.has(id)||check.head_sha!==sourceSha||
    check.app?.id!==COUNCIL_ACTIONS_APP_ID||check.status!=='completed'||
    !CONCLUSIONS.has(check.conclusion))return null;
-  // Non-executed GitHub Actions skipped checks (e.g., PR body edit events)
-  // can record completed_at < started_at and must not mask a prior valid run.
-  if(check.conclusion==='skipped')continue;
-  const startedAt=timestamp(check.started_at),completedAt=timestamp(check.completed_at);
-  if(!startedAt||!completedAt||completedAt<startedAt)return null;
   ids.add(id);
-  attempts.push(Object.freeze({id,name,sourceSha,appId:COUNCIL_ACTIONS_APP_ID,startedAt,
+  const startedAt=timestamp(check.started_at),completedAt=timestamp(check.completed_at);
+  // Non-executed GitHub Actions skipped checks (e.g., PR body edit events)
+  // can record an unparsable or inverted completed_at < started_at window.
+  // That alone must not fail-closed a run that is otherwise a valid,
+  // non-overlapping attempt chronology, so only a skipped check with a
+  // broken window is dropped outright instead of returning null. A skipped
+  // check with a well-formed window is still a real attempt in time: it
+  // stays in chronology below, both for overlap detection and so that a
+  // skip landing after an earlier green run correctly counts as the latest,
+  // inconclusive outcome rather than letting that earlier green win by
+  // default.
+  if(check.conclusion==='skipped'&&(!startedAt||!completedAt||completedAt<startedAt))continue;
+  if(!startedAt||!completedAt||completedAt<startedAt)return null;
+  windows.push(Object.freeze({id,name,sourceSha,appId:COUNCIL_ACTIONS_APP_ID,startedAt,
    completedAt,status:check.status,conclusion:check.conclusion}));
  }
  const selected=[];
- for(const attempts of byName.values()){
-  if(attempts.length===0)return null;
-  attempts.sort((a,b)=>a.startedAt<b.startedAt?-1:a.startedAt>b.startedAt?1:0);
+ for(const windows of byName.values()){
+  if(windows.length===0)return null;
+  windows.sort((a,b)=>a.startedAt<b.startedAt?-1:a.startedAt>b.startedAt?1:0);
   // An ID is an identity, not attempt chronology. Equal or overlapping
-  // intervals have no defensible supersession without separate run lineage.
-  if(attempts.some((attempt,i)=>i>0&&attempts[i-1].completedAt>=attempt.startedAt))return null;
-  const latest=attempts.at(-1);
+  // intervals have no defensible supersession without separate run lineage,
+  // even when one of the overlapping windows belongs to a skipped run.
+  if(windows.some((w,i)=>i>0&&windows[i-1].completedAt>=w.startedAt))return null;
+  const latest=windows.at(-1);
   if(latest.conclusion!=='success')return null;
   selected.push(latest);
  }

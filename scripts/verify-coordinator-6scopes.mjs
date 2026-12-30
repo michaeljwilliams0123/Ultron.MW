@@ -40,7 +40,7 @@ function mintJwt() {
   const now = Math.floor(Date.now() / 1000);
   const header = base64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
   const payload = base64url(JSON.stringify({ iat: now - 60, exp: now + 540, iss: APP_ID }));
-  const signer = crypto.createSign('RSA-SHA256');
+  const signer = crypto.createSign('sha256');
   signer.update(`${header}.${payload}`);
   const signature = signer.sign(PRIVATE_KEY, 'base64url');
   return `${header}.${payload}.${signature}`;
