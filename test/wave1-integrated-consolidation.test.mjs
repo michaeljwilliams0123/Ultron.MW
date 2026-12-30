@@ -362,19 +362,19 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
   const capacityTrace = [];
 
   try {
-    // 1. MIGRATION REPLAY & G6 MIGRATION RANGE ACCOUNTING (0001-0059 = 62, 0060-0063 = 4)
+    // 1. MIGRATION REPLAY & G6 MIGRATION RANGE ACCOUNTING (0001-0059 = 62, 0060-0064 = 5)
     const files = readdirSync(MIGRATIONS_DIR)
       .filter((f) => f.endsWith('.sql'))
       .sort();
     const applied = files.filter((f) => f < '0060');
     const pending = files.filter((f) => f >= '0060');
     assert.equal(applied.length, 62, 'Expected 62 applied migrations (< 0060)');
-    assert.equal(pending.length, 4, 'Expected 4 pending migrations (0060-0063)');
+    assert.equal(pending.length, 5, 'Expected 5 pending migrations (0060-0064)');
     assert.equal(applied[0].slice(0, 4), '0001');
     assert.equal(applied[applied.length - 1].slice(0, 4), '0059');
     assert.deepEqual(
       pending.map((f) => f.slice(0, 4)),
-      ['0060', '0061', '0062', '0063']
+      ['0060', '0061', '0062', '0063', '0064']
     );
 
     await db.exec('CREATE TABLE __hatchable_migrations (filename text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
@@ -463,14 +463,14 @@ test('Wave 1 Integrated Offline PostgreSQL Acceptance Suite (12 Categories + G6-
       /CONFLICT_ABORT/
     );
 
-    // 5. APPLY PENDING MIGRATIONS (0060-0063) & SEED HISTORICAL COUNCIL OBSERVATION
+    // 5. APPLY PENDING MIGRATIONS (0060-0064) & SEED HISTORICAL COUNCIL OBSERVATION
     for (const f of pending) {
       await db.exec(readFileSync(new URL(f, MIGRATIONS_DIR), 'utf8'));
       await db.query('INSERT INTO __hatchable_migrations(filename) VALUES($1)',[f]);
       await recordBoundary(db, capacityTrace, `applied-${f}`);
     }
     assert.equal(await baseTableCount(db), 71);
-    assert.equal((await db.query('SELECT count(*)::int AS n FROM __hatchable_migrations')).rows[0].n,66);
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM __hatchable_migrations')).rows[0].n,67);
 
     // Use the real 0061 role/operation contract: Sentinel has no execution,
     // while Builder and Steward have independently bound planned executions.
@@ -750,12 +750,12 @@ async function nativeWave1() {
     await sql(name,'CREATE TABLE __hatchable_migrations(filename text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
     const files=readdirSync(MIGRATIONS_DIR).filter(f=>f.endsWith('.sql')).sort();
     assert.equal(files.filter(f=>f<'0060').length,62);
-    assert.equal(files.filter(f=>f>='0060').length,4);
+    assert.equal(files.filter(f=>f>='0060').length,5);
     for(const file of files){
       await sql(name,readFileSync(new URL(file,MIGRATIONS_DIR),'utf8'));
       await sql(name,'INSERT INTO __hatchable_migrations(filename) VALUES('+literal(file)+')');
     }
-    assert.equal(await sql(name,'SELECT count(*) FROM __hatchable_migrations'),'66');
+    assert.equal(await sql(name,'SELECT count(*) FROM __hatchable_migrations'),'67');
     evidence.baselineCounts=await counts(name);
     assert.equal(evidence.baselineCounts.split('|')[0],'74');
     assert.equal(evidence.baselineCounts.split('|')[1],'73');
