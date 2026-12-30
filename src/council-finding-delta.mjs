@@ -71,3 +71,39 @@ export function isBaselineUnchangedUnknown(report,deltaMap,baseSha,sourceSha){
   Array.isArray(d.added)&&d.added.length===0&&
   Array.isArray(d.unchanged)&&d.unchanged.length>=report.unknownCount&&d.unchanged.every(id=>SHA256.test(id||'')));
 }
+const VALID_TARGET=/^(?:src|scripts|lib|api|cloud\/hatchable|cloudflare\/edge-shield\/(?:src|test)|cloudflare\/agent-relay|test)\/[a-zA-Z0-9_.\/-]+\.(?:mjs|js|cjs|ts|tsx|jsx)$/;
+const PURE_STDLIB_IMPORTS=new Set(['node:assert','node:assert/strict','node:crypto','node:path','node:test','node:url']);
+const GLOBAL_CAPABILITIES=new Set(['fetch','eval','Function','process','globalThis','Deno','Bun','require']);
+/** Diagnostic-only new-file purity classifier for #668 shadow telemetry. Never authorizes merge. */
+export function classifyNewFilePurity({filename,baseSource,headSource}={}){
+ if(typeof filename!=='string'||!VALID_TARGET.test(filename)||filename.split('/').some(x=>x==='.'||x==='..'||!x))throw Error('finding-delta-target-invalid');
+ if(typeof baseSource==='string')return Object.freeze({schema:'ultron.council-new-file-purity.v1',filename,classification:'not-new-file',impureReasons:Object.freeze([]),sinkCount:null,headBlobDigest:typeof headSource==='string'?hash(headSource):null,authorizesMerge:false});
+ if(typeof headSource!=='string'||Buffer.byteLength(headSource)>64000)return Object.freeze({schema:'ultron.council-new-file-purity.v1',filename,classification:'oversized',impureReasons:Object.freeze([]),sinkCount:null,headBlobDigest:null,authorizesMerge:false});
+ const headBlobDigest=hash(headSource);
+ try{
+  const ast=parse(headSource,{sourceType:'unambiguous',plugins:['typescript','jsx']});
+  const analysis=analyzePayloadAST(headSource);
+  if(analysis.status==='parse-error')return Object.freeze({schema:'ultron.council-new-file-purity.v1',filename,classification:'unparseable',impureReasons:Object.freeze([]),sinkCount:null,headBlobDigest,authorizesMerge:false});
+  const reasons=new Set();
+  const sinkCount=(analysis.flows||[]).length;
+  if(sinkCount>0)reasons.add(`ast-sinks:${sinkCount}`);
+  function walk(node,parent,key){
+   if(Array.isArray(node)){for(const n of node)walk(n,parent,key);return}
+   if(!node||typeof node!=='object'||!node.type)return;
+   if((node.type==='ImportDeclaration'||node.type==='ExportNamedDeclaration'||node.type==='ExportAllDeclaration')&&node.source?.value){
+    if(!PURE_STDLIB_IMPORTS.has(node.source.value))reasons.add(`non-allowlisted-import:${node.source.value}`);
+   }else if(node.type==='Import'||node.type==='ImportExpression'){
+    reasons.add('dynamic-import');
+   }else if(node.type==='Identifier'&&GLOBAL_CAPABILITIES.has(node.name)){
+    const isPropertyKey=parent&&(parent.type==='MemberExpression'&&key==='property'&&!parent.computed||parent.type==='ObjectProperty'&&key==='key'&&!parent.computed);
+    if(!isPropertyKey)reasons.add(`global-capability:${node.name}`);
+   }
+   for(const [k,v] of Object.entries(node))if(!ignored.has(k))walk(v,node,k);
+  }
+  walk(ast.program,null,null);
+  const impureReasons=Object.freeze([...reasons].sort());
+  return Object.freeze({schema:'ultron.council-new-file-purity.v1',filename,classification:impureReasons.length===0?'pure-offline':'capability-bearing',impureReasons,sinkCount,headBlobDigest,authorizesMerge:false});
+ }catch{
+  return Object.freeze({schema:'ultron.council-new-file-purity.v1',filename,classification:'unparseable',impureReasons:Object.freeze([]),sinkCount:null,headBlobDigest,authorizesMerge:false});
+ }
+}
