@@ -173,8 +173,14 @@ test('4096 selectCouncilCheckAttempts exact-head CI attempt chronology & app-id 
    runs.pop();
   }
   const out=selectCouncilCheckAttempts({total_count:runs.length,check_runs:runs},srcSha);
+  // #896 (dbfd355): a conclusion-skipped run is a non-attempt, so it never joins the chronology. Before #896 every
+  // overlap/equal retry was rejected because both windows counted; when the FIRST run is skipped the retry is now
+  // the only attempt and is selected. A skipped first run with no retry (single, reversed-clock) leaves no attempt
+  // and still fails closed, a non-overlapping retry (monotone-retry-pass) was already accepted, and a non-skipped
+  // first run still collides with its overlap/equal retry.
+  const skippedFirstThenRetry=conc==='skipped'&&(attMode==='overlap-retry'||attMode==='equal-retry');
   const ok=hMode==='exact'&&appId===COUNCIL_ACTIONS_APP_ID&&status==='completed'
-   &&((attMode==='single'&&conc==='success')||(attMode==='monotone-retry-pass'));
+   &&((attMode==='single'&&conc==='success')||(attMode==='monotone-retry-pass')||skippedFirstThenRetry);
   assert.equal(out!==null,ok);
  });
 });
