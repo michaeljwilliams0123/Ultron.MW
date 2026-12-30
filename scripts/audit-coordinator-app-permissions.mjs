@@ -25,6 +25,7 @@ const REQUEST_SOURCES = {
     app: 'Mahoraga',
     permissions: { binding: 'permissions', policy: 'Mahoraga action and readback permission profiles' },
   },
+  'scripts/verify-coordinator-6scopes.mjs': { app: COORDINATOR },
   'scripts/verify-admin-operator.mjs': { app: 'Admin Operator', count: 2 },
   'scripts/verify-secondary-admin.mjs': { app: 'Secondary Admin' },
   'src/admin-sandbox-runtime.mjs': { app: 'Admin Operator' },
@@ -182,9 +183,9 @@ function endpointNode(node) {
   return null;
 }
 
-function requestPayload(args, endpointIndex) {
-  const options = args[endpointIndex + 1];
-  if (options?.type === 'StringLiteral' && options.value === 'POST') return args[endpointIndex + 3];
+function requestPayload(args, optionsIndex) {
+  const options = args[optionsIndex];
+  if (options?.type === 'StringLiteral' && options.value === 'POST') return args[optionsIndex + 2];
   const properties = objectProperties(options);
   if (properties?.get('method')?.value !== 'POST') return null;
   const body = properties.get('body');
@@ -278,7 +279,10 @@ function inventoryJavaScript(file, source, record, finding) {
     const line = endpoint.loc.start.line;
     const site = index.context.get(node).site;
     const find = reason => finding({ file, line, reason });
-    const payload = objectProperties(requestPayload(node.arguments, endpointIndex));
+    // The verifier calls gh(path, jwt, options). Keep other transports unchanged.
+    const verifierCall = file === 'scripts/verify-coordinator-6scopes.mjs' &&
+      isIdentifier(node.callee, 'gh') && endpointIndex === 0 && isIdentifier(node.arguments[1], 'jwt');
+    const payload = objectProperties(requestPayload(node.arguments, verifierCall ? 2 : endpointIndex + 1));
     if (!reviewed) find('uninventoried-mint-site');
     record({
       file, line, site, app: reviewed?.app ?? 'Unverified',
