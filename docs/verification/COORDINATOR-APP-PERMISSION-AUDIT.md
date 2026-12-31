@@ -6,7 +6,7 @@ for the active deployment and installation settings.
 
 ## Source inventory
 
-The current checkout contains 15 direct JavaScript requests and four
+The current checkout contains 16 direct JavaScript requests and four
 GitHub Actions token steps. The inventory records the App, source location,
 repository target, and explicit permission sets for each recognized site.
 For requests controlled by callers, the result names the relevant policy and
@@ -19,6 +19,11 @@ records the known Coordinator callers where source identifies them.
   `metadata:read`, `contents:read`, `pull_requests:read`, `actions:read`,
   and `checks:read` for repository `1424939667`. It checks the returned
   repository and exact read grants before using the token.
+- The live 6-scope verifier (`scripts/verify-coordinator-6scopes.mjs`) requests
+  `metadata:read`, `checks:read`, `actions:write`, `contents:write`,
+  `issues:write`, and `pull_requests:write` for repository `1424939667`. The
+  audit reads that source only; the verifier needs the owner's Coordinator
+  credentials and is not run here.
 - The Admin sandbox rejects the Coordinator identity. Its administration
   requests and the Admin Operator verifiers belong to the separate Admin
   Operator App. Secondary Admin and Mahoraga also use separate credentials.
