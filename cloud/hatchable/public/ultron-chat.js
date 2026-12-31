@@ -28,22 +28,40 @@ for(const [title,href] of [['Review owner access','/passkey-owner.html'],['Manag
 authorityView.append(authorityLinks);authority.content.append(authorityView);
 const activePanel=document.querySelector('.activity-panel');
 if(activePanel)activity.content.append(activePanel);
-const links=el('div','ultron-settings-links');
-for(const [title,href] of [
- ['Connections','/connectors.html'],['Agent federation','/agent-federation.html'],['Owner passkeys','/passkey-owner.html'],
- ['Cloud controls','/index.html?controls=1'],['Monitoring','/monitoring.html'],['Repair operations','/repair-operations.html'],
- ['Workspaces & learning','/workspace.html'],['Local workbooks','/local-workbooks.html'],
- ['GitHub Actions','https://github.com/michaeljwilliams0123/Ultron.MW/actions']
-]){const a=el('a','',title);a.href=href;if(href.startsWith('https:')){a.target='_blank';a.rel='noopener noreferrer';}links.append(a);}
-settings.content.append(links);
+const destinations = [
+ ['Access & connections', [
+  ['Connections','/connectors.html'],
+  ['Agent federation','/agent-federation.html'],
+  ['Owner passkeys','/passkey-owner.html'],
+ ]],
+ ['Operations', [
+  ['Monitoring','/monitoring.html'],
+  ['Repair operations','/repair-operations.html'],
+  ['Cloud controls','/index.html?controls=1'],
+ ]],
+ ['Workspace', [
+  ['Workspaces & learning','/workspace.html'],
+  ['Local workbooks','/local-workbooks.html'],
+  ['GitHub Actions','https://github.com/michaeljwilliams0123/Ultron.MW/actions'],
+ ]],
+];
+const directory = el('div', 'ultron-settings-directory');
+for (const [group, destinationsInGroup] of destinations) {
+ const section = el('section', 'ultron-settings-group');
+ const links = el('div', 'ultron-settings-links');
+ section.append(el('h3', '', group), links);
+ for (const [label, href] of destinationsInGroup) {
+  const link = el('a', '', label);
+  link.href = href;
+  if (href.startsWith('https:')) {
+   link.target = '_blank';
+   link.rel = 'noopener noreferrer';
+  }
+  links.append(link);
+ }
+ directory.append(section);
+}
 const issue=document.querySelector('.u-issue-details'),desk=$('owner-action-desk');
-if(issue)settings.content.append(issue);
-if(desk)settings.content.append(desk);
-const heading=$('room-title');if(heading)heading.textContent='Ultron';
-const intro=document.querySelector('.conversation-head p:not(.overline)');
-if(intro)intro.textContent='Give Ultron an objective. Review authorization and verified execution here.';
-const overline=document.querySelector('.conversation-head .overline');if(overline)overline.textContent='YOUR OPERATIONAL ASSISTANT';
-const top=document.querySelector('.conversation-head');
 const bar=el('nav','ultron-chat-toolbar');bar.setAttribute('aria-label','Chat actions');
 const makeButton=(label,handler)=>{
  const b=el('button','ultron-chat-chip',label);b.type='button';b.addEventListener('click',handler);bar.append(b);return b;
@@ -54,7 +72,11 @@ makeButton('Connect',()=>showAction({kind:'connection',provider:'github',require
 makeButton('Release status',()=>showAction({kind:'release',requiresOwnerAuthorization:false}));
 const authorityButton=makeButton('Browser authority',()=>open(authority.dialog));
 authorityButton.setAttribute('aria-haspopup','dialog');authorityButton.setAttribute('aria-controls',authority.dialog.id);
-settings.content.append(bar);
+const shortcuts = el('section', 'ultron-settings-shortcuts');
+shortcuts.append(el('h3', '', 'Action shortcuts'), bar);
+settings.content.append(directory, shortcuts);
+if(issue)settings.content.append(issue);
+if(desk)settings.content.append(desk);
 const nav=el('nav','ultron-chat-tabs');nav.setAttribute('aria-label','Workspace sections');
 const navButton=(label,handler,dialog)=>{
  const b=el('button','',label);b.type='button';if(dialog){b.setAttribute('aria-haspopup','dialog');b.setAttribute('aria-controls',dialog.id);}b.addEventListener('click',handler);nav.append(b);return b;

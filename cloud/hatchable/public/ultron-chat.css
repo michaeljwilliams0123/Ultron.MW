@@ -43,7 +43,22 @@ body.ultron-ui.u-council .conversation-head p:not(.overline){
 body.ultron-ui.u-council .u-conversation-tools{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
 body.ultron-ui.u-council .u-conversation-tools button{background:transparent!important;color:#637974!important;border:0!important;padding:6px 7px!important;font-size:11px}
 body.ultron-ui.u-council .room-status{padding:0 12px 8px!important;margin:0!important;background:transparent!important;border:0!important;color:#7c8d86;font-size:11px!important;flex-shrink:0}
-body.ultron-ui.u-council .sign-in-card{margin:15px 12px!important}
+body.ultron-ui.u-council .sign-in-card {
+ margin: 16px 8px !important;
+ padding: clamp(16px, 3vw, 28px);
+ border-inline-start: 4px solid var(--u-accent);
+}
+body.ultron-ui.u-council .sign-in-card h3 { font-size: 20px; }
+body.ultron-ui.u-council .sign-in-card p { font-size: 14px; margin-block: 8px 16px; }
+body.ultron-ui.u-council .sign-in-button {
+ background: var(--u-accent);
+ color: white;
+ min-height: 44px;
+ padding: 12px 18px;
+ font-size: 14px;
+}
+body.ultron-ui.u-council .sign-in-button:hover { background: var(--u-accent-hover); }
+body.ultron-ui.u-council .u-sidebar .u-chat-count { color: var(--u-side-muted); }
 .ultron-chat-toolbar{display:flex;align-items:center;gap:8px;padding:14px 12px 12px;overflow-x:auto;scrollbar-width:thin;flex-shrink:0}
 body.ultron-ui.u-council .ultron-chat-toolbar .ultron-chat-chip{
  flex:0 0 auto;padding:9px 15px!important;white-space:nowrap;border:1px solid #d7e1d9!important;
@@ -117,8 +132,36 @@ body.ultron-ui.u-council .ultron-chat-dialog a.ultron-primary-link{
  border:1px solid #bfddd0;color:#176455;font-size:12px;font-weight:700
 }
 body.ultron-ui.u-council .ultron-chat-dialog a.ultron-primary-link{background:#166b5e;color:#fff}
-.ultron-settings-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:20px}
-.ultron-settings-links a{background:#f2f7f3;color:#265b4b;text-decoration:none;border:1px solid #d8e5dc;border-radius:10px;padding:13px;font-size:12px;font-weight:650}
+.ultron-settings-directory {
+ display: grid;
+ grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+ gap: 12px;
+}
+.ultron-settings-group {
+ min-width: 0;
+ padding: 14px;
+ background: var(--u-surface);
+ border: 1px solid var(--u-line);
+ border-radius: 12px;
+}
+.ultron-settings-directory h3, .ultron-settings-shortcuts h3 {
+ margin: 0 0 8px;
+ font-size: 16px;
+}
+.ultron-settings-links { display: grid; }
+.ultron-settings-links a {
+ display: flex;
+ align-items: center;
+ min-height: 44px;
+ border-bottom: 1px solid var(--u-line);
+ color: var(--u-accent);
+ font-size: 14px;
+ font-weight: 600;
+ text-decoration: none;
+}
+.ultron-settings-links a:last-child { border-bottom: 0; }
+.ultron-settings-links a:hover { text-decoration: underline; }
+.ultron-settings-shortcuts { margin-block: 20px; }
 body.ultron-ui.u-council .ultron-pr-label{font-size:12px;color:#465e53;display:grid;gap:7px;margin:12px 0}
 body.ultron-ui.u-council .ultron-pr-input{width:160px;max-width:100%;font-size:16px}
 body.ultron-ui.u-council .ultron-action-run{margin:8px 0;border-radius:10px;background:#166b5e;color:white}
@@ -144,7 +187,6 @@ body.ultron-ui.u-council .ultron-secondary-link{background:#fff!important;border
  body.ultron-ui.u-council .composer-actions p{display:none!important}
  body.ultron-ui.u-council .ultron-chat-dialog{width:100vw;max-width:none;height:100dvh;max-height:100dvh;border-radius:0;border:0}
  .ultron-dialog-content{padding:14px!important}
- .ultron-settings-links{grid-template-columns:1fr 1fr;gap:7px}
  .ultron-action-frame{height:70dvh}
 }
 @media(prefers-reduced-motion:reduce){
@@ -297,7 +339,13 @@ body.ultron-ui.u-council.ultron-chat-ready .u-thread-menu:not([open]) .u-convers
 body.ultron-ui.u-council.ultron-chat-ready .u-thread-menu .u-conversation-tools button{min-height:44px;text-align:left;color:var(--u-ink)!important;padding:8px 12px!important;white-space:nowrap;border-radius:8px}
 body.ultron-ui.u-council.ultron-chat-ready .u-thread-menu .u-conversation-tools button:hover{background:#f0f1f3!important}
 body.ultron-ui.u-council.ultron-chat-ready .room-status{color:var(--u-muted)!important;padding:0 8px 7px!important}
-body.ultron-ui.u-council.ultron-chat-ready .ultron-chat-toolbar{padding:4px 0 9px;margin:0 8px;gap:6px}
+body.ultron-ui.u-council.ultron-chat-ready .ultron-chat-toolbar {
+ padding: 4px;
+ margin: -4px;
+ gap: 8px;
+ flex-wrap: wrap;
+ overflow: visible;
+}
 body.ultron-ui.u-council.ultron-chat-ready .ultron-chat-toolbar .ultron-chat-chip{background:transparent!important;color:var(--u-ink)!important;border:1px solid var(--u-line)!important;border-radius:999px!important;padding:8px 12px!important;font-size:12px;min-height:44px}
 body.ultron-ui.u-council.ultron-chat-ready .ultron-chat-toolbar .ultron-chat-chip:hover{background:#eef0f1!important}
 body.ultron-ui.u-council.ultron-chat-ready .messages{padding:18px 8px 24px!important;gap:18px}
