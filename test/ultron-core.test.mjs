@@ -23,11 +23,18 @@ test('single scheduled entry, one main push verifier, no independent contract or
   assert.doesNotMatch(core(), /pull_request_target|secrets: inherit|git push|git add -A/);
 });
 
-test('the only nightly or hourly work is a read-only production observation every six hours', () => {
+test('reuse the single six-hour cadence for read-only audit and bounded Council autonomy', () => {
   assert.match(core(), /cron: '23 \*\/6 \* \* \*'/);
   assert.match(job('audit'), /github\.event_name == 'schedule'/);
   assert.doesNotMatch(job('audit'), /write|secrets:/);
-  for (const id of ['verify','sync','repair']) assert.doesNotMatch(job(id), /== 'schedule'/);
+  for (const id of ['verify','sync']) assert.doesNotMatch(job(id), /== 'schedule'/);
+  assert.match(job('repair'), /github\.event_name == 'schedule' && vars\.ULTRON_COUNCIL_REMEDIATION_MODE != 'off'/);
+  assert.match(job('repair'), /github\.event_name == 'schedule' && 'council-autonomy' \|\| 'council-self-repair'/);
+  assert.match(job('repair'), /ULTRON_COORDINATOR_PRIVATE_KEY: \$\{\{ github\.event_name == 'schedule'/);
+  const lane=read('lane-ops-audit.yml');
+  const hold=lane.split('\n  council-hold-remediation:\n')[1].split(/\n  [\w-]+:\n/)[0];
+  assert.match(hold,/github\.workflow_ref == 'michaeljwilliams0123\/Ultron\.MW\/\.github\/workflows\/ultron-core\.yml@refs\/heads\/main'/);
+  assert.match(hold,/automatic:context\.eventName==='schedule'/);
   for (const file of workflows) {
     for (const [,version] of read(file).matchAll(/node-version:\s*['"]?([\d.]+)/g))
       assert.equal(version,'24',file);

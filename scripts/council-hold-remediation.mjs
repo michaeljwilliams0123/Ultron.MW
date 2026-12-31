@@ -11,7 +11,7 @@ function latestGate(inventory,pr){
  const gates=inventory.check_runs.filter(c=>c.name==='ultron/council-7of7'&&c.app?.id===APP&&c.head_sha===pr.head.sha);
  return gates.sort((a,b)=>b.id-a.id)[0]||null;
 }
-export async function sweepCouncilHolds({gh,mode='report-only',now=Date.now(),limit=5,prNumber=null}={}){
+export async function sweepCouncilHolds({gh,mode='report-only',now=Date.now(),limit=5,prNumber=null,automatic=false}={}){
  if(mode==='off')return [];
  const results=[];
  const prs=prNumber?[await gh.get('/pulls/'+prNumber)]:await gh.get('/pulls?state=open&base=main&per_page=100');
@@ -31,7 +31,7 @@ export async function sweepCouncilHolds({gh,mode='report-only',now=Date.now(),li
     results.push({pr:p.number,status:'legacy-hold',ownerRequired:risk.security,reason:'new trusted remediation evidence required; no writes'});
     continue;
    }
-   const entry={pr:p.number,route:plan.route,ownerRequired:plan.ownerRequired,status:'diagnosed',transientRoles:plan.transientRoles,dissentRoles:plan.dissentRoles,unavailableRoles:plan.unavailableRoles};
+   const entry={pr:p.number,route:plan.route,ownerRequired:plan.ownerRequired,status:'diagnosed',transientRoles:plan.transientRoles,dissentRoles:plan.dissentRoles,unavailableRoles:plan.unavailableRoles,evidenceRoles:plan.evidenceRoles};
    results.push(entry);
    if(writes>=Math.min(5,Math.max(0,limit))||mode!=='act')continue;
    // Immediately re-read exact PR and gate before any action.
@@ -53,12 +53,26 @@ export async function sweepCouncilHolds({gh,mode='report-only',now=Date.now(),li
     }
     const retry=selectCouncilRetry({pr:p,check,run,now,priorRetry});
     if(retry&&await current()){
+     // The run may have been retried between reading the check and taking action.
+     const freshRun=await gh.get('/actions/runs/'+retry.runId);
+     if(!selectCouncilRetry({pr:p,check,run:freshRun,now,priorRetry})){entry.status='superseded';continue;}
      writes++; // Count admission even if response is lost. Never retry in this pass.
-     await gh.post('/actions/runs/'+retry.runId+'/rerun',{});
-     entry.status='recheck-dispatched';continue;
+     let acknowledged=false;
+     try{await gh.post('/actions/runs/'+retry.runId+'/rerun',{});acknowledged=true;}catch{}
+     // Readback distinguishes an executed retry from a recommendation or lost ACK.
+     let observed;
+     try{observed=await gh.get('/actions/runs/'+retry.runId);}catch{}
+     const verified=observed?.id===retry.runId&&observed.workflow_id===416079861&&
+      observed.repository?.id===1424939667&&observed.repository?.full_name===REPO&&
+      observed.html_url===run.html_url&&observed.run_attempt===2&&['queued','in_progress','completed','requested','waiting','pending'].includes(observed.status);
+     entry.status=verified?'recheck-dispatched':acknowledged?'recheck-requested-unverified':'recheck-outcome-unknown';
+     entry.runId=retry.runId;entry.observedAttempt=verified?observed.run_attempt:null;continue;
     }
     if(run.status!=='completed'||now-Date.parse(check.completed_at)<15*60000){entry.status='retry-not-due';continue;}
    }
+   // Automatic delivery executes recoverable actions only. Terminal/owner
+   // cases stay on the original protected check; no new advisory issue spam.
+   if(automatic){entry.status='no-safe-automatic-action';continue;}
    const issue=councilRemediationIssue(plan);
    if(!issue)continue;
    // Durable, exact-head marker in bot-owned issues. Complete bounded history or no write.
