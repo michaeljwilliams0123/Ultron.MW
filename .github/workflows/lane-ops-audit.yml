@@ -1,6 +1,6 @@
 name: Ultron ops audit lane
 # Reef has a pinned workflow ID for PR evidence. The production pipeline
-# calls only the bounded repair path. Other tasks need an owner dispatch.
+# calls only bounded main repair or Council autonomy. Other tasks need an owner dispatch.
 on:
   pull_request:
     branches: [main]
@@ -16,7 +16,8 @@ on:
     secrets:
       ULTRON_COPILOT_ASSIGN_TOKEN:
         required: false
-      # Direct owner dispatch only. The production caller passes neither secret.
+      # Datadog is direct owner dispatch only. Coordinator is also used by
+      # the existing main schedule for the owner-opted PR sequence.
       ULTRON_DATADOG_API_KEY:
         required: false
       ULTRON_COORDINATOR_PRIVATE_KEY:
@@ -405,11 +406,14 @@ jobs:
     if: >-
       github.repository == 'michaeljwilliams0123/Ultron.MW' &&
       github.ref == 'refs/heads/main' &&
-      github.event_name == 'workflow_dispatch' &&
-      github.actor == 'michaeljwilliams0123' &&
-      github.actor_id == '308995719' &&
-      github.triggering_actor == 'michaeljwilliams0123' &&
-      inputs.ops_task == 'council-hold-remediation' &&
+      ((github.event_name == 'workflow_dispatch' &&
+        github.actor == 'michaeljwilliams0123' &&
+        github.actor_id == '308995719' &&
+        github.triggering_actor == 'michaeljwilliams0123' &&
+        inputs.ops_task == 'council-hold-remediation') ||
+       (github.event_name == 'schedule' &&
+        github.workflow_ref == 'michaeljwilliams0123/Ultron.MW/.github/workflows/ultron-core.yml@refs/heads/main' &&
+        inputs.ops_task == 'council-autonomy')) &&
       vars.ULTRON_SELF_REPAIR_MODE != 'off' &&
       vars.ULTRON_COUNCIL_REMEDIATION_MODE != 'off'
     environment: production
@@ -426,7 +430,7 @@ jobs:
         run: git config --global safe.bareRepository explicit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -436,7 +440,7 @@ jobs:
       - name: Reconcile exact-head Council holds
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
-          COUNCIL_REMEDIATION_MODE: ${{ vars.ULTRON_COUNCIL_REMEDIATION_MODE || 'report-only' }}
+          COUNCIL_REMEDIATION_MODE: ${{ vars.ULTRON_COUNCIL_REMEDIATION_MODE == 'act' && (github.event_name != 'schedule' || vars.ULTRON_SELF_REPAIR_MODE == 'act') && 'act' || 'report-only' }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -447,7 +451,8 @@ jobs:
               get:async p=>(await github.request('GET '+root+p)).data,
               post:async(p,b)=>(await github.request('POST '+root+p,b)).data
             };
-            const result=await sweepCouncilHolds({gh,mode:process.env.COUNCIL_REMEDIATION_MODE==='act'?'act':'report-only',limit:5});
+            if(context.eventName==='schedule'&&(await github.rest.repos.getBranch({owner:context.repo.owner,repo:context.repo.repo,branch:'main'})).data.commit.sha!==context.sha){core.notice('Main changed; defer to next Council wake.');return;}
+            const result=await sweepCouncilHolds({gh,mode:process.env.COUNCIL_REMEDIATION_MODE==='act'?'act':'report-only',limit:5,automatic:context.eventName==='schedule'});
             await core.summary.addHeading('Council hold remediation').addCodeBlock(JSON.stringify(result,null,2),'json').write();
 
   reap-stale-queued-runs:
@@ -502,11 +507,16 @@ jobs:
     if: >-
       github.repository == 'michaeljwilliams0123/Ultron.MW' &&
       github.ref == 'refs/heads/main' &&
-      github.event_name == 'workflow_dispatch' &&
-      github.actor == 'michaeljwilliams0123' &&
-      github.actor_id == '308995719' &&
-      github.triggering_actor == 'michaeljwilliams0123' &&
-      inputs.ops_task == 'sequenced-pr-refresh'
+      ((github.event_name == 'workflow_dispatch' &&
+        github.actor == 'michaeljwilliams0123' &&
+        github.actor_id == '308995719' &&
+        github.triggering_actor == 'michaeljwilliams0123' &&
+        inputs.ops_task == 'sequenced-pr-refresh') ||
+       (github.event_name == 'schedule' &&
+        github.workflow_ref == 'michaeljwilliams0123/Ultron.MW/.github/workflows/ultron-core.yml@refs/heads/main' &&
+        inputs.ops_task == 'council-autonomy' &&
+        vars.ULTRON_SELF_REPAIR_MODE == 'act' &&
+        vars.ULTRON_COUNCIL_REMEDIATION_MODE == 'act'))
     environment: production
     permissions:
       contents: read
@@ -521,7 +531,7 @@ jobs:
         run: git config --global safe.bareRepository explicit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Select next stale owner-opted PR
         id: plan
@@ -530,13 +540,16 @@ jobs:
           script: |
             const {pathToFileURL}=require('node:url');
             const path=require('node:path');
-            const {selectNextQueuedPr,planSequenceRefresh}=await import(pathToFileURL(path.join(process.env.GITHUB_WORKSPACE,'src/council-merge-sequence.mjs')).href);
+            const {selectNextQueuedPr,planSequenceRefresh,planAutomaticSequenceRefresh}=await import(pathToFileURL(path.join(process.env.GITHUB_WORKSPACE,'src/council-merge-sequence.mjs')).href);
             const {owner,repo}=context.repo;
             const main=(await github.rest.repos.getBranch({owner,repo,branch:'main'})).data.commit.sha;
             const prs=(await github.rest.pulls.list({owner,repo,state:'open',base:'main',per_page:100})).data;
             const next=selectNextQueuedPr(prs);
             const detail=next?(await github.rest.pulls.get({owner,repo,pull_number:next.number})).data:null;
-            const plan=planSequenceRefresh(detail,main);
+            const automatic=context.eventName==='schedule';
+            if(automatic&&main!==context.sha){core.notice('Main changed; no automatic refresh');return;}
+            const files=automatic&&detail?(await github.rest.pulls.listFiles({owner,repo,pull_number:detail.number,per_page:100})).data:null;
+            const plan=automatic?planAutomaticSequenceRefresh(detail,main,files):planSequenceRefresh(detail,main);
             core.notice(JSON.stringify(plan));
             core.setOutput('refresh',String(plan.state==='refresh'));
             if(plan.state==='refresh'){
@@ -568,7 +581,7 @@ jobs:
             if(process.env.APP_SLUG!=='ultron-coordinator')throw Error('Coordinator identity unavailable or mismatched');
             const {pathToFileURL}=require('node:url');
             const path=require('node:path');
-            const {selectNextQueuedPr,planSequenceRefresh}=await import(pathToFileURL(path.join(process.env.GITHUB_WORKSPACE,'src/council-merge-sequence.mjs')).href);
+            const {selectNextQueuedPr,planSequenceRefresh,planAutomaticSequenceRefresh}=await import(pathToFileURL(path.join(process.env.GITHUB_WORKSPACE,'src/council-merge-sequence.mjs')).href);
             const {owner,repo}=context.repo;
             const main=(await github.rest.repos.getBranch({owner,repo,branch:'main'})).data.commit.sha;
             const prs=(await github.rest.pulls.list({owner,repo,state:'open',base:'main',per_page:100})).data;
@@ -576,8 +589,27 @@ jobs:
             const number=Number(process.env.PR_NUMBER);
             if(next?.number!==number||main!==process.env.EXPECTED_MAIN){core.notice('Queue changed; no write');return;}
             const detail=(await github.rest.pulls.get({owner,repo,pull_number:number})).data;
-            const plan=planSequenceRefresh(detail,main);
-            if(plan.state!=='refresh'||plan.expectedHeadSha!==process.env.EXPECTED_HEAD){core.notice('Head or mergeability changed; no write');return;}
+            const automatic=context.eventName==='schedule';
+            if(automatic&&main!==context.sha){core.notice('Main changed; no automatic refresh');return;}
+            const files=automatic?(await github.rest.pulls.listFiles({owner,repo,pull_number:number,per_page:100})).data:null;
+            const fresh=(await github.rest.pulls.get({owner,repo,pull_number:number})).data;
+            const liveMain=(await github.rest.repos.getBranch({owner,repo,branch:'main'})).data.commit.sha;
+            if(fresh.head.sha!==detail.head.sha||fresh.base.sha!==detail.base.sha||liveMain!==main){core.notice('Head or base changed during inventory; no write');return;}
+            const plan=automatic?planAutomaticSequenceRefresh(fresh,main,files):planSequenceRefresh(fresh,main);
+            if(plan.state!=='refresh'||plan.expectedHeadSha!==process.env.EXPECTED_HEAD){core.notice('Head, risk or mergeability changed; no write');return;}
             const result=await github.rest.pulls.updateBranch({owner,repo,pull_number:number,expected_head_sha:plan.expectedHeadSha});
             if(result.status!==202)throw Error('unexpected update response '+result.status);
             core.notice('Accepted asynchronous branch refresh for #'+number+'; not a merge or CI receipt. Native PR synchronize will trigger Verify.');
+            // A 202 is admission only, never evidence of a completed mutation.
+            try{
+              const observed=(await github.rest.pulls.get({owner,repo,pull_number:number})).data;
+              if(observed.head.sha!==plan.expectedHeadSha&&observed.base.sha===main){
+                const commit=(await github.rest.repos.getCommit({owner,repo,ref:observed.head.sha})).data;
+                const parents=commit.parents.map(parent=>parent.sha);
+                if(parents.length===2&&parents.includes(main)&&parents.includes(plan.expectedHeadSha)){
+                  core.notice('Verified Council branch refresh: #'+number+' '+plan.expectedHeadSha+' -> '+observed.head.sha+'; still subject to native exact-head CI and merge rules.');
+                  return;
+                }
+              }
+            }catch{}
+            core.notice('Branch refresh readback pending; no completed update claimed.');

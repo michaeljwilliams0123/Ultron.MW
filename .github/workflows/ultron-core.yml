@@ -82,7 +82,8 @@ jobs:
     if: >-
       github.repository_id == '1424939667' && github.ref == 'refs/heads/main' &&
       vars.ULTRON_SELF_REPAIR_MODE != 'off' &&
-      ((github.event_name == 'workflow_run' &&
+      ((github.event_name == 'schedule' && vars.ULTRON_COUNCIL_REMEDIATION_MODE != 'off') ||
+       (github.event_name == 'workflow_run' &&
         github.event.workflow_run.workflow_id == 388875616 &&
         github.event.workflow_run.head_repository.id == 1424939667 &&
         github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' &&
@@ -90,7 +91,7 @@ jobs:
         contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion)) ||
        (github.event_name == 'workflow_dispatch' && inputs.mode == 'self-heal' &&
         github.actor_id == '308995719' && github.triggering_actor == 'michaeljwilliams0123'))
-    # Only the act job can use write permissions, after a read-only diagnosis.
+    # Callee jobs restrict writes to bounded main repair or scheduled Council actions.
     permissions:
       contents: write
       actions: write
@@ -99,7 +100,8 @@ jobs:
       checks: read
     uses: ./.github/workflows/lane-ops-audit.yml
     with:
-      ops_task: council-self-repair
+      ops_task: ${{ github.event_name == 'schedule' && 'council-autonomy' || 'council-self-repair' }}
       run_id: ${{ github.event_name == 'workflow_run' && format('{0}', github.event.workflow_run.id) || '' }}
     secrets:
-      ULTRON_COPILOT_ASSIGN_TOKEN: ${{ secrets.ULTRON_COPILOT_ASSIGN_TOKEN }}
+      ULTRON_COPILOT_ASSIGN_TOKEN: ${{ github.event_name != 'schedule' && secrets.ULTRON_COPILOT_ASSIGN_TOKEN || '' }}
+      ULTRON_COORDINATOR_PRIVATE_KEY: ${{ github.event_name == 'schedule' && vars.ULTRON_SELF_REPAIR_MODE == 'act' && vars.ULTRON_COUNCIL_REMEDIATION_MODE == 'act' && secrets.ULTRON_COORDINATOR_PRIVATE_KEY || '' }}

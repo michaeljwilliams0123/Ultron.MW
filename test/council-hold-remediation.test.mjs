@@ -45,21 +45,21 @@ test('investigation issue is exact head deduplicated and never a code execution 
 });
 
 import {sweepCouncilHolds} from '../scripts/council-hold-remediation.mjs';
-function fake({plan=planCouncilRemediation({result,receipt}),mode='act',existing=false,stale=false,attempt=1,prior=false}={}){
+function fake({plan=planCouncilRemediation({result,receipt}),mode='act',existing=false,stale=false,attempt=1,prior=false,ackLost=false,readbackLag=false,externalRetry=false,changedGate=null,wrongReadback=false,staleAfterRun=false}={}){
  const check={...gate,details_url:run.html_url,output:{text:JSON.stringify(plan)}};
- const calls=[];let freshReads=0;
+ const calls=[];let freshReads=0,runReads=0,inventoryReads=0,requested=false;
  const inventory={total_count:prior?2:1,check_runs:prior?[check,{...check,id:9,details_url:'https://github.com/michaeljwilliams0123/Ultron.MW/actions/runs/19'}]:[check]};
  const gh={
   async get(path){
    if(path.startsWith('/pulls?'))return [pr];
-   if(path==='/pulls/550'){freshReads++;return stale?{...pr,head:{...pr.head,sha:'c'.repeat(40)}}:pr;}
-   if(path.startsWith('/commits/'))return inventory;
-   if(path==='/actions/runs/20')return {...run,run_attempt:attempt};
+   if(path==='/pulls/550'){freshReads++;return stale||staleAfterRun&&runReads>=2?{...pr,head:{...pr.head,sha:'c'.repeat(40)}}:pr;}
+   if(path.startsWith('/commits/')){inventoryReads++;return changedGate&&inventoryReads>1?{total_count:1,check_runs:[{...check,...changedGate}]}:inventory;}
+   if(path==='/actions/runs/20'){runReads++;return {...run,...(requested&&wrongReadback?{workflow_id:7}:{}),run_attempt:requested&&!readbackLag||externalRetry&&runReads>1?2:attempt};}
    if(path==='/actions/runs/19')return {...run,id:19,run_attempt:2};
    if(path.startsWith('/issues?'))return existing?[{number:801,user:{id:41898282},body:councilRemediationIssue(plan).marker}]:[];
    throw Error('unexpected GET '+path);
   },
-  async post(path,body){calls.push({path,body});return {number:802};}
+  async post(path,body){calls.push({path,body});if(path.endsWith('/rerun')){requested=true;if(ackLost)throw Error('lost ACK');}return {number:802};}
  };
  return {gh,calls,mode};
 }
@@ -95,4 +95,67 @@ test('real provider rate-limit telemetry and advisory model dissent are correctl
  assert.equal(p.route,'retry-model');
  const all=planCouncilRemediation({result:{...result,securitySensitive:true},receipt:{modelReview:{results:{Builder:{source:'model',modelInvoked:true,verdict:'hold',disagreements:[]},Steward:{source:'model',modelInvoked:true,verdict:'hold',disagreements:[]}}}}});
  assert.deepEqual(all.dissentRoles,['Builder','Steward']);
+});
+
+test('missing CI or file context is evidence recovery, not a provider credential request',()=>{
+ for(const fallbackReason of ['ci-not-verified','file-context-incomplete']){
+  const p=planCouncilRemediation({result,receipt:{modelReview:{results:{Builder:{...models.Builder,fallbackReason}}}}});
+  assert.equal(p.route,'collect-evidence');
+  assert.deepEqual(p.evidenceRoles,['Builder']);
+  assert.deepEqual(p.unavailableRoles,[]);
+  assert.equal(p.authorization,'held');
+ }
+});
+test('actual dissent and material taint cannot be retried as missing evidence',()=>{
+ const missing={...result,reason:'incomplete-role-evidence'};
+ const dissent={modelReview:{results:{Builder:{source:'model',modelInvoked:true,verdict:'hold',disagreements:['material']}}}};
+ assert.equal(planCouncilRemediation({result:missing,receipt:dissent}).route,'investigate');
+ assert.equal(planCouncilRemediation({result:missing,receipt,taintEvidence:{schema:'ultron.council-taint-evidence.v1',sourceSha:sha,prNumber:550,reports:[{file:'src/runtime.mjs',status:'findings'}]}}).route,'investigate');
+});
+test('automatic recovery performs one genuine retry and reconciles a lost acknowledgement',async()=>{
+ for(const opts of [{},{ackLost:true}]){
+  const f=fake(opts);const r=await sweepCouncilHolds({gh:f.gh,mode:'act',automatic:true,now});
+  assert.equal(r[0].status,'recheck-dispatched');
+  assert.equal(r[0].observedAttempt,2);
+  assert.equal(f.calls.length,1);
+ }
+ const lag=fake({readbackLag:true});
+ const r=await sweepCouncilHolds({gh:lag.gh,mode:'act',automatic:true,now});
+ assert.equal(r[0].status,'recheck-requested-unverified');
+ assert.equal(lag.calls.length,1);
+});
+test('automatic delivery does not create advisory issues, repeat retries, or touch owner-only changes',async()=>{
+ for(const opts of [{attempt:2},{prior:true},{externalRetry:true},{plan:planCouncilRemediation({result:{...result,securitySensitive:true},receipt})}]){
+  const f=fake(opts);await sweepCouncilHolds({gh:f.gh,mode:'act',automatic:true,now});
+  assert.deepEqual(f.calls,[]);
+ }
+});
+
+test('old or inconsistent trusted routing cannot bypass material objections',()=>{
+ const plan=planCouncilRemediation({result,receipt});
+ for(const fields of [{dissentRoles:['Skeptic']},{evidenceGaps:[{file:'src/runtime.mjs',status:'findings'}]},{unavailableRoles:['Builder']},{dissentRoles:null}]){
+  const check={...gate,output:{text:JSON.stringify({...plan,...fields})},details_url:run.html_url};
+  assert.equal(selectCouncilRetry({pr,check,run,now}),null);
+ }
+});
+
+test('prewrite recheck rejects moved head after run lookup and same-id changed gate',async()=>{
+ const hold=planCouncilRemediation({result,receipt});
+ const changedPlan={...hold,route:'investigate',dissentRoles:['Skeptic']};
+ for(const opts of [{staleAfterRun:true},{changedGate:{conclusion:'success'}},
+   {changedGate:{output:{text:JSON.stringify(changedPlan)}}},{changedGate:{details_url:'https://github.com/michaeljwilliams0123/Ultron.MW/actions/runs/21'}}]){
+  const f=fake(opts);
+  const r=await sweepCouncilHolds({gh:f.gh,mode:'act',automatic:true,now});
+  assert.equal(r[0].status,'superseded');
+  assert.deepEqual(f.calls,[]);
+ }
+});
+test('readback is not a receipt when the provider returns a different run identity or loses the ACK',async()=>{
+ for(const opts of [{wrongReadback:true},{readbackLag:true,ackLost:true}]){
+  const f=fake(opts);
+  const r=await sweepCouncilHolds({gh:f.gh,mode:'act',automatic:true,now});
+  assert.equal(r[0].status,opts.ackLost?'recheck-outcome-unknown':'recheck-requested-unverified');
+  assert.equal(r[0].observedAttempt,null);
+  assert.equal(f.calls.length,1);
+ }
 });
