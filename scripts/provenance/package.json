@@ -10,6 +10,7 @@
   },
   "overrides": {
     "@sigstore/sign": "5.1.3",
-    "@sigstore/bundle": "5.0.1"
+    "@sigstore/bundle": "5.0.1",
+    "glob": "15.0.20"
   }
 }
