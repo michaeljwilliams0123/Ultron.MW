@@ -111,8 +111,16 @@ const BRAINS={
   Builder:{
     mandate:'Ship it: turn the request into a working change.',
     assess(c){
-      const spec=has(c.text,['acceptance','expected','should','must','add ','fix ','implement']);
-      const reasons=[spec?'The request states concrete behaviour to build.':'No concrete behaviour is stated; nothing to build against yet.'];
+      const proseSpec=has(c.text,['acceptance','expected','should','must','add ','fix ','implement']);
+      // A completed PR already has a concrete change and verified checks. Do
+      // not let wording alone veto build readiness. This is a role vote only;
+      // the trusted gate still requires its own authorization and evidence.
+      const evidenceSpec=c.exactHeadEvidence===true&&c.flags.security===false&&
+        c.flags.autonomy===false&&c.governor.conclusion==='proceed';
+      const spec=proseSpec||evidenceSpec;
+      const reasons=[proseSpec?'The request states concrete behaviour to build.':
+        evidenceSpec?'Trusted exact-head CI verifies a concrete PR change; missing request prose is not a build defect.':
+          'No concrete behaviour is stated; nothing to build against yet.'];
       const actions=[];
       if(spec&&!c.isPr)actions.push(act('branch.create','Start an implementation branch.',{branch:'ultron/council-builder-'+slugify(c.title)}));
       if(c.isPr)actions.push(act('pr.comment','Report build readiness on the exact head.'));
