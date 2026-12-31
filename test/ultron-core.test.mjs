@@ -35,6 +35,7 @@ test('reuse the single six-hour cadence for read-only audit and bounded Council 
   const hold=lane.split('\n  council-hold-remediation:\n')[1].split(/\n  [\w-]+:\n/)[0];
   assert.match(hold,/github\.workflow_ref == 'michaeljwilliams0123\/Ultron\.MW\/\.github\/workflows\/ultron-core\.yml@refs\/heads\/main'/);
   assert.match(hold,/automatic:context\.eventName==='schedule'/);
+  assert.match(hold,/COUNCIL_REMEDIATION_MODE == 'act' && \(github\.event_name != 'schedule' \|\| vars\.ULTRON_SELF_REPAIR_MODE == 'act'\)/);
   for (const file of workflows) {
     for (const [,version] of read(file).matchAll(/node-version:\s*['"]?([\d.]+)/g))
       assert.equal(version,'24',file);

@@ -91,7 +91,7 @@ jobs:
         contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion)) ||
        (github.event_name == 'workflow_dispatch' && inputs.mode == 'self-heal' &&
         github.actor_id == '308995719' && github.triggering_actor == 'michaeljwilliams0123'))
-    # Only the act job can use write permissions, after a read-only diagnosis.
+    # Callee jobs restrict writes to bounded main repair or scheduled Council actions.
     permissions:
       contents: write
       actions: write
@@ -104,4 +104,4 @@ jobs:
       run_id: ${{ github.event_name == 'workflow_run' && format('{0}', github.event.workflow_run.id) || '' }}
     secrets:
       ULTRON_COPILOT_ASSIGN_TOKEN: ${{ github.event_name != 'schedule' && secrets.ULTRON_COPILOT_ASSIGN_TOKEN || '' }}
-      ULTRON_COORDINATOR_PRIVATE_KEY: ${{ github.event_name == 'schedule' && secrets.ULTRON_COORDINATOR_PRIVATE_KEY || '' }}
+      ULTRON_COORDINATOR_PRIVATE_KEY: ${{ github.event_name == 'schedule' && vars.ULTRON_SELF_REPAIR_MODE == 'act' && vars.ULTRON_COUNCIL_REMEDIATION_MODE == 'act' && secrets.ULTRON_COORDINATOR_PRIVATE_KEY || '' }}
