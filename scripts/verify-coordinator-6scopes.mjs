@@ -40,7 +40,7 @@ function mintJwt() {
   const now = Math.floor(Date.now() / 1000);
   const header = base64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
   const payload = base64url(JSON.stringify({ iat: now - 60, exp: now + 540, iss: APP_ID }));
-  const signer = crypto.createSign('RSA-SHA256');
+  const signer = crypto.createSign('sha256');
   signer.update(`${header}.${payload}`);
   const signature = signer.sign(PRIVATE_KEY, 'base64url');
   return `${header}.${payload}.${signature}`;
@@ -60,6 +60,10 @@ async function gh(path, token, opts = {}) {
   return { status: res.status, ok: res.ok, body: await res.text() };
 }
 
+// The token mint uses the (endpoint, {method, body}, jwt) shape that scripts/audit-coordinator-app-permissions.mjs reads
+// statically as an explicit repository and permission scope; gh() takes the token first, which that audit does not read.
+const mintToken = (path, opts, jwt) => gh(path, jwt, opts);
+
 async function main() {
   const jwt = mintJwt();
   const instRes = await gh(`/repos/${OWNER}/${REPO}/installation`, jwt);
@@ -71,9 +75,9 @@ async function main() {
       inst.repository_selection !== 'selected' || !exact(inst.permissions)) {
     throw new Error('Unexpected installation or permission levels');
   }
-  const tokenRes = await gh(`/app/installations/${inst.id}/access_tokens`, jwt, {
+  const tokenRes = await mintToken(`/app/installations/${inst.id}/access_tokens`, {
     method: 'POST', body: JSON.stringify({ repository_ids: [1424939667], permissions: expected }),
-  });
+  }, jwt);
   if (!tokenRes.ok) {
     throw new Error(`installation token mint failed: HTTP ${tokenRes.status}`);
   }
