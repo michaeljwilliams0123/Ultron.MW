@@ -26,6 +26,7 @@ const REQUEST_SOURCES = {
     permissions: { binding: 'permissions', policy: 'Mahoraga action and readback permission profiles' },
   },
   'scripts/verify-admin-operator.mjs': { app: 'Admin Operator', count: 2 },
+  'scripts/verify-coordinator-6scopes.mjs': { app: COORDINATOR },
   'scripts/verify-secondary-admin.mjs': { app: 'Secondary Admin' },
   'src/admin-sandbox-runtime.mjs': { app: 'Admin Operator' },
   'src/computer/github-app-operator.mjs': {

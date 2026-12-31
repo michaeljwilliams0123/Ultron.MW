@@ -9,12 +9,18 @@ import { APP, REPO, canary } from './helpers/github-branch-canary-fixture.mjs';
 test('inventories direct requests and workflow steps individually', () => {
   const report = auditCoordinatorAppPermissions();
   assert.equal(report.ok, true, JSON.stringify(report.findings));
-  assert.equal(report.inventoriedCount, 19);
+  assert.equal(report.inventoriedCount, 20);
   const readBroker=report.inventory.find(({file})=>file==='cloud/hatchable/lib/github-app-read-broker.js');
   assert.equal(readBroker.app,'Coordinator');
   assert.deepEqual(readBroker.repositoryScope,{kind:'repository_ids',values:[1424939667]});
   assert.deepEqual(readBroker.permissionSets,[{
     metadata:'read',contents:'read',pull_requests:'read',actions:'read',checks:'read'
+  }]);
+  const sixScopes=report.inventory.find(({file})=>file==='scripts/verify-coordinator-6scopes.mjs');
+  assert.equal(sixScopes.app,'Coordinator');
+  assert.deepEqual(sixScopes.repositoryScope,{kind:'repository_ids',values:[1424939667]});
+  assert.deepEqual(sixScopes.permissionSets,[{
+    metadata:'read',checks:'read',actions:'write',contents:'write',issues:'write',pull_requests:'write'
   }]);
   const steps = report.inventory.filter(({ file, app }) => file.startsWith('.github/') && app === 'Coordinator');
   assert.deepEqual(steps.map(({ site, repositoryScope, permissionSets }) => ({ site, repositoryScope, permissionSets })), [
@@ -141,4 +147,45 @@ test('flags a workflow token targeted outside the reviewed repository owner', (t
   assert.ok(report.findings.some(
     ({ file: candidate, reason }) => candidate === file && reason === 'missing-repository-scope',
   ));
+});
+
+// The 6-scope verifier's gh(path, token, options) helper put the token before its options, a shape requestPayload()
+// does not read. Its mint now uses (endpoint, {method, body}, jwt); a request the audit cannot resolve statically,
+// or that is not a POST, must stay a finding rather than be assumed scoped.
+test('flags a reviewed mint unless a POST body statically names its repository and permissions', (t) => {
+  const file = 'scripts/verify-coordinator-6scopes.mjs';
+  const endpoint = '`/app/installations/${id}/access_tokens`';
+  const scoped = 'repository_ids: [1424939667], permissions: expected';
+  const request = (body, method = 'POST') => `{ method: '${method}', body: JSON.stringify({ ${body} }) }`;
+  const audit = (call) => auditFixture(t, file, [
+    "const expected = { metadata: 'read', contents: 'write' };",
+    'async function main(id, jwt) {',
+    '  await ' + call + ';',
+    '}',
+  ].join('\n'));
+  const reasons = (report) => report.findings.filter((item) => item.file === file).map(({ reason }) => reason).sort();
+
+  const resolved = audit(`mintToken(${endpoint}, ${request(scoped)}, jwt)`);
+  assert.deepEqual(reasons(resolved), []);
+  const site = resolved.inventory.find((item) => item.file === file);
+  assert.deepEqual(site.repositoryScope, { kind: 'repository_ids', values: [1424939667] });
+  assert.deepEqual(site.permissionSets, [{ metadata: 'read', contents: 'write' }]);
+
+  assert.deepEqual(reasons(audit(`mintToken(${endpoint}, ${request('permissions: expected')}, jwt)`)), ['missing-repository-scope']);
+  assert.deepEqual(reasons(audit(`mintToken(${endpoint}, ${request('repository_ids: [1424939667]')}, jwt)`)), ['missing-permissions-scope']);
+  const unreadable = ['missing-permissions-scope', 'missing-repository-scope'];
+  assert.deepEqual(reasons(audit(`gh(${endpoint}, jwt, ${request(scoped)})`)), unreadable);
+  assert.deepEqual(reasons(audit(`mintToken(${endpoint}, ${request(scoped, 'GET')}, jwt)`)), unreadable);
+
+  // The allowlist entry stays narrow: exactly one mint site, and no permissions binding that could vouch for a body
+  // the audit cannot resolve.
+  const mint = `mintToken(${endpoint}, ${request(scoped)}, jwt)`;
+  assert.deepEqual(reasons(audit(`${mint}; await ${mint}`)), ['unexpected-mint-site-count']);
+  const unresolved = auditFixture(t, file, [
+    "const expected = JSON.parse('{}');",
+    'async function main(id, jwt) {',
+    '  await ' + mint + ';',
+    '}',
+  ].join('\n'));
+  assert.deepEqual(reasons(unresolved), ['missing-permissions-scope']);
 });
