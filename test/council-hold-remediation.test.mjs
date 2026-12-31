@@ -45,16 +45,16 @@ test('investigation issue is exact head deduplicated and never a code execution 
 });
 
 import {sweepCouncilHolds} from '../scripts/council-hold-remediation.mjs';
-function fake({plan=planCouncilRemediation({result,receipt}),mode='act',existing=false,stale=false,attempt=1,prior=false,ackLost=false,readbackLag=false,externalRetry=false}={}){
+function fake({plan=planCouncilRemediation({result,receipt}),mode='act',existing=false,stale=false,attempt=1,prior=false,ackLost=false,readbackLag=false,externalRetry=false,changedGate=null,wrongReadback=false,staleAfterRun=false}={}){
  const check={...gate,details_url:run.html_url,output:{text:JSON.stringify(plan)}};
- const calls=[];let freshReads=0,runReads=0,requested=false;
+ const calls=[];let freshReads=0,runReads=0,inventoryReads=0,requested=false;
  const inventory={total_count:prior?2:1,check_runs:prior?[check,{...check,id:9,details_url:'https://github.com/michaeljwilliams0123/Ultron.MW/actions/runs/19'}]:[check]};
  const gh={
   async get(path){
    if(path.startsWith('/pulls?'))return [pr];
-   if(path==='/pulls/550'){freshReads++;return stale?{...pr,head:{...pr.head,sha:'c'.repeat(40)}}:pr;}
-   if(path.startsWith('/commits/'))return inventory;
-   if(path==='/actions/runs/20'){runReads++;return {...run,run_attempt:requested&&!readbackLag||externalRetry&&runReads>1?2:attempt};}
+   if(path==='/pulls/550'){freshReads++;return stale||staleAfterRun&&runReads>=2?{...pr,head:{...pr.head,sha:'c'.repeat(40)}}:pr;}
+   if(path.startsWith('/commits/')){inventoryReads++;return changedGate&&inventoryReads>1?{total_count:1,check_runs:[{...check,...changedGate}]}:inventory;}
+   if(path==='/actions/runs/20'){runReads++;return {...run,...(requested&&wrongReadback?{workflow_id:7}:{}),run_attempt:requested&&!readbackLag||externalRetry&&runReads>1?2:attempt};}
    if(path==='/actions/runs/19')return {...run,id:19,run_attempt:2};
    if(path.startsWith('/issues?'))return existing?[{number:801,user:{id:41898282},body:councilRemediationIssue(plan).marker}]:[];
    throw Error('unexpected GET '+path);
@@ -136,5 +136,26 @@ test('old or inconsistent trusted routing cannot bypass material objections',()=
  for(const fields of [{dissentRoles:['Skeptic']},{evidenceGaps:[{file:'src/runtime.mjs',status:'findings'}]},{unavailableRoles:['Builder']},{dissentRoles:null}]){
   const check={...gate,output:{text:JSON.stringify({...plan,...fields})},details_url:run.html_url};
   assert.equal(selectCouncilRetry({pr,check,run,now}),null);
+ }
+});
+
+test('prewrite recheck rejects moved head after run lookup and same-id changed gate',async()=>{
+ const hold=planCouncilRemediation({result,receipt});
+ const changedPlan={...hold,route:'investigate',dissentRoles:['Skeptic']};
+ for(const opts of [{staleAfterRun:true},{changedGate:{conclusion:'success'}},
+   {changedGate:{output:{text:JSON.stringify(changedPlan)}}},{changedGate:{details_url:'https://github.com/michaeljwilliams0123/Ultron.MW/actions/runs/21'}}]){
+  const f=fake(opts);
+  const r=await sweepCouncilHolds({gh:f.gh,mode:'act',automatic:true,now});
+  assert.equal(r[0].status,'superseded');
+  assert.deepEqual(f.calls,[]);
+ }
+});
+test('readback is not a receipt when the provider returns a different run identity or loses the ACK',async()=>{
+ for(const opts of [{wrongReadback:true},{readbackLag:true,ackLost:true}]){
+  const f=fake(opts);
+  const r=await sweepCouncilHolds({gh:f.gh,mode:'act',automatic:true,now});
+  assert.equal(r[0].status,opts.ackLost?'recheck-outcome-unknown':'recheck-requested-unverified');
+  assert.equal(r[0].observedAttempt,null);
+  assert.equal(f.calls.length,1);
  }
 });

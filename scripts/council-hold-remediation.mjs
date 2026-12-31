@@ -37,7 +37,10 @@ export async function sweepCouncilHolds({gh,mode='report-only',now=Date.now(),li
    // Immediately re-read exact PR and gate before any action.
    async function current(){
     const [fresh,inv]=await Promise.all([gh.get('/pulls/'+p.number),gh.get(path)]);
-    return fresh.state==='open'&&fresh.base?.ref==='main'&&fresh.base.repo?.id===1424939667&&fresh.head?.repo?.id===1424939667&&sameRemediationHead(p,fresh)&&latestGate(inv,fresh)?.id===check.id;
+    const latest=latestGate(inv,fresh);
+    return fresh.state==='open'&&fresh.base?.ref==='main'&&fresh.base.repo?.id===1424939667&&fresh.head?.repo?.id===1424939667&&sameRemediationHead(p,fresh)&&
+      latest?.id===check.id&&latest.details_url===check.details_url&&latest.completed_at===check.completed_at&&
+      latest.output?.text===check.output?.text&&!!readRemediationCheck(latest,fresh);
    }
    const match=runUrl.exec(check.details_url||'');
    if(['retry-model','collect-evidence'].includes(plan.route)&&match){
@@ -49,13 +52,14 @@ export async function sweepCouncilHolds({gh,mode='report-only',now=Date.now(),li
      const oldMatch=runUrl.exec(old.details_url||'');
      if(!oldMatch||oldMatch[1]===match[1])continue;
      const prev=await gh.get('/actions/runs/'+oldMatch[1]);
-     if(prev.run_attempt>=2)priorRetry=true;
+     if(prev?.id!==Number(oldMatch[1])||prev.workflow_id!==416079861||prev.repository?.id!==1424939667||
+        prev.repository?.full_name!==REPO||prev.html_url!==old.details_url||!Number.isSafeInteger(prev.run_attempt)||prev.run_attempt!==1)priorRetry=true;
     }
     const retry=selectCouncilRetry({pr:p,check,run,now,priorRetry});
-    if(retry&&await current()){
+    if(retry){
      // The run may have been retried between reading the check and taking action.
      const freshRun=await gh.get('/actions/runs/'+retry.runId);
-     if(!selectCouncilRetry({pr:p,check,run:freshRun,now,priorRetry})){entry.status='superseded';continue;}
+     if(!selectCouncilRetry({pr:p,check,run:freshRun,now,priorRetry})||!await current()){entry.status='superseded';continue;}
      writes++; // Count admission even if response is lost. Never retry in this pass.
      let acknowledged=false;
      try{await gh.post('/actions/runs/'+retry.runId+'/rerun',{});acknowledged=true;}catch{}
