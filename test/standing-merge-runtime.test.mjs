@@ -11,7 +11,7 @@ const sha=c=>c.repeat(40),digest=s=>createHash('sha256').update(s).digest('hex')
 const HEAD=sha('a'),BASE=sha('b'),TREE=sha('c'),BEFORE=sha('d'),MERGED=sha('e');
 const repo={id:REPO_ID,full_name:REPO},credential='owner-test-credential-001';
 const time=ms=>new Date(Date.now()+ms).toISOString();
-async function setup(){
+async function setup({unlimited=false}={}){
  const db=new PGlite();
  await db.exec(`CREATE SCHEMA migration_archive; CREATE ROLE ultron_cutover_archive_reader;
  CREATE TABLE brain_owner_passkeys(credential_id text PRIMARY KEY,revoked_at timestamptz);
@@ -26,8 +26,8 @@ async function setup(){
  const publicJwk=await webcrypto.subtle.exportKey('jwk',key.publicKey);
  const policy={schema:'ultron.merge-standing-policy.v2',policyId:'smp-routine-test-001',policyVersion:1,ownerCredentialId:credential,
   repository:REPO,repositoryId:REPO_ID,branchRef:'refs/heads/main',operation:'github.pull_request.squash',
-  delegateAppId:5633654,gateAppId:5765239,notBefore:time(-60000),expiresAt:time(86400000),stopVersion:11,
-  profileVersion:16,maxCostUsd:0,maxRiskTier:2,dailyMergeLimit:2};
+  delegateAppId:5633654,gateAppId:5765239,notBefore:time(-60000),expiresAt:unlimited?null:time(86400000),stopVersion:11,
+  profileVersion:16,maxCostUsd:0,maxRiskTier:2,dailyMergeLimit:unlimited?null:2};
  const prepared=prepareRoutineMergePolicy(policy);
  assert.equal(prepared.ok,true);
  const payload=JSON.stringify({schema:'ultron.security-grant.v1',issuer:'ultron-owner-authority',audience:'ultron-cloud-brain',
@@ -144,5 +144,28 @@ test('native transport downscopes two tokens and sends protected squash with no 
    appPrivateKey:privateKey,protectionReadToken:'mock-protection',fetchImpl});
   assert.equal(result.ok,true);assert.equal(base.calls(),1);
   assert.equal(requests.filter(x=>x.path.endsWith('/merge')).length,1);
+ }finally{await f.db.close();}
+});
+
+test('indefinite standing policy has no daily cap: ordinal 12 is admitted, and remains revocable',async()=>{
+ const f=await setup({unlimited:true});try{
+  const p=prepareRoutineMergePolicy(f.policy);
+  assert.equal(p.policy.expiresAt,null);assert.equal(p.policy.dailyMergeLimit,null);
+  assert.equal(prepareRoutineMergePolicy(f.policy,{now:Date.now()+100*365*86400000}).ok,true);
+  assert.notEqual(prepareRoutineMergePolicy({...f.policy,dailyMergeLimit:10}).digest,p.digest);
+  assert.equal(prepareRoutineMergePolicy({...f.policy,expiresAt:undefined}).ok,false);
+  assert.equal((await activateRoutineMergePolicy(f)).ok,true);
+  const record=(await f.db.query('SELECT expires_at,daily_merge_limit FROM delegated_enrollment_activations')).rows[0];
+  assert.deepEqual(record,{expires_at:null,daily_merge_limit:null});
+  // Historical attempts still count in the audit ledger, but do not gate this policy.
+  await f.db.query(`INSERT INTO merge_queue_leases(lease_id,repo,pr_number,head_sha,base_sha,activation_id,idempotency_key,status,daily_sequence_no,lease_expires_at)
+   SELECT 'prior-'||i,$2,100+i,$3,$4,$1,'prior-key-'||i,'aborted',i,clock_timestamp()+interval '1 minute' FROM generate_series(1,11) i`,
+   [f.policy.policyId,REPO,HEAD,BASE]);
+  const transport=fixture();
+  const result=await executeRoutineStandingMerge({...f,...transport,activationId:f.policy.policyId,prNumber:42});
+  assert.equal(result.ok,true);assert.equal(transport.calls(),1);
+  assert.equal((await f.db.query("SELECT daily_sequence_no FROM merge_queue_leases WHERE status='committed'")).rows[0].daily_sequence_no,12);
+  await f.db.query('UPDATE brain_runtime_control SET paused=true,version=12');
+  assert.equal((await executeRoutineStandingMerge({...f,...fixture(),activationId:f.policy.policyId,prNumber:42})).reason,'no-active-signed-policy');
  }finally{await f.db.close();}
 });

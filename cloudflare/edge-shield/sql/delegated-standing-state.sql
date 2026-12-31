@@ -40,15 +40,23 @@ CREATE TABLE IF NOT EXISTS public.delegated_enrollment_activations (
     CHECK (scope = 'tier0-2-routine'),
   max_risk_tier SMALLINT NOT NULL
     CHECK (max_risk_tier BETWEEN 0 AND 2),
-  daily_merge_limit SMALLINT NOT NULL DEFAULT 10
+  daily_merge_limit SMALLINT
     CHECK (daily_merge_limit BETWEEN 1 AND 50),
   activated_by TEXT NOT NULL
     CHECK (activated_by = 'owner:michaeljwilliams0123'),
   activated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  expires_at TIMESTAMPTZ NOT NULL,
+  expires_at TIMESTAMPTZ,
   CONSTRAINT delegated_enrollment_activations_window_valid
     CHECK (expires_at > activated_at)
 );
+
+-- NULL is explicitly signed as unlimited; a missing or unsigned JSON field
+-- cannot activate because the runtime revalidates the exact signed policy.
+-- Existing finite legacy rows remain unchanged.
+ALTER TABLE public.delegated_enrollment_activations
+ ALTER COLUMN daily_merge_limit DROP NOT NULL,
+ ALTER COLUMN daily_merge_limit DROP DEFAULT,
+ ALTER COLUMN expires_at DROP NOT NULL;
 
 -- V2 records explicitly bind the existing signed owner grant to the standing
 -- policy, current owner profile and stop fence. Legacy rows stay inert.
@@ -91,7 +99,7 @@ CREATE TRIGGER delegated_enrollment_revocations_append_only_trg
   BEFORE UPDATE OR DELETE ON public.delegated_enrollment_revocations
   FOR EACH ROW EXECUTE FUNCTION public.delegated_append_only_guard();
 
--- Serialized merge-queue leases with daily limit tracking and idempotent retry deduplication.
+-- Serialized merge-queue leases with daily attempt telemetry and retry deduplication.
 CREATE TABLE IF NOT EXISTS public.merge_queue_leases (
   lease_id TEXT PRIMARY KEY,
   repo TEXT NOT NULL
@@ -166,7 +174,7 @@ SELECT
         AND profile.version=a.profile_version AND profile.max_paid_cents=0
         AND jsonb_exists(profile.allowed_operations,'pr.squash.merge')
         AND c.version=a.stop_version AND NOT c.paused)
-    AND a.expires_at > clock_timestamp()
+    AND (a.expires_at IS NULL OR a.expires_at > clock_timestamp())
   ) AS active,
   (
     SELECT count(*)::integer

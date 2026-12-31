@@ -17,7 +17,7 @@ const profileScope=`p.id=1 AND p.owner='michaeljwilliams0123' AND p.preset='rele
  AND c.id=1 AND NOT c.paused`;
 const liveScope=`${profileScope} AND p.version=a.profile_version AND c.version=a.stop_version
  AND k.revoked_at IS NULL AND a.delegate_app_id=5633654
- AND a.expires_at>clock_timestamp()
+ AND (a.expires_at IS NULL OR a.expires_at>clock_timestamp())
  AND NOT EXISTS(SELECT 1 FROM delegated_enrollment_revocations r WHERE r.activation_id=a.activation_id)
  AND NOT EXISTS(SELECT 1 FROM delegated_enrollment_activations n WHERE n.policy_version>a.policy_version)`;
 const joins=`FROM delegated_enrollment_activations a
@@ -49,7 +49,7 @@ export async function activateRoutineMergePolicy({db,policy,envelope,publicJwk}=
    JOIN brain_runtime_control c ON c.id=1 JOIN brain_owner_passkeys k ON k.credential_id=$8
    WHERE ${profileScope} AND p.version=$9 AND c.version=$10 AND k.revoked_at IS NULL
     AND $7::timestamptz>clock_timestamp() AND $11::timestamptz<=clock_timestamp()
-    AND $12::timestamptz>clock_timestamp()
+    AND ($12::timestamptz IS NULL OR $12::timestamptz>clock_timestamp())
     AND NOT EXISTS(SELECT 1 FROM delegated_enrollment_activations WHERE policy_version>=$13)
    FOR SHARE OF p,c,k
   ), grant_row AS (
@@ -82,8 +82,8 @@ async function readActive(db,publicJwk,id){
   iso(row.grant_expires_at)!==iso(grant.expiresAt)||row.activation_id!==p.policy.policyId||
   row.credential_id!==p.policy.ownerCredentialId||Number(row.policy_version)!==p.policy.policyVersion||
   Number(row.profile_version)!==p.policy.profileVersion||Number(row.stop_version)!==p.policy.stopVersion||
-  iso(row.expires_at)!==p.policy.expiresAt||Number(row.max_risk_tier)!==p.policy.maxRiskTier||
-  Number(row.daily_merge_limit)!==p.policy.dailyMergeLimit)return null;
+  (row.expires_at===null?null:iso(row.expires_at))!==p.policy.expiresAt||Number(row.max_risk_tier)!==p.policy.maxRiskTier||
+  (row.daily_merge_limit===null?null:Number(row.daily_merge_limit))!==p.policy.dailyMergeLimit)return null;
  return p;
 }
 
@@ -154,7 +154,7 @@ async function reserve(db,p,e){
  INSERT INTO merge_queue_leases(lease_id,repo,pr_number,head_sha,base_sha,activation_id,idempotency_key,
   daily_sequence_no,lease_expires_at,inventory_digest,head_tree_sha,gate_check_id,actor_app_id)
  SELECT $4,$3,$5,$6,$7,activation_id,$8,seq,clock_timestamp()+interval '5 minutes',$9,$10,$11,5633654
- FROM authority CROSS JOIN usage WHERE seq<=daily_merge_limit
+ FROM authority CROSS JOIN usage WHERE daily_merge_limit IS NULL OR seq<=daily_merge_limit
  ON CONFLICT DO NOTHING RETURNING lease_id`,[p.policy.policyId,p.digest,REPO,id,e.prNumber,e.head,e.base,key,e.digest,e.tree,e.gateId]);
  return responseRows(result)[0]?.lease_id||null;
 }
@@ -199,7 +199,7 @@ export async function executeRoutineStandingMerge({db,publicJwk,activationId,prN
   const e=await candidate(read,prNumber,p.policy);
   if(!e)return deny('candidate-not-routine-and-current');
   id=await reserve(db,p,e);
-  if(!id)return deny('lease-unavailable-or-cap-reached');
+  if(!id)return deny('lease-unavailable-or-explicit-cap-reached');
   const again=await readActive(db,publicJwk,activationId);
   if(!again||again.digest!==p.digest||!same(e,await candidate(read,prNumber,p.policy))||
    !hasStandingMergeProtection(await readProtection())||!validActor(await readActor())){

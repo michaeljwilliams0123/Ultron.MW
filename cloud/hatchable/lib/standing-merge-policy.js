@@ -73,7 +73,8 @@ export const ROUTINE_MERGE_DELEGATE_APP_ID=5633654;
 export const ROUTINE_MERGE_ACTOR='github-app:ultron-coordinator';
 const routineFields=['schema','policyId','policyVersion','ownerCredentialId','repository','repositoryId','branchRef','operation','delegateAppId','gateAppId','notBefore','expiresAt','stopVersion','profileVersion','maxCostUsd','maxRiskTier','dailyMergeLimit'];
 /** V1's fixed batch remains disabled enrollment evidence. V2 is a bounded
- * standing scope for future routine heads; its proposal is not authority.
+ * standing scope for future routine heads; null expiry and quota explicitly
+ * mean no calendar limit or daily cap. Its proposal is not authority.
  * A separately authenticated owner grant must name this exact digest. */
 export function prepareRoutineMergePolicy(policy,{now=Date.now()}={}){
  if(!exactFields(policy,routineFields)||policy.schema!==ROUTINE_MERGE_SCHEMA)return denied('routine-policy-schema-invalid');
@@ -84,14 +85,14 @@ export function prepareRoutineMergePolicy(policy,{now=Date.now()}={}){
   policy.branchRef!==CANONICAL_BRANCH_REF||policy.operation!==OPERATION||
   policy.delegateAppId!==ROUTINE_MERGE_DELEGATE_APP_ID||policy.gateAppId!==CANONICAL_COUNCIL_APP_ID)return denied('routine-policy-scope-invalid');
  if(policy.maxCostUsd!==0||!Number.isSafeInteger(policy.maxRiskTier)||policy.maxRiskTier<0||policy.maxRiskTier>2||
-  !positive(policy.dailyMergeLimit)||policy.dailyMergeLimit>10)return denied('routine-policy-cap-invalid');
- const start=timestamp(policy.notBefore),end=timestamp(policy.expiresAt);
- if(!Number.isFinite(now)||!Number.isFinite(start)||!Number.isFinite(end)||end<=start||end-start>31*DAY||
-  now<start||now>=end)return denied('routine-policy-window-invalid');
+  (policy.dailyMergeLimit!==null&&(!positive(policy.dailyMergeLimit)||policy.dailyMergeLimit>50)))return denied('routine-policy-cap-invalid');
+ const start=timestamp(policy.notBefore),end=policy.expiresAt===null?null:timestamp(policy.expiresAt);
+ if(!Number.isFinite(now)||!Number.isFinite(start)||now<start||
+  (end!==null&&(!Number.isFinite(end)||end<=start||now>=end)))return denied('routine-policy-window-invalid');
  const canonical={schema:ROUTINE_MERGE_SCHEMA,policyId:policy.policyId,policyVersion:policy.policyVersion,
   ownerCredentialId:policy.ownerCredentialId,repository:CANONICAL_REPO,repositoryId:CANONICAL_REPO_ID,
   branchRef:CANONICAL_BRANCH_REF,operation:OPERATION,delegateAppId:ROUTINE_MERGE_DELEGATE_APP_ID,
-  gateAppId:CANONICAL_COUNCIL_APP_ID,notBefore:new Date(start).toISOString(),expiresAt:new Date(end).toISOString(),
+  gateAppId:CANONICAL_COUNCIL_APP_ID,notBefore:new Date(start).toISOString(),expiresAt:end===null?null:new Date(end).toISOString(),
   stopVersion:policy.stopVersion,profileVersion:policy.profileVersion,maxCostUsd:0,maxRiskTier:policy.maxRiskTier,dailyMergeLimit:policy.dailyMergeLimit};
  const digest=createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
  const request=Object.freeze({actor:ROUTINE_MERGE_ACTOR,objectiveId:canonical.policyId,
