@@ -5,7 +5,7 @@ import {verifyCouncilExecutionReceipt} from '../src/council-app-identities.mjs';
 import {COUNCIL_APP_ROLES,authenticateCouncilAppActor,decideCouncilAction}
   from '../src/council-app-identities.mjs';
 import {councilMemberIdentity,assessCouncil,memberCredentials,appJwt,
-  executeMemberAction,probeCouncilEffect,mintInstallationToken,verifyCouncilActionTarget,memberIdentityState,COUNCIL_ABILITIES,memberAbilityAdmission} from '../src/council-members.mjs';
+  executeMemberAction,probeCouncilEffect,mintInstallationToken,verifyCouncilActionTarget,memberIdentityState,COUNCIL_ABILITIES,memberAbilityAdmission, assessAsMember} from '../src/council-members.mjs';
 
 const SHA='a'.repeat(40);
 const ctx=over=>({title:'Fix login',body:'Must add a test. Expected: login works. acceptance below.',
@@ -406,4 +406,42 @@ test('mintInstallationToken always requests explicit least-privilege permissions
     url.includes('/repos/')?{ok:true,json:async()=>({id:123,app_id:7})}:
       {ok:true,json:async()=>({token:'escalated',repositories:[{full_name:'michaeljwilliams0123/Ultron.MW'}],permissions:{metadata:'read',administration:'write'}})}),
   /council-token-permissions-escalated/);
+});
+
+test('Skeptic treats complete docs-only changed-file inventory as docsOnly even without literal doc keywords (#944)', () => {
+  const prContext = {
+    upstreamInventoryComplete: true,
+    filesObserved: 1,
+    observedFiles: [{ path: 'README.md', status: 'modified', tag: 'docs' }]
+  };
+  const skeptic = assessAsMember('Skeptic', {
+    title: 'Rewrite the README as a guide to using and developing Ultron',
+    body: 'Clearer onboarding guide.',
+    isPr: true,
+    itemNumber: 943,
+    flags: { security: false, multiFile: false },
+    governorPosition: { conclusion: 'proceed', confidence: 0.85, unknowns: [] },
+    prContext
+  });
+  assert.equal(skeptic.verdict, 'proceed');
+  assert.ok(skeptic.reasons.some(r => r.includes('Docs-only')));
+
+  // Fail closed when any non-doc file is present in inventory
+  const mixed = assessAsMember('Skeptic', {
+    title: 'Rewrite the README',
+    body: 'Docs update plus helper tweak.',
+    isPr: true,
+    itemNumber: 943,
+    flags: { security: false, multiFile: true },
+    governorPosition: { conclusion: 'proceed', confidence: 0.85, unknowns: [] },
+    prContext: {
+      upstreamInventoryComplete: true,
+      filesObserved: 2,
+      observedFiles: [
+        { path: 'README.md', status: 'modified', tag: 'docs' },
+        { path: 'src/helper.mjs', status: 'modified', tag: 'source' }
+      ]
+    }
+  });
+  assert.equal(mixed.verdict, 'hold');
 });

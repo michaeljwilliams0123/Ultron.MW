@@ -189,3 +189,24 @@ test('observedFiles preserves test and source inventory when patch excerpts hit 
   ]
  );
 });
+
+test('wraps long prose lines in non-executable docs files without marking coverage incomplete (#944)', () => {
+  const longProse = '+' + 'This README paragraph explains how to run and develop the workspace safely '.repeat(4).trim();
+  assert.ok(longProse.length > 200);
+  const ctx = buildCouncilPrContext({
+    sourceSha: 'c5ce8e2e36f2300199e8a5703663685d1c874892',
+    prNumber: 943,
+    complete: true,
+    inventoryComplete: true,
+    files: [{
+      filename: 'README.md',
+      status: 'modified',
+      additions: 1,
+      deletions: 0,
+      patch: '@@ -1,1 +1,1 @@\n' + longProse
+    }]
+  });
+  assert.equal(ctx.complete, true);
+  assert.ok(!ctx.files[0].excerpt.includes('[source line omitted'));
+  assert.ok(ctx.files[0].excerpt.includes('README paragraph'));
+});
