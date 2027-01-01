@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<title>Ultron.MW — GitHub App canary</title>
+<title>Ultron.MW — GitHub App Canary</title>
 <style>
 :root{color-scheme:dark;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;--page:#0c1425;--surface:#13223a;--field:#172a45;--line:#344b69;--text:#eef5ff;--muted:#b9cee5;--accent:#94b9ff;--warning:#ffd48c}
 *{box-sizing:border-box}
@@ -58,11 +58,12 @@ body.ultron-ui .summary span{color:#eef5ff!important;background:#13223a;border-c
 body.ultron-ui .status{background:#1b304b!important;color:#e1eeff!important;border-color:var(--line)!important}
 body.ultron-ui #canary-controls input,body.ultron-ui #canary-controls textarea,body.ultron-ui #canary-controls select{background:var(--field)!important;color:var(--text)!important;border-color:#6481a4!important}
 </style>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 </head>
 <body>
 <main>
 <div id="sign-in-card" data-sign-in-card></div>
-<header><div><div class="eyebrow">Ultron Cloud / Owner Authority</div><h1>Coordinator App canary</h1><p class="muted">Authorize one exact pull-request comment, confirm GitHub readback, and preserve a durable receipt. A failed or unknown attempt is never automatically resubmitted.</p></div><nav aria-label="Related tools"><a href="/owner-mobile.html">Owner setup</a> · <a href="/">Command Center</a></nav></header>
+<header><div><div class="eyebrow">Ultron Cloud / Owner Authority</div><h1>Coordinator App canary</h1><p class="muted">Authorize one exact pull-request comment, confirm GitHub readback, and preserve a durable receipt. A failed or unknown attempt is never automatically resubmitted.</p></div><nav aria-label="Related tools"><a href="/owner-mobile">Owner setup</a> · <a href="/">Command Center</a></nav></header>
 <div class="summary" aria-label="Canary limitations"><span>Exact PR scope</span><span>$0 paid inference</span><span>No automatic retry</span><span>Independent GitHub readback</span></div><aside id="pending-panel" role="alert" hidden><strong>Existing attempt requires reconciliation</strong><p>A GitHub request has already been dispatched or reserved for this PR. Do not sign or submit another one. Use readback only, then resolve the recorded attempt before authorizing a different write.</p></aside>
 <div id="canary-controls">
 <section aria-labelledby="prepare-heading"><div class="step-kicker">Step 01 / Read-only</div><h2 id="prepare-heading">Verify target and prepare</h2><p class="muted">Load an open pull request before generating a one-use owner request. This step cannot post a comment.</p>

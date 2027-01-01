@@ -13,6 +13,7 @@ import { isStaticAssetCandidate, unknownRouteResponse } from "./routing-policy";
 import {
   applyOwnHeaders,
   applyProxyHeaders,
+  applyUiAssetHeaders,
   authorizeAdmin,
   enforceRateLimit,
   policyFor,
@@ -105,7 +106,7 @@ export default {
         const normalizedAsset = isPublicMarkdownAsset
           ? withHeader(assetResponse, "Content-Type", "text/markdown; charset=utf-8")
           : assetResponse;
-        return applyProxyHeaders(withHeader(normalizedAsset, "X-Ultron-Assets", "HIT"), env);
+        return applyUiAssetHeaders(withHeader(normalizedAsset, "X-Ultron-Assets", "HIT"), env);
       }
     }
     const response = await proxyToOrigin(request, env, ctx);
