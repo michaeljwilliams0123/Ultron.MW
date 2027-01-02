@@ -1,10 +1,10 @@
 # Acceptance status — November 10, 2026
 
-## Current owner policy — disable and retain (2026-12-15)
+## Current owner policy — Cloudflare and Neon active (2027-01-02)
 
-This directive supersedes earlier prospective cleanup, deletion and retirement language; dated historical observations remain evidence, not instructions. Cloudflare is the target UI/API/scheduler and Neon is the target authoritative PostgreSQL ledger under [#757](https://github.com/michaeljwilliams0123/Ultron.MW/issues/757). Hatchable remains the incumbent writer until an authorized, fenced cutover passes; then disable its redundant execution paths and retain standby configuration, source, data, history, and rollback assets. Do not delete resources, workflows, tables or receipts. The Hatchable free-tier offset is a platform constraint; do not change its live scheduler to address it.
+The owner retired Hatchable as a production authority. Cloudflare Workers is the active UI/edge/scheduler surface and Neon PostgreSQL is the authoritative durable ledger for [#757](https://github.com/michaeljwilliams0123/Ultron.MW/issues/757). Disable-and-retain Hatchable source, configuration, data, history and rollback assets, but do not send new production writes, create new release receipts, or treat a Hatchable deployment as acceptance. Dated historical observations remain evidence, not current instructions.
 
-Before any disable: verify consumers and replacement parity; record prior configuration and re-enable procedure; validate authorization, single-writer fence, quiescence, catch-up, natural-slot receipts, replay/denial and rollback; obtain applicable approval. Disable only the superseded path; keep required verification and recovery workflows active. Never replay historical actions to migrate data. PR #800 is merged; production binding and push CI are verified, but authenticated Worker witness/readback/replay and full data/governance migration are pending. Do not infer cutover from green CI or an isolated canary. No incremental paid spend or new control plane.
+Cloudflare deployment, Neon receipt and GitHub exact-head evidence must still be independently correlated. A merge, HTTP 200, isolated fixture or provider acknowledgement alone does not prove acceptance. Preserve the owner grant, immutable receipt, exact Worker version/tag/artifact digest, negative-path evidence and explicit rollback. No incremental paid spend or new control plane.
 
 
 ## Continuum source-vs-runtime reconciliation

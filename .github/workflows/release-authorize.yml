@@ -1,76 +1,36 @@
-name: Autonomous Release Authorization
+name: Native Cloudflare and Neon Release Verification
 on:
   workflow_dispatch:
-    inputs:
-      mode:
-        description: 'Authorization mode (decision-only, authorize, or owner-policy auto)'
-        required: true
-        default: 'decision-only'
-        type: choice
-        options:
-          - decision-only
-          - authorize
-          - auto
 
 permissions:
   contents: read
 
 concurrency:
-  group: ultron-release-authorization-main
+  group: ultron-native-release-verification-main
   cancel-in-progress: false
 
 jobs:
-  authorize-release-receipt:
+  verify-native-release-receipt:
     if: >-
-      vars.ULTRON_HATCHABLE_RELEASE_ENABLED == 'true' &&
       github.ref == 'refs/heads/main' &&
-      github.repository_id == '1424939667' && github.event_name == 'workflow_dispatch'
+      github.repository_id == '1424939667' &&
+      github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     environment: production-autonomous-release
     timeout-minutes: 5
     permissions:
       contents: read
-      id-token: write
     steps:
+      - name: Configure Git bare-repository policy
+        run: git config --global safe.bareRepository explicit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
-          package-manager-cache: false
-      - name: Evaluate independently discovered production release
+      - name: Verify exact Cloudflare version and Neon release receipt
         env:
-          POLICY_MODE: ${{ inputs.mode || 'auto' }}
-        run: |
-          node --input-type=module <<'NODE'
-          const url = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
-          url.searchParams.set('audience','ultron.release-authorizer.v1');
-          const token = await fetch(url,{headers:{Authorization:'Bearer '+process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN},redirect:'error',signal:AbortSignal.timeout(10000)});
-          if(!token.ok) throw Error('oidc-unavailable');
-          const {value}=await token.json();
-          if(typeof value!=='string')throw Error('oidc-invalid');
-          const result=await fetch('https://ultron-mw-cloud.hatchable.site/api/brain/deployment-release-authorize',{
-            method:'POST',redirect:'error',signal:AbortSignal.timeout(90000),
-            headers:{Authorization:'Bearer '+value,'Content-Type':'application/json'},
-            body:JSON.stringify({mode:process.env.POLICY_MODE})
-          });
-          let body;
-          try {
-            body=await result.json();
-          } catch {
-            console.log(JSON.stringify({status:result.status,outcome:'unverified',reason:'invalid-response-json'}));
-            process.exitCode=1;
-          }
-          if(body!==undefined) {
-            const eligible=result.status===200 && body?.ok===true && body.decision==='authorized';
-            const receipt=eligible && body.mode==='authorize' && process.env.POLICY_MODE!=='decision-only' &&
-              Number.isSafeInteger(body.receiptId) && body.receiptId>0;
-            const diagnostic=eligible && body.mode==='decision-only' && process.env.POLICY_MODE!=='authorize' &&
-              body.receiptId==null;
-            const outcome=receipt?'receipt-authorized':diagnostic?'eligible-no-receipt':
-              result.status>=500?'unverified':
-              body?.decision==='human-required'?'human-required':
-              body?.decision==='denied'?'denied':'unverified';
-            console.log(JSON.stringify({status:result.status,outcome,decision:body?.decision,
-              reason:body?.reason,mode:body?.mode,receiptId:receipt?body.receiptId:undefined}));
-            if(!receipt&&!(diagnostic&&process.env.POLICY_MODE==='decision-only'))process.exitCode=1;
-          }
-          NODE
+          SOURCE_SHA: ${{ github.sha }}
+        run: node scripts/verify-native-release.mjs

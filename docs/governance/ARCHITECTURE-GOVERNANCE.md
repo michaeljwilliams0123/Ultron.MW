@@ -2,7 +2,7 @@
 
 **Status:** adopted on `main` in squash-merged PR #347 (`57d5107ec4738101e4999dbb685a30432f8f37d4`), closing issue #346. This is a repository policy and review contract, **not** a claim of runtime admission enforcement or production deployment. Specific implementation and live acceptance remain governed by linked open issues.
 
-**Canonical name:** Ultron MW Cloud Brain (never "Ultro"). **Source and CI:** `michaeljwilliams0123/Ultron.MW`. **Owner-facing UI and cloud control:** `https://ultron-mw-cloud.hatchable.site`, project `proj_A6GCXRSKizko`. **Durable execution authority:** Hatchable PostgreSQL. GitHub owns branches, PRs, tests, exact-head release evidence. GitHub Pages remains an explicit fallback until #170 proves retirement parity. Mahoraga, GitLab, Codex and third-party services are external peers, not implied co-owners.
+**Canonical name:** Ultron MW Cloud Brain (never "Ultro"). **Source and CI:** `michaeljwilliams0123/Ultron.MW`. **Owner-facing UI and cloud control:** Cloudflare Worker `ultron-edge-shield`. **Durable execution authority:** Neon PostgreSQL. GitHub owns branches, PRs, tests and exact-head release evidence. Hatchable source, data, configuration and history remain retained, disabled rollback assets only; they are not current production authority or a release target. GitHub Pages remains an explicit fallback until #170 proves retirement parity. Mahoraga, GitLab, Codex and third-party services are external peers, not implied co-owners.
 
 ## 1. Authority and source of truth
 
@@ -10,7 +10,7 @@
 2. Keep the existing operation-scoped and versioned authorization path: explicit resource/actor/operation, owner P-256 grant where required, fresh step-up for privileged changes, expiry, idempotency key, pause/stop/revoke, $0 additional paid spend, and independently observed postcondition. A model may propose but **cannot issue its own grant** or widen its effective permissions.
 3. Never put tokens, HMAC values, signing private keys, authenticated session cookies or raw private data in source, issues, receipts, model prompts or output. Separate provider read-only, write and administrative identities; use short-lived operation-scoped tokens wherever supported. **Configured != authenticated != authorized != verified external effect**.
 4. Keep the existing issue priority order and dependent acceptance contracts. A new architecture standard cannot reopen previously *scoped* accepted milestones or turn a green test into unproved production release. See #169, #187, #204, #225, #342–#345.
-5. External writes require authenticated scope, precondition, durable intent before network dispatch, independent provider-side readback, reconciliation after unknown outcomes, and no blind replay; the November 9 controlled browser-to-Hatchable receipt #341 is **not** third-party SaaS login acceptance (#192).
+5. External writes require authenticated scope, precondition, durable intent before network dispatch, independent provider-side readback, reconciliation after unknown outcomes, and no blind replay. Historical browser-to-Hatchable receipts are evidence only, not a current provider grant or third-party SaaS login acceptance (#192).
 
 ## 2. Protocol and transport governance
 

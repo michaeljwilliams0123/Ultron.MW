@@ -19,7 +19,7 @@ const spec={
   'lane-ops-audit.yml':{triggers:['workflow_call','pull_request','workflow_dispatch'],jobs:['self-scan-pr','reef-runtime-probe','diagnose','act','reconcile','council-hold-remediation','reap-stale-queued-runs','sequenced-pr-refresh']},
   'lane-owner-canary.yml':{triggers:['workflow_dispatch'],jobs:['read-only','one-branch','inspect-or-verify','marker-write','secondary-admin-verify','admin-operator-verify','verify']},
   'owner-comment-router.yml':{triggers:['issue_comment','pull_request_review_comment','issues','workflow_dispatch'],jobs:['cloud','pr-conversation','issue-implementation','council-command','codex-trigger-audit','handoff-wake']},
-  'release-authorize.yml':{triggers:['workflow_dispatch'],jobs:['authorize-release-receipt']},
+  'release-authorize.yml':{triggers:['workflow_dispatch'],jobs:['verify-native-release-receipt']},
   'verify.yml':{triggers:['push','pull_request','workflow_dispatch','workflow_call'],jobs:['test','attested-receipt','fixed-comparison']},
 };
 test('only the approved private repository workflows are active',()=>{

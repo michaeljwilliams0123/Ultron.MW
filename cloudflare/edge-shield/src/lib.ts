@@ -1,5 +1,5 @@
 export interface Env {
-  EDGE_VERSION?: { id: string };
+  EDGE_VERSION?: { id: string; tag?: string; timestamp?: string };
   NEON_ARCHIVE?: { connectionString: string };
   NEON_CANARY_WRITER?: { connectionString: string };
   NEON_SCHEDULER_WRITER?: { connectionString: string };
