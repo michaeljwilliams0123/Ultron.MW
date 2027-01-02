@@ -15,6 +15,7 @@ GITHUB_REPO             = "michaeljwilliams0123/Ultron.MW"
 OWNER_LOGIN             = "michaeljwilliams0123"
 ENVIRONMENT             = "production"
 ENFORCE_CSP             = "false"
+ULTRON_API_TARGET       = "neon"
 
 [[queues.producers]]
 binding = "EVENTS"

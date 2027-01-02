@@ -330,6 +330,26 @@ async function testWitnessOnlyCredential(){
 }
 
 test('status renders only valid Worker version identifiers',checkVersionRendering);
+test('native API target refuses Hatchable proxy traffic',async()=>{
+ let calls=0;
+ const origin=createServer((req,res)=>{calls++;res.writeHead(200);res.end('{}');});
+ origin.listen(0,'127.0.0.1');await once(origin,'listening');
+ const server=createTestHarness({workers:[{
+   configPath:config('wrangler.runtime-test.json'),
+   vars:{ULTRON_API_TARGET:'neon',HATCHABLE_CORE_ORIGIN:'http://127.0.0.1:'+origin.address().port},
+   secrets:{ORIGIN_LOCK_SECRET:'runtime-test-fixture-only'},
+ }]});
+ try{
+   await server.listen();
+   const response=await server.fetch('/api/brain/tasks',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+   assert.equal(response.status,410);
+   assert.equal(response.headers.get('cache-control'),'no-store');
+   assert.deepEqual(await response.json(),{error:'hatchable_runtime_retired'});
+   assert.equal(calls,0);
+ }finally{
+   try{await server.close();}finally{await closeOrigin(origin);}
+ }
+});
 test('native Worker rejects discovery before origin but forwards supported metadata',testNativeWorkerDiscoveryAndStatus);
 test('native preview entrypoint denies non-public operations',testNativePreviewDeniesNonPublic);
 test('dedicated meter credential reads existing ledger without admin authority',testDedicatedMeterCredential);

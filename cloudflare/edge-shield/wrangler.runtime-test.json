@@ -9,6 +9,7 @@
   "vars": {
     "ENVIRONMENT": "runtime-test",
     "HATCHABLE_CORE_ORIGIN": "https://example.invalid",
-    "ENFORCE_CSP": "false"
+    "ENFORCE_CSP": "false",
+    "ULTRON_API_TARGET": "hatchable-rollback"
   }
 }
