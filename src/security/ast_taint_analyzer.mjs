@@ -11,6 +11,17 @@ const MAX_EVALUATION_STEPS = 40000;
 const USER_INPUTS = new Set(['req', 'request', 'event', 'payload', 'params', 'input', 'userInput', 'message', 'webhook']);
 const EXEC_METHODS = new Set(['exec', 'execSync', 'execFile', 'execFileSync', 'spawn', 'spawnSync']);
 const NODE_FIELDS = new Set(['loc', 'start', 'end', 'leadingComments', 'innerComments', 'trailingComments', 'extra', 'tokens', 'comments', 'errors']);
+const PROMISE_CHAIN_METHODS = new Set(['then','catch','finally']);
+const PROMISE_STATIC_METHODS = new Set(['Promise.resolve','Promise.reject','Promise.all','Promise.allSettled','Promise.race','Promise.any','Promise.withResolvers','Promise.try']);
+const PROMISE_RESULT_METHODS = new Set(['json','text','arrayBuffer','blob','formData']);
+const COLLECTION_CALLBACK_METHODS = new Set(['map','filter','flatMap','some','every','find','findIndex','reduce','reduceRight','forEach']);
+const ARRAY_FACTORY_METHODS = new Set(['Array.from','Array.of','Int8Array.from','Uint8Array.from','Uint8ClampedArray.from','Int16Array.from','Uint16Array.from','Int32Array.from','Uint32Array.from','Float16Array.from','Float32Array.from','Float64Array.from','BigInt64Array.from','BigUint64Array.from']);
+const ARRAY_CONSTRUCTORS = new Set(['Array','Int8Array','Uint8Array','Uint8ClampedArray','Int16Array','Uint16Array','Int32Array','Uint32Array','Float16Array','Float32Array','Float64Array','BigInt64Array','BigUint64Array']);
+const SAFE_PREDICATE_CALLS = new Set(['Array.isArray','Number.isFinite','Number.isInteger','Number.isNaN','Number.isSafeInteger']);
+const FUNCTION_TYPES = new Set(['FunctionDeclaration','FunctionExpression','ArrowFunctionExpression','ObjectMethod']);
+const PRIMITIVE_LITERALS = new Set(['NumericLiteral','StringLiteral','BooleanLiteral','NullLiteral','BigIntLiteral']);
+const DOM_ROOTS = new Set(['document','window']);
+const DOM_FACTORY_METHODS = new Set(['getElementById','querySelector','createElement','createElementNS','getRootNode','closest']);
 
 function property(node) {
   if (!node) return null;
@@ -25,6 +36,174 @@ function memberName(node) {
   const object = memberName(node.object);
   const key = node.computed ? property(node.property) : node.property?.name;
   return object && key != null ? object + '.' + key : null;
+}
+function staticMember(node) {
+  if (node?.type !== 'MemberExpression' && node?.type !== 'OptionalMemberExpression') return null;
+  if (node.computed) {
+    const key = property(node.property);
+    return typeof key === 'string' ? key : null;
+  }
+  return node.property?.name || null;
+}
+function callbackFunction(node) {
+  return node?.type === 'ArrowFunctionExpression' || node?.type === 'FunctionExpression' ? node : null;
+}
+function collectionValue(node) {
+  if (node?.type === 'ArrayExpression')
+    return { known: true, primitiveItems: node.elements.every(item => !item || PRIMITIVE_LITERALS.has(item.type)) };
+  if (node?.type === 'CallExpression' || node?.type === 'OptionalCallExpression') {
+    const name = memberName(node.callee);
+    if (ARRAY_FACTORY_METHODS.has(name)) return { known: true, primitiveItems: false };
+  }
+  if (node?.type === 'NewExpression' && ARRAY_CONSTRUCTORS.has(memberName(node.callee)))
+    return { known: true, primitiveItems: false };
+  return { known: false, primitiveItems: false };
+}
+function outerFunctionScope(scope, parents) {
+  let node = parents.get(scope);
+  while (node && node.type !== 'Program' && !FUNCTION_TYPES.has(node.type)) node = parents.get(node);
+  return node?.type === 'Program' || FUNCTION_TYPES.has(node?.type) ? node : null;
+}
+function boundCollection(node, callScope, collectionBindings, parents) {
+  if (node?.type !== 'Identifier') return null;
+  let scope = callScope;
+  while (scope) {
+    const binding = collectionBindings.get(scope)?.get(node.name);
+    if (binding) return binding;
+    scope = outerFunctionScope(scope, parents);
+  }
+  return null;
+}
+function sameStaticMember(left, right) {
+  const a = memberName(left), b = memberName(right);
+  return a && b && a === b;
+}
+function arrayGuarded(node, call, parents) {
+  let branch = call, parent = parents.get(branch);
+  while (parent) {
+    if (parent.type === 'ConditionalExpression' && branch === parent.consequent &&
+      parent.test?.type === 'CallExpression' && memberName(parent.test.callee) === 'Array.isArray' &&
+      parent.test.arguments?.length === 1 && sameStaticMember(parent.test.arguments[0], node))
+      return true;
+    if (FUNCTION_TYPES.has(parent.type) || parent.type === 'Program') break;
+    branch = parent;
+    parent = parents.get(parent);
+  }
+  return false;
+}
+function knownCollection(node, call, context) {
+  const direct = collectionValue(node);
+  if (direct.known) return direct;
+  if (node?.type === 'Identifier') return boundCollection(node, context.nodeScopes.get(call), context.collectionBindings, context.parents);
+  return arrayGuarded(node, call, context.parents) ? { known: true, primitiveItems: false } : null;
+}
+function boundFlag(node, callScope, bindings, parents) {
+  if (node?.type !== 'Identifier') return false;
+  let scope = callScope;
+  while (scope) {
+    if (bindings.get(scope)?.has(node.name)) return true;
+    scope = outerFunctionScope(scope, parents);
+  }
+  return false;
+}
+function knownDomValue(node, scope, context, depth = 0) {
+  if (!node || depth > MAX_CALL_DEPTH) return false;
+  if (node.type === 'Identifier')
+    return DOM_ROOTS.has(node.name) || boundFlag(node, scope, context.domBindings, context.parents);
+  if (node.type === 'MemberExpression' || node.type === 'OptionalMemberExpression')
+    return knownDomValue(node.object, scope, context, depth + 1);
+  if (node.type !== 'CallExpression' && node.type !== 'OptionalCallExpression') return false;
+  const name = memberName(node.callee), method = staticMember(node.callee);
+  if (DOM_FACTORY_METHODS.has(method) &&
+    (name?.startsWith('document.') || knownDomValue(node.callee.object, scope, context, depth + 1)))
+    return true;
+  return node.callee?.type === 'Identifier' && context.functions.has(node.callee.name) &&
+    context.domFunctions.has(context.functions.get(node.callee.name));
+}
+function functionReturnsDom(fn, context) {
+  if (!fn || fn.async) return false;
+  if (fn.body?.type !== 'BlockStatement') return knownDomValue(fn.body, fn, context);
+  const returns = [];
+  let visited = 0;
+  function walk(node, root = false) {
+    if (!node || typeof node !== 'object' || ++visited > 1000) return;
+    if (Array.isArray(node)) { for (const child of node) walk(child, root); return; }
+    if (!root && FUNCTION_TYPES.has(node.type)) return;
+    if (node.type === 'ReturnStatement') { returns.push(node.argument); return; }
+    for (const [field, value] of Object.entries(node))
+      if (!NODE_FIELDS.has(field) && value && typeof value === 'object') walk(value);
+  }
+  walk(fn.body, true);
+  return returns.length > 0 && returns.every(value => knownDomValue(value, fn, context));
+}
+function knownResponseValue(node, context, depth = 0) {
+  if (!node || depth > MAX_CALL_DEPTH) return false;
+  if (node.type === 'Identifier')
+    return boundFlag(node, context.nodeScopes.get(node), context.responseBindings, context.parents);
+  if (node.type === 'AwaitExpression' &&
+    ['CallExpression','OptionalCallExpression'].includes(node.argument?.type))
+    return memberName(node.argument.callee) === 'fetch';
+  return false;
+}
+function knownPromiseValue(node, functions, context, depth = 0) {
+  if (!node || depth > MAX_CALL_DEPTH) return false;
+  if (node.type === 'NewExpression' && memberName(node.callee) === 'Promise') return true;
+  if (node.type === 'Identifier')
+    return boundFlag(node, context.nodeScopes.get(node), context.promiseBindings, context.parents);
+  if (node.type !== 'CallExpression' && node.type !== 'OptionalCallExpression') return false;
+  const name = memberName(node.callee);
+  const method = staticMember(node.callee);
+  if (name === 'fetch' || PROMISE_STATIC_METHODS.has(name)) return true;
+  if (PROMISE_RESULT_METHODS.has(method) &&
+    knownResponseValue(node.callee.object, context, depth + 1)) return true;
+  if (node.callee?.type === 'Import') return true;
+  if (node.callee?.type === 'Identifier' && functions.get(node.callee.name)?.async) return true;
+  return PROMISE_CHAIN_METHODS.has(method) &&
+    knownPromiseValue(node.callee.object, functions, context, depth + 1);
+}
+function forwardsEventCallback(fn, argumentIndex) {
+  const param = fn?.params?.[argumentIndex];
+  if (param?.type !== 'Identifier') return false;
+  let found = false, visited = 0;
+  function walk(node, root = false) {
+    if (found || !node || typeof node !== 'object' || ++visited > 1000) return;
+    if (Array.isArray(node)) { for (const child of node) walk(child, root); return; }
+    if (!root && FUNCTION_TYPES.has(node.type)) return;
+    if (['CallExpression','OptionalCallExpression'].includes(node.type) &&
+      staticMember(node.callee) === 'addEventListener' &&
+      node.arguments?.[1]?.type === 'Identifier' && node.arguments[1].name === param.name)
+      { found = true; return; }
+    for (const [field, value] of Object.entries(node))
+      if (!NODE_FIELDS.has(field) && value && typeof value === 'object') walk(value);
+  }
+  walk(fn.body, true);
+  return found;
+}
+function callbackInvocation(node, functions, context) {
+  if (!['CallExpression','OptionalCallExpression'].includes(node?.type)) return null;
+  const method = staticMember(node.callee);
+  if (method === 'addEventListener' && callbackFunction(node.arguments?.[1]) &&
+    (node.arguments[0]?.type === 'StringLiteral' || node.arguments[0]?.type === 'Literal') &&
+    knownDomValue(node.callee.object, context.nodeScopes.get(node), context))
+    return {kind:'event'};
+  if (PROMISE_CHAIN_METHODS.has(method) && knownPromiseValue(node.callee.object, functions, context) &&
+    node.arguments?.some(callbackFunction))
+    return {kind:'promise'};
+  const callbacks = (node.arguments || []).map(callbackFunction).filter(Boolean);
+  if (COLLECTION_CALLBACK_METHODS.has(method) && callbacks.length &&
+    callbacks.every(fn => !fn.async && fn.body?.type !== 'BlockStatement')) {
+    const collection = knownCollection(node.callee.object, node, context);
+    if (collection) return {kind:'collection', primitiveItems:collection.primitiveItems};
+  }
+  if (ARRAY_FACTORY_METHODS.has(memberName(node.callee)) && callbacks.length &&
+    callbacks.every(fn => !fn.async && fn.body?.type !== 'BlockStatement'))
+    return {kind:'collection', primitiveItems:false};
+  if (node.callee?.type === 'Identifier' && functions.has(node.callee.name)) {
+    const indexes = (node.arguments || []).map((arg, index) => callbackFunction(arg) ? index : -1).filter(index => index >= 0);
+    if (indexes.length && indexes.every(index => forwardsEventCallback(functions.get(node.callee.name), index)))
+      return {kind:'local'};
+  }
+  return null;
 }
 const union = (...values) => new Set(values.flatMap(x => [...(x || [])]));
 const clone = env => new Map([...env].map(([k, v]) => [k, new Set(v)]));
@@ -66,7 +245,6 @@ function pureCallbackExpression(node) {
 }
 // JavaScript coercion may invoke user-defined code. Only known primitive
 // operands can support a no-known-flow result for coercive operators.
-const PRIMITIVE_LITERALS = new Set(['NumericLiteral','StringLiteral','BooleanLiteral','NullLiteral','BigIntLiteral']);
 function provenPrimitive(node, primitiveNames) {
   if (!node) return false;
   if (PRIMITIVE_LITERALS.has(node.type)) return true;
@@ -183,12 +361,21 @@ export function analyzePayloadAST(codeSnippet) {
     const modeledTests = directTestRegistrations(ast.program);
     const testRoots = new Map();
     for (const [call, cb] of modeledTests) testRoots.set(cb, call);
+    const parents = new WeakMap();
+    const nodeScopes = new WeakMap();
+    const collectionBindings = new Map();
+    const domBindings = new Map();
+    const promiseBindings = new Map();
+    const responseBindings = new Map();
+    const variableInitializers = [];
     let explicitWrites = false;
-    function visit(node, fn, testCall = null) {
+    function visit(node, fn, testCall = null, scope = ast.program, parent = null) {
       if (!node || typeof node !== 'object') return;
-      if (Array.isArray(node)) { for (const child of node) visit(child, fn, testCall); return; }
+      if (Array.isArray(node)) { for (const child of node) visit(child, fn, testCall, scope, parent); return; }
       if (typeof node.type !== 'string') return;
       if (++nodes > MAX_NODES) throw new Error('AST node budget exceeded');
+      parents.set(node, parent);
+      nodeScopes.set(node, scope);
       testCall = testRoots.get(node) || testCall;
       if (node.type === 'AssignmentExpression' || node.type === 'UpdateExpression' ||
         (node.type === 'UnaryExpression' && node.operator === 'delete')) explicitWrites = true;
@@ -200,12 +387,13 @@ export function analyzePayloadAST(codeSnippet) {
         unprovenCoercion(node, new Set()) ||
         (node.type === 'ReturnStatement' && node.argument && !provenPrimitive(node.argument, new Set())) ||
         (node === modeledTests.get(testCall) && node.body?.type !== 'BlockStatement' && !provenPrimitive(node.body, new Set())))) modeledTests.delete(testCall);
-      fn(node);
+      fn(node, scope);
+      const childScope = FUNCTION_TYPES.has(node.type) ? node : scope;
       for (const [field, value] of Object.entries(node)) {
-        if (!NODE_FIELDS.has(field) && value && typeof value === 'object') visit(value, fn, testCall);
+        if (!NODE_FIELDS.has(field) && value && typeof value === 'object') visit(value, fn, testCall, childScope, node);
       }
     }
-    visit(ast.program, node => {
+    visit(ast.program, (node, scope) => {
       if (['CallExpression', 'NewExpression', 'OptionalCallExpression'].includes(node.type)) {
         if (['eval', 'Function', 'globalThis.eval', 'globalThis.Function', 'window.eval', 'window.Function'].includes(memberName(node.callee)))
           lexicalSinks.push({ sink: memberName(node.callee), node });
@@ -218,6 +406,15 @@ export function analyzePayloadAST(codeSnippet) {
       if (node.type === 'FunctionDeclaration' && node.id?.name) functions.set(node.id.name, node);
       if (node.type === 'VariableDeclarator' && node.id?.type === 'Identifier' &&
         ['ArrowFunctionExpression', 'FunctionExpression'].includes(node.init?.type)) functions.set(node.id.name, node.init);
+      if (node.type === 'VariableDeclarator' && node.id?.type === 'Identifier' &&
+        parents.get(node)?.type === 'VariableDeclaration' && parents.get(node).kind === 'const') {
+        variableInitializers.push({id:node.id.name,init:node.init,scope});
+        const collection = collectionValue(node.init);
+        if (collection.known) {
+          if (!collectionBindings.has(scope)) collectionBindings.set(scope, new Map());
+          collectionBindings.get(scope).set(node.id.name, collection);
+        }
+      }
       if (node.type === 'ImportDeclaration' && ['child_process', 'node:child_process'].includes(node.source?.value)) {
         for (const spec of node.specifiers) {
           if (spec.type === 'ImportSpecifier') imports.set(spec.local.name, spec.imported.name || spec.imported.value);
@@ -225,6 +422,42 @@ export function analyzePayloadAST(codeSnippet) {
         }
       }
     });
+    const domFunctions = new Set();
+    const callbackContext = {
+      collectionBindings,domBindings,domFunctions,functions,nodeScopes,parents,
+      promiseBindings,responseBindings
+    };
+    for (let pass = 0; pass < MAX_CALL_DEPTH; pass++) {
+      let changed = false;
+      for (const entry of variableInitializers) {
+        if (!domBindings.get(entry.scope)?.has(entry.id) && knownDomValue(entry.init, entry.scope, callbackContext)) {
+          if (!domBindings.has(entry.scope)) domBindings.set(entry.scope, new Map());
+          domBindings.get(entry.scope).set(entry.id, true);
+          changed = true;
+        }
+      }
+      for (const fn of functions.values()) {
+        if (!domFunctions.has(fn) && functionReturnsDom(fn, callbackContext)) {
+          domFunctions.add(fn);
+          changed = true;
+        }
+      }
+      for (const entry of variableInitializers) {
+        if (entry.init?.type === 'AwaitExpression' &&
+          memberName(entry.init.argument?.callee) === 'fetch' &&
+          !responseBindings.get(entry.scope)?.has(entry.id)) {
+          if (!responseBindings.has(entry.scope)) responseBindings.set(entry.scope, new Map());
+          responseBindings.get(entry.scope).set(entry.id, true);
+          changed = true;
+        } else if (!promiseBindings.get(entry.scope)?.has(entry.id) &&
+          knownPromiseValue(entry.init, functions, callbackContext)) {
+          if (!promiseBindings.has(entry.scope)) promiseBindings.set(entry.scope, new Map());
+          promiseBindings.get(entry.scope).set(entry.id, true);
+          changed = true;
+        }
+      }
+      if (!changed) break;
+    }
     const mark = (sink, node, origins, unconditional = false) => {
       if (!unconditional && !origins.size) return;
       const line = node.loc?.start?.line || 1;
@@ -239,7 +472,12 @@ export function analyzePayloadAST(codeSnippet) {
       }
     };
     if (explicitWrites) modeledTests.clear();
-    const incompleteCallbacks = callbacks.filter(call => !modeledTests.has(call)).map(call => call.loc?.start?.line || 1);
+    const callbackModels = new Map();
+    for (const call of callbacks) {
+      const model = callbackInvocation(call, functions, callbackContext);
+      if (model) callbackModels.set(call, model);
+    }
+    const incompleteCallbacks = callbacks.filter(call => !modeledTests.has(call) && !callbackModels.has(call)).map(call => call.loc?.start?.line || 1);
     if (incompleteCallbacks.length) unknown('Callback analysis incomplete at lines ' + [...new Set(incompleteCallbacks)].join(','));
     const isExec = name => EXEC_METHODS.has(imports.get(name)) ||
       [...moduleNames].some(mod => name?.startsWith(mod + '.') && EXEC_METHODS.has(name.slice(mod.length + 1))) ||
@@ -286,6 +524,21 @@ export function analyzePayloadAST(codeSnippet) {
           const name = memberName(node.callee);
           const args = (node.arguments || []).map(a => next(a));
           const all = union(...args);
+          const callbackModel = callbackModels.get(node);
+          if (callbackModel && callbackModel.kind !== 'local') {
+            const receiver = node.callee?.object ? next(node.callee.object) : new Set();
+            const callbackInput = callbackModel.kind === 'collection' && callbackModel.primitiveItems ?
+              union(receiver, all) : union(receiver, all, new Set(['unknown-callback-input']));
+            const results = [];
+            const indexes = callbackModel.kind === 'event' ? [1] :
+              (node.arguments || []).map((arg, index) => callbackFunction(arg) ? index : -1).filter(index => index >= 0);
+            for (const index of indexes) {
+              const cb = node.arguments[index];
+              const params = (cb.params || []).map(() => new Set(callbackInput));
+              results.push(executeFunction(cb, params, env, depth + 1, '<' + callbackModel.kind + '-callback>'));
+            }
+            return ['promise','collection'].includes(callbackModel.kind) ? union(receiver, ...results) : new Set();
+          }
           if (modeledTests.has(node)) {
             const cb = modeledTests.get(node);
             // Inspect the entire body with conservative context taint; no real execution.
@@ -321,6 +574,7 @@ export function analyzePayloadAST(codeSnippet) {
             for (const source of env.get(name) || []) all.add(source);
           if (isGlobalEval(name) || imports.get(name) === 'eval') mark(name || 'eval', node, all, true);
           if (isExec(name)) mark(name, node, all);
+          if (SAFE_PREDICATE_CALLS.has(name)) return new Set();
           if (name === 'setTimeout' || name === 'setInterval') mark(name, node, args[0] || new Set());
           if (name?.endsWith('.insertAdjacentHTML')) mark(name, node, args[1] || new Set());
           if (['document.write', 'document.writeln'].includes(name)) mark(name, node, all);
