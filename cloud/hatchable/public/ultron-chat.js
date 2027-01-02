@@ -24,24 +24,24 @@ for(const [name,description] of [['Device & session','Requires independently ver
 }
 authorityView.append(authoritySteps);
 const authorityLinks=el('div','ultron-authority-links');
-for(const [title,href] of [['Review owner access','/passkey-owner.html'],['Manage provider connections','/connectors.html'],['View monitoring','/monitoring.html']]){const a=el('a','',title);a.href=href;authorityLinks.append(a);}
+for(const [title,href] of [['Review owner access','/passkey-owner'],['Manage provider connections','/connectors'],['View monitoring','/monitoring']]){const a=el('a','',title);a.href=href;authorityLinks.append(a);}
 authorityView.append(authorityLinks);authority.content.append(authorityView);
 const activePanel=document.querySelector('.activity-panel');
 if(activePanel)activity.content.append(activePanel);
 const destinations = [
  ['Access & connections', [
-  ['Connections','/connectors.html'],
-  ['Agent federation','/agent-federation.html'],
-  ['Owner passkeys','/passkey-owner.html'],
+  ['Connections','/connectors'],
+  ['Agent federation','/agent-federation'],
+  ['Owner passkeys','/passkey-owner'],
  ]],
  ['Operations', [
-  ['Monitoring','/monitoring.html'],
-  ['Repair operations','/repair-operations.html'],
-  ['Cloud controls','/index.html?controls=1'],
+  ['Monitoring','/monitoring'],
+  ['Repair operations','/repair-operations'],
+  ['Cloud controls','/?controls=1'],
  ]],
  ['Workspace', [
-  ['Workspaces & learning','/workspace.html'],
-  ['Local workbooks','/local-workbooks.html'],
+  ['Workspaces & learning','/workspace'],
+  ['Local workbooks','/local-workbooks'],
   ['GitHub Actions','https://github.com/michaeljwilliams0123/Ultron.MW/actions'],
  ]],
 ];
@@ -131,7 +131,7 @@ async function showAction(intent){
  if(intent.kind==='connection'){
   action.heading.textContent='Connect · '+intent.provider;
   actionText('','Connect providers through their existing authenticated setup. Ultron must verify the resulting identity before permitting writes.');
-  frame('/connectors.html','Ultron provider connections');
+  frame('/connectors','Ultron provider connections');
   link('Open Hatchable connection setup','https://hatchable.com/console/projects/ultron-mw-cloud');
   return;
  }

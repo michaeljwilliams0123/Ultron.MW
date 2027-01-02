@@ -34,6 +34,33 @@ export function applyOwnHeaders(res: Response): Response {
   });
 }
 
+const UI_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "connect-src 'self'",
+  "frame-ancestors 'self'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join("; ");
+
+export function applyUiAssetHeaders(res: Response, _env: Env): Response {
+  const headers = new Headers(res.headers);
+  for (const [k, v] of Object.entries(BASE_HEADERS)) headers.set(k, v);
+  headers.delete("X-Ultron-Origin-Lock");
+  const ct = (headers.get("Content-Type") ?? "").toLowerCase();
+  if (ct.includes("text/html")) {
+    headers.set("X-Frame-Options", "SAMEORIGIN");
+    headers.set("Content-Security-Policy", UI_CSP);
+  }
+  return new Response(res.body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers,
+  });
+}
+
 export function applyProxyHeaders(res: Response, env: Env): Response {
   const headers = new Headers(res.headers);
   for (const [k, v] of Object.entries(BASE_HEADERS)) headers.set(k, v);

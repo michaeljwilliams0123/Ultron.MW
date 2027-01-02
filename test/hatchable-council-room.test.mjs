@@ -66,7 +66,7 @@ test('Council Room page is public static UI while its data route remains admin-o
  assert.match(html,/href="\/council-room\.css"/);
  assert.match(html,/src="\/council-room\.js"/);
  assert.match(html,/Message the council/);
- assert.match(index,/href="\/council-room\.html"/);
+ assert.match(index,/href="\/council-room"/);
  assert.match(css,/\.composer/);
  assert.match(js,/credentials:'same-origin'/);
  assert.match(js,/\/api\/brain\/council-room/);

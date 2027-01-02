@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<title>Ultron.MW — Repair operations</title>
+<title>Ultron.MW — Repair Operations</title>
 <style>
 :root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,sans-serif}
 *{box-sizing:border-box}body{background:#080e1b;color:#eaf1ff;margin:0;min-height:100vh}
@@ -35,13 +35,14 @@ button:disabled{opacity:.5;cursor:not-allowed}
 footer{color:#aabbd3;font-size:12px;margin-top:25px}
 </style>
 <link rel="stylesheet" href="/workspace-shell.css">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 </head>
 <body>
 <nav aria-label="Primary Ultron workspace">
- <a href="/workspace.html">Workspace</a>
+ <a href="/workspace">Workspace</a>
  <a href="/">Cloud controls</a>
- <a href="/council-room.html">Council room</a>
- <a href="/repair-operations.html" aria-current="page">Repair operations</a>
+ <a href="/council-room">Council room</a>
+ <a href="/repair-operations" aria-current="page">Repair operations</a>
 </nav>
 <main>
  <div class="eyebrow">Ultron MW Cloud Brain · Owner operations</div>
@@ -70,10 +71,7 @@ footer{color:#aabbd3;font-size:12px;margin-top:25px}
   If authentication is required, use the <a href="https://hatchable.com/console/projects/ultron-mw-cloud" target="_blank" rel="noopener noreferrer">Hatchable project owner session</a>.
  </footer>
 </main>
-<script type="module">
- import {initRepairConsole} from './repair-operations.js';
- initRepairConsole();
-</script>
+<script type="module" src="/repair-operations-inline.js"></script>
 <script src="/workspace-shell.js"></script>
 </body>
 </html>
