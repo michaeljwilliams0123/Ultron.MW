@@ -7,7 +7,7 @@ test('runtime-test configuration cannot bind any remote resources',()=>{
   assert.deepEqual(Object.keys(c).sort(),['compatibility_date','compatibility_flags','main','name','vars','workers_dev']);
   assert.equal(c.main,'src/index.ts');
   assert.equal(c.workers_dev,false);
-  assert.deepEqual(c.vars,{ENVIRONMENT:'runtime-test',HATCHABLE_CORE_ORIGIN:'https://example.invalid',ENFORCE_CSP:'false'});
+  assert.deepEqual(c.vars,{ENVIRONMENT:'runtime-test',HATCHABLE_CORE_ORIGIN:'https://example.invalid',ENFORCE_CSP:'false',ULTRON_API_TARGET:'hatchable-rollback'});
 });
 test('isolated preview config declares no production bindings',()=>{
   const c=JSON.parse(read('cloudflare/edge-shield/wrangler.preview.json'));

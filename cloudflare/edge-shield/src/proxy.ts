@@ -129,6 +129,12 @@ export async function proxyToOrigin(
   env: Env,
   ctx: ExecutionContext,
 ): Promise<Response> {
+  if (env.ULTRON_API_TARGET !== "hatchable-rollback") {
+    return new Response(JSON.stringify({ error: "hatchable_runtime_retired" }), {
+      status: 410,
+      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+    });
+  }
   if (!env.ORIGIN_LOCK_SECRET) {
     return new Response(JSON.stringify({ error: "origin_lock_not_configured" }), {
       status: 503,

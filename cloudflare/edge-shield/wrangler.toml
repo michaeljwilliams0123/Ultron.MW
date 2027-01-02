@@ -41,6 +41,7 @@ NEON_SCHEDULER_EPOCH    = "11"
 NEON_SCHEDULER_PROFILE  = "16"
 ULTRON_SCHEDULER_TARGET = "neon"
 ULTRON_RELEASE_PROOF_TARGET = "neon"
+ULTRON_API_TARGET = "neon"
 
 # Rehearsal archive read-only binding; never grants production authority.
 [[hyperdrive]]
@@ -97,6 +98,7 @@ GITHUB_REPO             = "michaeljwilliams0123/Ultron.MW"
 OWNER_LOGIN             = "michaeljwilliams0123"
 ENVIRONMENT             = "preview"
 ENFORCE_CSP             = "false"
+ULTRON_API_TARGET       = "neon"
 
 [[previews.queues.producers]]
 binding = "EVENTS"

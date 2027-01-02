@@ -116,7 +116,7 @@ test('production wrangler.toml packages canonical UI via Workers Static Assets w
     }
     assert.equal(originHits.length, 0, 'denied routes must not hit origin');
 
-    // Dynamic API, Hatchable SDK, MCP, and non-GET requests must still proxy to origin.
+    // Production rejects retired origin-backed routes before any outbound request.
     for (const [method, path] of [
       ['GET', '/api/brain/status-public'],
       ['GET', '/__hatchable/events.js'],
@@ -124,11 +124,12 @@ test('production wrangler.toml packages canonical UI via Workers Static Assets w
       ['POST', '/agent-guide.md'],
     ]) {
       const res = await server.fetch(path, { method, redirect: 'manual' });
-      assert.equal(res.status, 200, method + ' ' + path);
+      assert.equal(res.status, 410, method + ' ' + path);
       assert.equal(res.headers.get('x-ultron-assets'), null, method + ' ' + path);
-      assert.deepEqual(await res.json(), { proxied: true, method, path });
+      assert.equal(res.headers.get('cache-control'), 'no-store', method + ' ' + path);
+      assert.deepEqual(await res.json(), { error: 'hatchable_runtime_retired' });
     }
-    assert.equal(originHits.length, 4);
+    assert.equal(originHits.length, 0, 'retired routes must not hit origin');
   } finally {
     try {
       await server.close();
