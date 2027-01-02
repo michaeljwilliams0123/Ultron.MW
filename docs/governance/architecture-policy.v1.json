@@ -3,12 +3,12 @@
   "status": "review-contract-not-runtime-enforcement",
   "owner": "michaeljwilliams0123",
   "repository": "michaeljwilliams0123/Ultron.MW",
-  "cloudProject": "proj_A6GCXRSKizko",
+  "cloudProject": "ultron-edge-shield",
   "cloudName": "Ultron MW Cloud Brain",
   "authorities": {
     "source": "GitHub main/PR/CI",
-    "execution": "Hatchable PostgreSQL",
-    "ui": "Hatchable Cloud Brain",
+    "execution": "Neon PostgreSQL",
+    "ui": "Cloudflare Workers and Static Assets",
     "independentProviderEffects": "provider readback"
   },
   "controls": {

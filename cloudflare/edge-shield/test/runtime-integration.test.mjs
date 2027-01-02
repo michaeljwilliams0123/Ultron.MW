@@ -74,6 +74,9 @@ async function testNativeWorkerDiscoveryAndStatus(){
     assert.equal(other.headers.get('access-control-allow-origin'),null);
     assert.equal(await (await server.fetch('/__ultron/status',{method:'HEAD'})).text(),'');
     assert.equal((await server.fetch('/__ultron/status',{method:'POST'})).status,405);
+    const proof=await server.fetch('/api/brain/release-proof');
+    assert.equal(proof.status,503);
+    assert.deepEqual(await proof.json(),{status:'held',reason:'release-readback-unconfigured'});
     assert.equal(calls,0);
     const positive=await server.fetch('/.well-known/oauth-protected-resource/mcp');
     assert.equal(positive.status,200);
@@ -385,6 +388,7 @@ test('scheduler proof credential is restricted to exact readback and preserves e
       ['/__ultron/admin/release-proof/run','POST',headers(proof),401],
       ['/__ultron/admin/stream/token','POST',headers(proof),401],
       ['/__ultron/admin/status','GET',headers(admin),200],
+      ['/__ultron/admin/release-proof/submit','POST',headers(admin),410],
       ['/__ultron/admin/neon-write-witness','POST',headers(witness),503],
     ]){
       const res=await server.fetch(route,{method,headers:auth});

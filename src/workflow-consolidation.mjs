@@ -115,7 +115,6 @@ export const OIDC_JOBS=Object.freeze({
   'cloud-pr.yml':['create-pr'],
   'lane-governed-task.yml':['work'],
   'owner-comment-router.yml':['issue-implementation','council-command'],
-  'release-authorize.yml':['authorize-release-receipt'],
 });
 
 // Reusable modules, the production orchestrator and privileged standalone identities.

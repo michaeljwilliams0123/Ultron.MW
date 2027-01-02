@@ -5,12 +5,15 @@ import {evaluateAcceptance} from '../src/live-acceptance-audit.mjs';
 
 const SHA='a'.repeat(40);
 const ORIGIN='https://michaeljwilliams0123.github.io';
-const CLOUD='https://ultron-mw-cloud.hatchable.site';
-const valid={schema:'ultron.cloud-status.v1',ok:true,status:'active',
- observedAt:'2026-10-29T12:00:00Z',lastEventAt:null,
- scheduler:'hourly-configured',ownerOperations:'protected'};
+const CLOUD='https://ultron-edge-shield.mahoraga-mjw0123.workers.dev';
+const version='12345678-abcd-4321-abcd-123456789012';
+const valid={ok:true,service:'ultron-edge-shield',environment:'production',
+ versionId:version,ts:'2026-12-29T12:00:00Z'};
+const validProof={status:'verified',reason:'exact-cloudflare-neon-release',
+ target:'cf-edge-shield-'+version,commitSha:SHA,receiptSha:SHA,receiptId:'42',
+ artifactDigest:'sha256:'+'a'.repeat(64),version,tag:'ultron-main-'+'b'.repeat(64)};
 
-async function collect({status=200,body=valid,allowOrigin=ORIGIN,
+async function collect({status=200,body=valid,proof=validProof,allowOrigin=ORIGIN,
  foreignAllow=null,unavailable=false}={}){
  const previous=globalThis.fetch,calls=[];
  globalThis.fetch=async(url,options)=>{
@@ -23,12 +26,16 @@ async function collect({status=200,body=valid,allowOrigin=ORIGIN,
   if(url===ORIGIN+'/Ultron.MW/')return reply('<meta name="ultron-source-sha" content="'+SHA+'">');
   if(url===ORIGIN+'/Ultron.MW/app.js')return reply('/* module fixture */');
   if(url===CLOUD+'/')return reply('Ultron');
-  if(url===CLOUD+'/api/brain/control')return reply('denied',401);
-  if(url===CLOUD+'/api/brain/tick')return reply('denied',404);
-  if(url===CLOUD+'/api/brain/status-public'){
+  if(url===CLOUD+'/__ultron/admin/status')return reply('denied',401);
+  if(url===CLOUD+'/__ultron/admin/release-proof/run')return reply('denied',401);
+  if(url===CLOUD+'/__ultron/health'){
    if(unavailable)throw Error('fixture-unavailable');
    const allowed=options.headers.origin===ORIGIN?allowOrigin:foreignAllow;
    return reply(body,status,allowed?{'access-control-allow-origin':allowed}:{});
+  }
+  if(url===CLOUD+'/api/brain/release-proof'){
+   if(unavailable)throw Error('fixture-unavailable');
+   return reply(proof,status);
   }
   throw Error('unexpected-fixture-url');
  };
@@ -39,10 +46,10 @@ const find=(input,id)=>input.checks.find(check=>check.id===id);
 
 test('public audit requires valid cloud status and both trusted/foreign origin checks',async()=>{
  const {input,calls}=await collect();
- for(const id of ['production-cloud-status','production-cloud-cors','production-cloud-foreign-origin'])
+ for(const id of ['production-cloud-status','production-release-proof','production-cloud-cors','production-cloud-foreign-origin'])
   assert.equal(find(input,id)?.status,'pass',id);
  const report=evaluateAcceptance(input);
- assert.equal(report.counts.passed,11);
+ assert.equal(report.counts.passed,12);
  assert.equal(report.publicReadiness,'observed-healthy');
  assert.equal(report.productionReadiness,'not-accepted');
  const verifyCalls=calls.filter(call=>call.url.includes('/actions/workflows/verify.yml/runs'));
@@ -50,16 +57,16 @@ test('public audit requires valid cloud status and both trusted/foreign origin c
  assert.match(verifyCalls[0].url,new RegExp('head_sha='+SHA));
  assert.match(verifyCalls[0].url,/per_page=3/);
  const cloudCalls=calls.filter(call=>call.url.startsWith(CLOUD));
- assert.equal(cloudCalls.filter(call=>call.url.endsWith('/status-public')).length,2);
+ assert.equal(cloudCalls.filter(call=>call.url.endsWith('/__ultron/health')).length,2);
  for(const {options} of cloudCalls){
-  assert.equal(options.headers.authorization,undefined,'never send GitHub credentials to Hatchable');
+  assert.equal(options.headers.authorization,undefined,'never send GitHub credentials to Cloudflare');
   assert.equal(options.method??'GET','GET');
  }
 });
 
 test('HTTP 200 with malformed cloud status cannot leave the public audit healthy',async()=>{
- for(const body of [{...valid,schema:'wrong'},'<html>Sign in</html>',
-  {...valid,ownerOperations:'public'}, {...valid,observedAt:'invalid-date'}]){
+ for(const body of [{...valid,service:'wrong'},'<html>Sign in</html>',
+  {...valid,versionId:'invalid'}, {...valid,ts:'invalid-date'}]){
   const {input}=await collect({body});
   assert.equal(find(input,'production-cloud-status')?.status,'fail');
   assert.equal(evaluateAcceptance(input).publicReadiness,'degraded');
@@ -68,7 +75,7 @@ test('HTTP 200 with malformed cloud status cannot leave the public audit healthy
 
 test('an unavailable cloud backend is reported as unknown instead of passing',async()=>{
  const {input}=await collect({unavailable:true});
- for(const id of ['production-cloud-status','production-cloud-cors','production-cloud-foreign-origin'])
+ for(const id of ['production-cloud-status','production-release-proof','production-cloud-cors','production-cloud-foreign-origin'])
   assert.equal(find(input,id)?.status,'unknown');
  assert.equal(evaluateAcceptance(input).publicReadiness,'incomplete');
 });

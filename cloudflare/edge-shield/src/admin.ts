@@ -128,6 +128,9 @@ export async function handleAdmin(
     return applyOwnHeaders(json({ ok: true, instanceId: instance.id }));
   }
   if (route === "/release-proof/submit" && request.method === "POST") {
+    if (env.ULTRON_HATCHABLE_RELEASE_ENABLED !== "true") {
+      return applyOwnHeaders(json({ error: "hatchable_release_authority_retired" }, 410));
+    }
     if (!env.ORIGIN_LOCK_SECRET) {
       return applyOwnHeaders(json({ error: "origin_lock_not_configured" }, 503));
     }

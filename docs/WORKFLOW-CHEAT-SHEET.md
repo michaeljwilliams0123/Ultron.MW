@@ -15,7 +15,7 @@
 
 Keep `verify.yml` (388875616) and `lane-ops-audit.yml` (414195978) at their current paths. Release proof, repair correlation and Council check validation rely on the GitHub workflow IDs and job names. A reusable call alone would change check names and the run identity. Branch protection still requires `test`. Signing receipts describe the fast check. The full regression, PostgreSQL and SDK suite is available via `verify.yml` with `thorough=true`.
 
-The previous six cron expressions requested 101 scheduled workflow starts per day. The single schedule requests four. GitHub may delay or drop schedules. Skipped jobs and elapsed time do not measure billed runner minutes. Inspect the account's Actions usage for actual charges. The larger suite, self-scan PR, stale queue report, Council maintenance and release authorization run on demand. The existing gated release endpoint can still dispatch `release-authorize.yml`. Production scheduling and durable state remain with the hosted runtime.
+The previous six cron expressions requested 101 scheduled workflow starts per day. The single schedule requests four. GitHub may delay or drop schedules. Skipped jobs and elapsed time do not measure billed runner minutes. Inspect the account's Actions usage for actual charges. The larger suite, self-scan PR, stale queue report, Council maintenance and native release verification run on demand. `release-authorize.yml` is retained as a read-only Cloudflare/Neon verifier and cannot authorize or write to a provider. Production scheduling and durable state use Cloudflare Workers and Neon.
 
 ## Private mirror
 

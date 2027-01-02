@@ -66,8 +66,9 @@ test('all legacy workflow invocation paths are gated before OIDC and Worker wake
   const workflow=readFileSync(new URL('../.github/workflows/release-authorize.yml',import.meta.url),'utf8');
   const worker=readFileSync(new URL('../cloudflare/edge-shield/src/workflows/release-proof.ts',import.meta.url),'utf8');
   const config=readFileSync(new URL('../cloudflare/edge-shield/wrangler.toml',import.meta.url),'utf8');
-  assert.match(workflow,/if: >-\s+vars\.ULTRON_HATCHABLE_RELEASE_ENABLED == 'true' &&\s+github\.ref/);
+  assert.match(workflow,/github\.ref == 'refs\/heads\/main'/);
   assert.match(workflow,/environment: production-autonomous-release/);
   assert.match(worker,/shouldWakeAuthorization\(proof, p\.sourceSha, this\.env\.ULTRON_HATCHABLE_RELEASE_ENABLED\)/);
   assert.equal((config.match(/ULTRON_HATCHABLE_RELEASE_ENABLED = "false"/g)||[]).length,2);
+  assert.doesNotMatch(workflow,/HATCHABLE|hatchable|id-token/);
 });

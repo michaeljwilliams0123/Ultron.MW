@@ -48,7 +48,7 @@ jobs:
           node --check src/live-acceptance-audit.mjs
           node --check scripts/live-acceptance-audit.mjs
           node --test test/live-acceptance-audit.test.mjs
-      - name: Observe exact GitHub main, Pages, and Hatchable boundaries
+      - name: Observe exact GitHub main, Pages, Cloudflare, and Neon boundaries
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/live-acceptance-audit.mjs

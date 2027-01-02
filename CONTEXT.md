@@ -16,4 +16,4 @@ This glossary guides implementation and does not replace [architecture governanc
 | Production acceptance | Exact deployed source/artifact and independently observed required gates; source merge alone is insufficient. |
 | Reconciliation | Readback of uncertain effects without blind replay. |
 
-Canonical source is GitHub; durable hosted execution is Hatchable PostgreSQL. External peers are separately authorized. Consult the applicable source contract when a term evolves; document consequential decisions in an ADR.
+Canonical source is GitHub; active durable hosted execution is Neon PostgreSQL behind Cloudflare Workers. Hatchable configuration, history and rollback assets are retained only as a disabled standby. External peers are separately authorized. Consult the applicable source contract when a term evolves; document consequential decisions in an ADR.

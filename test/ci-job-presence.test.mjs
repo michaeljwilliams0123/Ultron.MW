@@ -126,9 +126,8 @@ test('verify.yml defines exactly the jobs the presence classifier expects, with 
   assert.equal((jobs['attested-receipt'].match(/user\.login == /g)||[]).length,ATTESTED_PR_AUTHORS.length);
   assert.match(jobs['attested-receipt'],/id-token: write/);
   assert.match(jobs['attested-receipt'],/npm ci --prefix scripts\/provenance --ignore-scripts/);
-  assert.equal((jobs['attested-receipt'].match(/run: node scripts\/provenance\/sign-and-verify\.mjs /g)||[]).length,3);
+  assert.equal((jobs['attested-receipt'].match(/run: node scripts\/provenance\/sign-and-verify\.mjs /g)||[]).length,2);
   assert.match(jobs['attested-receipt'],/\$\{\{ steps\.attest\.outputs\.bundle-path \}\}/);
-  assert.match(jobs['attested-receipt'],/\$\{\{ steps\.hatchable_attest\.outputs\.bundle-path \}\}/);
   assert.match(jobs['attested-receipt'],/npm audit --prefix cloudflare\/edge-shield --audit-level=moderate/);
   assert.match(jobs['attested-receipt'],/wrangler versions upload --dry-run --outdir/);
   assert.match(jobs['attested-receipt'],/sign-and-verify\.mjs artifacts\/cloudflare-worker\/index\.js/);

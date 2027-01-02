@@ -21,9 +21,10 @@ test('architecture policy identifies one owner, one source and a non-runtime gov
  assert.equal(x.status,'review-contract-not-runtime-enforcement');
  assert.equal(x.owner,'michaeljwilliams0123');
  assert.equal(x.repository,'michaeljwilliams0123/Ultron.MW');
- assert.equal(x.cloudProject,'proj_A6GCXRSKizko');
+ assert.equal(x.cloudProject,'ultron-edge-shield');
  assert.equal(x.cloudName,'Ultron MW Cloud Brain');
- assert.equal(x.authorities.execution,'Hatchable PostgreSQL');
+ assert.equal(x.authorities.execution,'Neon PostgreSQL');
+ assert.equal(x.authorities.ui,'Cloudflare Workers and Static Assets');
 });
 
 test('architecture governance never declares self-grant, unbounded admin or automatic retirement',async()=>{

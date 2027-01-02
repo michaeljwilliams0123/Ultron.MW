@@ -4,13 +4,14 @@
 import {mkdir,writeFile,appendFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {evaluateAcceptance,parsePagesRevision,renderAcceptanceMarkdown,classifyExactMainVerify} from '../src/live-acceptance-audit.mjs';
-import {parseCloudStatus} from '../docs/core/cloud-status.mjs';
 
 const REPO='michaeljwilliams0123/Ultron.MW';
 const API='https://api.github.com/repos/'+REPO;
 const PAGES='https://michaeljwilliams0123.github.io/Ultron.MW/';
-const PRODUCTION='https://ultron-mw-cloud.hatchable.site';
+const PRODUCTION='https://ultron-edge-shield.mahoraga-mjw0123.workers.dev';
 const PAGES_ORIGIN=new URL(PAGES).origin;
+const UUID=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+const DIGEST=/^sha256:[0-9a-f]{64}$/;
 
 async function request(url,{json=false,github=false,origin}={}){
  const headers={'user-agent':'ultron-live-acceptance/1.0',
@@ -49,11 +50,12 @@ export async function collectLiveChecks(){
   {json:true,github:true}
  ):null;
  checks.push(classifyExactMainVerify(sourceSha,verifyRuns));
- const [page,module,production,admin,tick,cloud,foreignCloud]=await Promise.all([
+ const [page,module,production,admin,tick,cloud,releaseProof,foreignCloud]=await Promise.all([
   request(PAGES),request(PAGES+'app.js'),request(PRODUCTION+'/'),
-  request(PRODUCTION+'/api/brain/control'),request(PRODUCTION+'/api/brain/tick'),
-  request(PRODUCTION+'/api/brain/status-public',{json:true,origin:PAGES_ORIGIN}),
-  request(PRODUCTION+'/api/brain/status-public',{json:true,origin:'https://ultron-audit.invalid'})
+  request(PRODUCTION+'/__ultron/admin/status'),request(PRODUCTION+'/__ultron/admin/release-proof/run'),
+  request(PRODUCTION+'/__ultron/health',{json:true,origin:PAGES_ORIGIN}),
+  request(PRODUCTION+'/api/brain/release-proof',{json:true}),
+  request(PRODUCTION+'/__ultron/health',{json:true,origin:'https://ultron-audit.invalid'})
  ]);
  checks.push(httpCheck('pages-http',page,[200]));
  const deployed=parsePagesRevision(page.body);
@@ -64,14 +66,26 @@ export async function collectLiveChecks(){
  checks.push(httpCheck('pages-module',module,[200]));
  checks.push(httpCheck('production-http',production,[200]));
  checks.push(httpCheck('production-admin-gate',admin,[401,403]));
- checks.push(httpCheck('production-scheduler-gate',tick,[404]));
- let cloudState=null;
- if(cloud.status===200&&!cloud.error){
-  try{cloudState=parseCloudStatus(cloud.body);}catch{/* Invalid status is an observed failure. */}
- }
+ checks.push(httpCheck('production-scheduler-gate',tick,[401,403]));
+ const health=cloud.body;
+ const cloudState=cloud.status===200&&!cloud.error&&health?.ok===true&&
+  health?.service==='ultron-edge-shield'&&health?.environment==='production'&&
+  typeof health?.ts==='string'&&Number.isFinite(Date.parse(health.ts))&&
+  UUID.test(health?.versionId||'')?health:null;
  checks.push(observation('production-cloud-status',cloud.status===null?'unknown':
-  cloudState?'pass':'fail',cloudState?'Validated public cloud status: '+cloudState.status:
+  cloudState?'pass':'fail',cloudState?'Validated Cloudflare Worker health and version '+cloudState.versionId.slice(0,12):
   cloud.status===null?'Cloud status unavailable':'Cloud status HTTP/schema invalid'));
+ const proof=releaseProof.body;
+ const exactProof=releaseProof.status===200&&!releaseProof.error&&sourceSha&&
+  proof?.status==='verified'&&proof?.reason==='exact-cloudflare-neon-release'&&
+  proof?.commitSha===sourceSha&&proof?.receiptSha===sourceSha&&
+  UUID.test(proof?.version||'')&&proof?.target==='cf-edge-shield-'+proof?.version&&
+  DIGEST.test(proof?.artifactDigest||'')&&/^[1-9][0-9]*$/.test(proof?.receiptId||'')&&
+  /^ultron-main-[0-9a-f]{64}$/.test(proof?.tag||'');
+ checks.push(observation('production-release-proof',releaseProof.status===null?'unknown':
+  exactProof?'pass':'fail',exactProof?'Exact Cloudflare '+proof.version.slice(0,12)+' / Neon receipt '+proof.receiptId:
+  releaseProof.status===null?'Cloudflare/Neon release proof unavailable':
+  'Cloudflare version, main SHA, tag and Neon receipt do not match'));
  checks.push(observation('production-cloud-cors',cloud.status===null?'unknown':
   cloud.status===200&&cloud.allowOrigin===PAGES_ORIGIN?'pass':'fail',
   cloud.status===null?'Cloud status unavailable':'Canonical Pages origin must be allowed exactly'));

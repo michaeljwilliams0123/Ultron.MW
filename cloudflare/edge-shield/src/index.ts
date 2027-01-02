@@ -6,6 +6,7 @@ import { handleGithubWebhook } from "./webhooks";
 import { handleQueue } from "./queue";
 import { dispatchSchedulerWake } from "./scheduler-wakeup";
 import { readSchedulerMain } from "./scheduler-github";
+import { observeNativeRelease } from "./native-release-readback";
 import { runNeonHour, schedulerFire } from "./neon-hourly.mjs";
 import { proxyToOrigin } from "./proxy";
 import { unsupportedDiscoveryResponse } from "./discovery-policy";
@@ -70,6 +71,16 @@ export default {
           }),
         );
       }
+    }
+    if (path === "/api/brain/release-proof") {
+      if (request.method !== "GET" && request.method !== "HEAD") {
+        return applyOwnHeaders(json({ error: "method_not_allowed" }, 405, { Allow: "GET, HEAD" }));
+      }
+      const proof = await observeNativeRelease(env);
+      const status = proof.status === "verified" ? 200 : proof.status === "blocked" ? 409 : 503;
+      return applyOwnHeaders(request.method === "HEAD"
+        ? new Response(null, { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } })
+        : json(proof, status));
     }
     if (path.startsWith("/__ultron/stream")) return handleStream(request, env);
     if (

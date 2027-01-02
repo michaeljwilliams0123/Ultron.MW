@@ -13,8 +13,9 @@ const PASS = [
   {id:'pages-module',status:'pass',detail:'HTTP 200'},
   {id:'production-http',status:'pass',detail:'HTTP 200'},
   {id:'production-admin-gate',status:'pass',detail:'Anonymous access refused (401)'},
-  {id:'production-scheduler-gate',status:'pass',detail:'External execution refused (404)'},
-  {id:'production-cloud-status',status:'pass',detail:'Validated public operational status'},
+  {id:'production-scheduler-gate',status:'pass',detail:'External execution refused (401)'},
+  {id:'production-cloud-status',status:'pass',detail:'Validated Cloudflare Worker health'},
+  {id:'production-release-proof',status:'pass',detail:'Exact Cloudflare version and Neon receipt'},
   {id:'production-cloud-cors',status:'pass',detail:'Exact Pages origin allowed'},
   {id:'production-cloud-foreign-origin',status:'pass',detail:'Foreign origin not allowed'}
 ];
@@ -67,10 +68,11 @@ test('markdown is an inspectable summary with evidence boundaries and canonical 
   assert.doesNotMatch(report,/private access confirmed|complete autonomous acceptance/i);
 });
 
-test('one production Hatchable surface is checked without calling the retired experiment',async()=>{
- assert.equal(REQUIRED_CHECKS.length,11);
+test('one Cloudflare and Neon production surface is checked without calling the retired experiment',async()=>{
+ assert.equal(REQUIRED_CHECKS.length,12);
  assert.equal(REQUIRED_CHECKS.some(x=>x.id==='experimental-isolation'),false);
  const script=await readFile(new URL('../scripts/live-acceptance-audit.mjs',import.meta.url),'utf8');
  assert.doesNotMatch(script,/up3slz|EXPERIMENT|experimental-isolation/);
- assert.ok(script.includes('https://ultron-mw-cloud.hatchable.site'));
+ assert.ok(script.includes('https://ultron-edge-shield.mahoraga-mjw0123.workers.dev'));
+ assert.doesNotMatch(script,/ultron-mw-cloud\.hatchable\.site/);
 });
