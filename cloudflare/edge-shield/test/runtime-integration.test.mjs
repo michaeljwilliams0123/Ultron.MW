@@ -172,7 +172,11 @@ async function testDedicatedMeterCredential(){
       readPromises.push(server.fetch(meter,{headers:auth}));
     }
     const reads=await Promise.all(readPromises);
-    for(const response of reads){assert.equal(response.status,200);assert.deepEqual(await response.json(),initial);}
+    const bodies=await Promise.all(reads.map(response=>{
+      assert.equal(response.status,200);
+      return response.clone().json();
+    }));
+    for(const body of bodies)assert.deepEqual(body,initial);
     const day=initial.day;
     const observed=await server.fetch('/__ultron/admin/bandwidth',{method:'POST',headers:{...owner,'Content-Type':'application/json'},body:JSON.stringify({day,bytes:380_000_000})});
     assert.equal(observed.status,200);
