@@ -141,6 +141,7 @@ try{
 const memberAssessments=assessCouncil({
   title,body,isPr,itemNumber,sourceSha,flags,ownerMode,standingRoutine,
   reviewEvidence:reviewEvidence?.sourceSha===sourceSha?reviewEvidence:null,
+  prContext,
   governorPositions:receipt.positions
 });
 const icon=v=>v==='proceed'?'✅':'⛔';
