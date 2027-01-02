@@ -133,7 +133,7 @@ test('real AST scanner callback unknowns and unconditional sinks both fail close
   prNumber:P,
   sources:[{
    filename:'src/format-number.mjs',
-   source:'export const ok = [1, 2].filter(x => x > 1);\n'
+   source:'export const ok = customInvoke(x => x > 1);\n'
   }]
  });
  assert.equal(f.taint.reports[0].status,'unknown');
@@ -163,7 +163,7 @@ test('real AST scanner callback unknowns and unconditional sinks both fail close
 test('signature-level base-vs-head unknown delta clears only unchanged zero-sink unknowns and fails closed on new, swapped, sink, or invalid deltas',async()=>{
  const {scanCouncilChangedFiles}=await import('../src/council-taint-evidence.mjs');
  const {compareCouncilUnknowns}=await import('../src/council-finding-delta.mjs');
- const baseSource='export const ok = [1, 2].filter(x => x > 1);\n';
+ const baseSource='export const ok = customInvoke(x => x > 1);\n';
  const movedHead='\n// harmless comment\n'+baseSource;
  const f=facts('src/format-number.mjs',7);
  f.taint=scanCouncilChangedFiles({
@@ -191,7 +191,7 @@ test('signature-level base-vs-head unknown delta clears only unchanged zero-sink
  assert.equal(cleared.authorizesMerge,false);
 
  // Swapped unknown signature (same count, changed callback predicate) -> held.
- const swappedHead='export const ok = [1, 2].filter(x => x > 2);\n';
+ const swappedHead='export const ok = customInvoke(x => x > 2);\n';
  const swappedDelta=compareCouncilUnknowns({
   baseSha:B,sourceSha:H,filename:'src/format-number.mjs',
   baseSource,headSource:swappedHead
@@ -205,7 +205,7 @@ test('signature-level base-vs-head unknown delta clears only unchanged zero-sink
  assert.equal(evaluateAdaptiveShadow(swappedFacts).decision,'held');
 
  // New unknown signature added -> held.
- const addedHead=baseSource+'export const extra = [3, 4].map(y => y + 1);\n';
+ const addedHead=baseSource+'export const extra = anotherInvoke(y => y + 1);\n';
  const addedDelta=compareCouncilUnknowns({
   baseSha:B,sourceSha:H,filename:'src/format-number.mjs',
   baseSource,headSource:addedHead
@@ -246,7 +246,7 @@ test('signature-level base-vs-head unknown delta clears only unchanged zero-sink
  assert.equal(evaluateAdaptiveShadow({...f,unknownDeltas:[unchangedDelta,unchangedDelta]}).decision,'held');
 
  // Truncated delta (fewer unchanged signature hashes than report.unknownCount) -> held (PR887-F1).
- const twoUnknownSource='export const a = [1, 2].filter(x => x > 1);\nexport const b = [3, 4].map(y => y + 1);\n';
+ const twoUnknownSource='export const value = customInvoke(x => x > 1);\n';
  const twoUnknownFacts=facts('src/format-number.mjs',7);
  twoUnknownFacts.taint=scanCouncilChangedFiles({
   sourceSha:H,prNumber:P,sources:[{filename:'src/format-number.mjs',source:twoUnknownSource}]
@@ -274,7 +274,7 @@ test('shared unknown delta helper enforces duplicate rejection, non-string filen
  const {compareCouncilUnknowns,buildUnknownDeltaMap,isBaselineUnchangedUnknown}=await import('../src/council-finding-delta.mjs');
  const {buildCouncilAssessmentView}=await import('../src/council-assessment-view.mjs');
  const {planCouncilRemediation}=await import('../src/council-hold-remediation.mjs');
- const twoUnknownSource='export const a = [1, 2].filter(x => x > 1);\nexport const b = [3, 4].map(y => y + 1);\n';
+ const twoUnknownSource='export const value = customInvoke(x => x > 1);\n';
  const f=facts('src/format-number.mjs',7);
  f.taint=scanCouncilChangedFiles({
   sourceSha:H,

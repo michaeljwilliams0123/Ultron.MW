@@ -96,7 +96,20 @@ export function buildCouncilPrContext({sourceSha,prNumber,files,complete=true,in
    const critical=tag==='source'||tag==='security-path'||tag==='database';
    const lineBudget=critical?60:tag==='test'?14:18;
    const charBudget=critical?2650:tag==='test'?520:650;
-   const annotated=lines.map(line=>{
+   const wrapDocsLine=(line,maxLen=158)=>{
+    if(line.length<=maxLen)return ['| '+line];
+    const chunks=[];
+    let rest=line;
+    while(rest.length>maxLen){
+     let cut=rest.lastIndexOf(' ',maxLen);
+     if(cut<40)cut=maxLen;
+     chunks.push((chunks.length?'|   ':'| ')+rest.slice(0,cut));
+     rest=rest.slice(cut).trimStart();
+    }
+    if(rest)chunks.push('|   '+rest);
+    return chunks;
+   };
+   const annotated=tag==='docs'?lines.flatMap(line=>wrapDocsLine(line,158)):lines.map(line=>{
     // A partial source line is not evidence of a syntax or runtime defect.
     if(line.length>158){
      coverage=false;
