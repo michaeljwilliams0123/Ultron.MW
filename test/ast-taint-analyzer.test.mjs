@@ -151,6 +151,42 @@ test('unknown callback invocation stays unknown but its captured command flow is
   assert.ok(result.unknowns.some(message => message.includes('Callback analysis incomplete')));
 });
 
+test('models DOM event listeners without discarding callback sink evidence', () => {
+  const clean = scan("const button = document.getElementById('button'); button.addEventListener('click', event => { event.preventDefault(); });");
+  assert.equal(clean.status, 'no-known-flow', JSON.stringify(clean.unknowns));
+  const unsafe = scan("document.addEventListener('click', event => eval(event.target.value));");
+  assert.equal(unsafe.status, 'findings');
+  assert.ok(unsafe.flows.some(flow => flow.sink === 'eval' && flow.sources.includes('unknown-callback-input')));
+  assert.equal(scan("customTarget.addEventListener('click', event => event.preventDefault());").status, 'unknown');
+});
+
+test('models identifiable Promise chains but leaves arbitrary thenables unknown', () => {
+  const clean = scan("Promise.resolve(fetch('/api')).then(response => response.json()).then(data => data.ok).catch(() => false);");
+  assert.equal(clean.status, 'no-known-flow', JSON.stringify(clean.unknowns));
+  const unsafe = scan("Promise.resolve(req.body.code).then(value => eval(value));");
+  assert.equal(unsafe.status, 'findings');
+  assert.ok(unsafe.flows.some(flow => flow.sink === 'eval' && flow.sources.includes('req')));
+  assert.equal(scan('customThenable.then(value => value+1);').status, 'unknown');
+  assert.equal(scan('customResponse.json().then(value => value.ok);').status, 'unknown');
+});
+
+test('models lexically known collections and resolved local callback helpers', () => {
+  const clean = scan(`const fields = ['name'];
+const valid = object => fields.every(key => typeof object[key] === 'string');
+const values = [...document.querySelectorAll('input')].map(item => item.value);
+const bytes = Uint8Array.from('abc', value => value.charCodeAt(0));
+const filtered = Array.isArray(payload.items) ? payload.items.filter(value => typeof value === 'string') : [];`);
+  assert.equal(clean.status, 'no-known-flow', JSON.stringify(clean.unknowns));
+  const unsafe = scan(`function register(handler) {
+  button.addEventListener('click', handler);
+}
+register(event => eval(req.body.code));`);
+  assert.equal(unsafe.status, 'findings');
+  assert.ok(unsafe.flows.some(flow => flow.sink === 'eval' && flow.sources.includes('req')));
+  assert.equal(scan('externalCollection.map(value => value+1);').status, 'unknown');
+  assert.equal(scan('let values=[1]; values=externalCollection; values.map(value=>value+1);').status, 'unknown');
+});
+
 test('loop continue retains taint on the next iteration and does not clear labelled uncertainty', () => {
   assert.equal(scan('for (const x of [1,2]) { if (x) continue; console.log(x); }').status, 'no-known-flow');
   const result = scan("import {exec} from 'node:child_process'; let command='fixed'; for (const x of [1,2]) { exec(command); command=req.body.cmd; continue; }");
@@ -204,12 +240,12 @@ test('unmodeled predicate dispatch and effectful callbacks retain uncertainty an
  for(const source of [
   'external.some(x => x>0);',
   'const v=[1].every(async x => x>0);',
-  'const v=[1].some(x => { return x>0; });',
-  'const v=[1,2].filter(x => x>1);'
+  'const v=[1].some(x => { return x>0; });'
  ]) assert.equal(scan(source).status,'unknown');
+ assert.equal(scan('const v=[1,2].filter(x => x>1);').status,'no-known-flow');
  const r=scan("import {exec} from 'node:child_process'; [1].some(x => exec(req.body.command));");
  assert.equal(r.status,'findings');
- assert.ok(r.unknowns.some(x=>x.includes('Callback analysis incomplete')));
+ assert.ok(!r.unknowns.some(x=>x.includes('Callback analysis incomplete')));
 });
 
 test('models directly imported node:test top-level synchronous registration',()=>{

@@ -199,12 +199,24 @@ const BRAINS={
   }
 };
 
-export function assessAsMember(role,{title='',body='',isPr=false,itemNumber=0,sourceSha='',flags={},ownerMode=false,standingRoutine=false,governorPosition,reviewEvidence}={}){
+function profileFromContext(text,prContext){
+  if(prContext?.upstreamInventoryComplete===true&&Array.isArray(prContext.observedFiles)&&
+    prContext.observedFiles.length>0&&prContext.observedFiles.length===prContext.filesObserved){
+    const tags=prContext.observedFiles.map(f=>f?.tag);
+    const workflow=tags.includes('workflow');
+    const code=tags.some(t=>t==='source'||t==='security-path'||t==='database'||t==='test');
+    const docs=tags.includes('docs');
+    return Object.freeze({workflow,code,docs,docsOnly:docs&&!workflow&&!code});
+  }
+  return changeProfile(text);
+}
+
+export function assessAsMember(role,{title='',body='',isPr=false,itemNumber=0,sourceSha='',flags={},ownerMode=false,standingRoutine=false,governorPosition,reviewEvidence,prContext}={}){
   if(!Object.hasOwn(BRAINS,role))throw Error('council-role-invalid');
   const brain=BRAINS[role];
   const ctx={title,body,isPr,itemNumber,sourceSha,flags,ownerMode,standingRoutine,
    exactHeadEvidence:hasVerifiedReviewEvidence({isPr,ownerMode,standingRoutine,sourceSha,itemNumber,reviewEvidence}),
-    text:(title+'\n'+body).toLowerCase(),profile:changeProfile(title+'\n'+body),
+    text:(title+'\n'+body).toLowerCase(),profile:profileFromContext(title+'\n'+body,prContext),
     governor:{conclusion:governorPosition?.conclusion==='proceed'?'proceed':'hold',
       confidence:governorPosition?.confidence??0,unknowns:governorPosition?.unknowns??[]}};
   const r=brain.assess(ctx);
