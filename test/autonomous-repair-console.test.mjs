@@ -108,8 +108,8 @@ test('read-only admin route and a genuinely navigable repair console are present
  assert.doesNotMatch(route,/methods=\['POST'\]/);
  assert.match(page,/id="repair-refresh"/);
  assert.match(page,/aria-live="polite"/);
- assert.match(page,/repair-operations\.js/);
- assert.match(home,/href="\/repair-operations\.html"/);
+ assert.match(page,/repair-operations-inline\.js/);
+ assert.match(home,/href="\/repair-operations"/);
 });
 
 
